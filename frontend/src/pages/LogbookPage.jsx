@@ -11,7 +11,10 @@ import {
   reviewSubordinateLogbook,
   fetchLogbookDetail
 } from '../services/logbookApi';
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 const revisionAspectLabels = {
   eviden: 'Kelengkapan eviden atau dokumen pendukung',
   kesesuaian: 'Kesesuaian uraian dengan tugas/kegiatan',
@@ -220,7 +223,117 @@ function getLogbookEvidenceUrl(idLogbook, evidenceId, viewerId) {
   return `${API_BASE_URL}/logbook/${encodeURIComponent(idLogbook)}/bukti/${encodeURIComponent(evidenceId)}?${params.toString()}`;
 }
 
-export default function LogbookPage({ user }) {
+function LastPageEvidencePreview({
+  evidence,
+  evidenceUrl,
+  evidenceType,
+  leftPct,
+  bottomPct,
+  widthPct,
+  heightPct,
+  userName,
+  userPosition,
+}) {
+  const canvasRef = React.useRef(null);
+  const [pdfReady, setPdfReady] = React.useState(false);
+  const [pdfError, setPdfError] = React.useState(false);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    setPdfReady(false);
+    setPdfError(false);
+
+    if (evidenceType !== 'pdf' || !evidenceUrl) return;
+
+    (async () => {
+      try {
+        const loadingTask = pdfjsLib.getDocument({ url: evidenceUrl, withCredentials: true });
+        const pdfDoc = await loadingTask.promise;
+        if (cancelled) return;
+
+        const lastPage = await pdfDoc.getPage(pdfDoc.numPages);
+        if (cancelled) return;
+
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+
+        const containerWidth = canvas.parentElement?.clientWidth || 260;
+        const unscaledViewport = lastPage.getViewport({ scale: 1 });
+        const scale = Math.max(0.25, containerWidth / unscaledViewport.width);
+        const viewport = lastPage.getViewport({ scale });
+
+        const context = canvas.getContext('2d');
+        canvas.width = Math.round(viewport.width);
+        canvas.height = Math.round(viewport.height);
+
+        await lastPage.render({ canvasContext: context, viewport }).promise;
+        if (!cancelled) setPdfReady(true);
+      } catch {
+        if (!cancelled) setPdfError(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [evidenceUrl, evidenceType]);
+
+  return (
+    <div className="relative w-full aspect-[3/4] rounded-xl border border-slate-300 bg-slate-100 overflow-hidden select-none">
+      {evidenceType === 'image' && evidenceUrl && (
+        <img
+          src={evidenceUrl}
+          alt={evidence?.nama_berkas || 'Bukti logbook'}
+          draggable={false}
+          className="w-full h-full object-contain bg-white"
+        />
+      )}
+
+      {evidenceType === 'pdf' && evidenceUrl && !pdfError && (
+        <div className="w-full h-full flex items-center justify-center bg-white overflow-hidden">
+          <canvas
+            ref={canvasRef}
+            className={`max-w-full max-h-full object-contain ${pdfReady ? 'block' : 'hidden'}`}
+          />
+          {!pdfReady && (
+            <span className="text-[11px] text-slate-500">Memuat halaman akhir...</span>
+          )}
+        </div>
+      )}
+
+      {(!evidenceUrl || !evidenceType || (evidenceType === 'pdf' && pdfError)) && (
+        <div className="w-full h-full bg-slate-50 flex flex-col justify-between p-2.5 text-[9px] text-slate-400">
+          <div className="space-y-1.5 opacity-60">
+            <div className="h-2 w-2/3 bg-slate-300 rounded" />
+            <div className="h-1.5 w-full bg-slate-200 rounded" />
+            <div className="h-1.5 w-4/5 bg-slate-200 rounded" />
+          </div>
+          <div className="border-t border-slate-200 pt-1 flex justify-between">
+            <span className="truncate">{evidence?.nama_berkas || 'Simulasi halaman'}</span>
+            <span>Akhir</span>
+          </div>
+        </div>
+      )}
+
+      {/* Overlay stempel interaktif yang ikut bergeser saat slider digerakkan */}
+      <div
+        style={{
+          left: `${leftPct}%`,
+          bottom: `${bottomPct}%`,
+          width: `${widthPct}%`,
+          height: `${heightPct}%`,
+        }}
+        className="absolute z-10 rounded-lg border border-emerald-700 bg-emerald-50/95 px-1 py-0.5 flex flex-col justify-center leading-tight shadow-sm pointer-events-none"
+      >
+        <div className="text-[8px] font-black tracking-wider text-emerald-800 truncate">APPROVED</div>
+        <div className="text-[6.5px] font-bold text-emerald-950 truncate">{userName || 'Validator'}</div>
+        <div className="text-[6px] text-emerald-800 truncate">{userPosition || 'Jabatan'}</div>
+      </div>
+    </div>
+  );
+}
+
+export default function LogbookPage({ user, onQueueCountChange }) {
   const currentUserId = user?.id ?? user?.id_pengguna;
   const roleSlug = (user?.roleKey || user?.jenisPengguna || '').toLowerCase();
   const isDosen = roleSlug === 'dosen';
@@ -230,7 +343,7 @@ export default function LogbookPage({ user }) {
   const isDekan = roleSlug === 'dekan';
   const isSupervisorRole = isKasi || isKepalaKantor || isDekan;
 
-  // Active Tab: 'saya' (Logbook Saya) atau 'bawahan' (Logbook Bawahan)
+  
   const [activeTab, setActiveTab] = useState(isDekan ? 'bawahan' : 'saya');
 
   // ─── DATA STATE LOGBOOK SAYA ────────────────────────────────────────────────
@@ -262,16 +375,19 @@ export default function LogbookPage({ user }) {
 
   // Modal Review & Validasi Bawahan
   const [reviewingLogbook, setReviewingLogbook] = useState(null);
-  const [reviewDecision, setReviewDecision] = useState('validasi'); // 'validasi' | 'revisi' | 'tolak'
+  const [reviewDecision, setReviewDecision] = useState('validasi');
   const [reviewNotes, setReviewNotes] = useState('');
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
   const [isRevisionRequestOpen, setIsRevisionRequestOpen] = useState(false);
+  const [isApprovalModalOpen, setIsApprovalModalOpen] = useState(false);
+  const [approvalOffsetRight, setApprovalOffsetRight] = useState(85);
+  const [approvalOffsetBottom, setApprovalOffsetBottom] = useState(95);
   const [revisionAspects, setRevisionAspects] = useState([]);
   const [revisionReason, setRevisionReason] = useState('');
   const [revisionDeadline, setRevisionDeadline] = useState(getRevisionDeadlineDefault);
   const [revisionAttachmentName, setRevisionAttachmentName] = useState('');
 
-  // ─── STATE DETAIL LOGBOOK BAWAHAN (Tampilan Sesuai Gambar) ───────────────────
+  // ─── STATE DETAIL LOGBOOK BAWAHAN ────────────────────────────────────────────
   const [selectedSubordinateLogbookId, setSelectedSubordinateLogbookId] = useState(null);
   const [subordinateDetailData, setSubordinateDetailData] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -284,6 +400,19 @@ export default function LogbookPage({ user }) {
   useEffect(() => {
     setPreviewLoadError(false);
   }, [selectedPreviewFile]);
+
+  useEffect(() => {
+    if (typeof onQueueCountChange !== 'function') return;
+
+    const queueCount = isDekan
+      ? dekanLogbooks.filter((item) => {
+          const st = String(item?.statusKey || item?.status || '').toLowerCase();
+          return st === 'review' || st === 'menunggu verifikasi' || st === 'menunggu_validasi';
+        }).length
+      : Number(subordinateSummary?.antrean ?? 0);
+
+    onQueueCountChange(queueCount);
+  }, [isDekan, dekanLogbooks, subordinateSummary, onQueueCountChange]);
 
   // ─── FILTER STATE ───────────────────────────────────────────────────────────
   const [searchTerm, setSearchTerm] = useState('');
@@ -699,7 +828,7 @@ export default function LogbookPage({ user }) {
     setDetailError(null);
   };
 
-  const handleDetailAction = async (action) => {
+  const handleDetailAction = async (action, approvalOptions = {}) => {
     if (!subordinateDetailData?.logbook?.id) return;
     if (action === 'revisi') {
       setRevisionReason('');
@@ -719,7 +848,8 @@ export default function LogbookPage({ user }) {
         idSupervisor: currentUserId,
         action,
         catatanRevisi: detailEvaluationNote.trim() || undefined,
-        komentar: detailEvaluationNote.trim() || undefined
+        komentar: detailEvaluationNote.trim() || undefined,
+        ...(action === 'validasi' ? approvalOptions : {}),
       });
 
       const msg = action === 'validasi'
@@ -857,12 +987,10 @@ export default function LogbookPage({ user }) {
     return matchesStatus && matchesValidatedPeriod;
   });
 
-  // Reset pagination ke halaman 1 ketika pencarian atau filter berubah
   useEffect(() => {
     setCurrentPage(1);
   }, [searchTerm, selectedCategory, selectedStatusTab, periode]);
 
-  // Pagination calculation
   const totalFiltered = filteredLogbooks.length;
   const totalPages = Math.max(1, Math.ceil(totalFiltered / itemsPerPage));
   const currentStartIndex = (currentPage - 1) * itemsPerPage;
@@ -942,7 +1070,7 @@ export default function LogbookPage({ user }) {
       setSelectedCategory('Semua');
       setSelectedStatusTab('Semua');
       setSearchTerm('');
-      await loadLogbooks(); // Reload data dari DB
+      await loadLogbooks(); 
     } catch (err) {
       console.error('saveLogbook error:', err);
       alert('Gagal menyimpan logbook: ' + err.message);
@@ -1013,7 +1141,7 @@ export default function LogbookPage({ user }) {
       setRevisionEvidenceAction('keep');
 
       showToast('✓ Revisi logbook berhasil dikirim ulang ke peninjau!');
-      await loadLogbooks(); // Reload data dari DB
+      await loadLogbooks(); 
     } catch (err) {
       console.error('submitRevision error:', err);
       alert('Gagal mengirim revisi: ' + err.message);
@@ -1070,7 +1198,6 @@ export default function LogbookPage({ user }) {
         ? 'Divalidasi oleh Dekan / Wakil Dekan'
         : 'Divalidasi oleh atasan yang berwenang';
 
-  // Proteksi jika sesi login tidak valid
   if (!currentUserId) {
     return (
       <div className="flex-1 bg-[#F8FAFC] min-h-screen p-8 flex items-center justify-center">
@@ -1470,7 +1597,7 @@ export default function LogbookPage({ user }) {
 
                   <button
                     type="button"
-                    onClick={() => handleDetailAction('validasi')}
+                    onClick={() => setIsApprovalModalOpen(true)}
                     disabled={isSubmittingDetailReview || !subordinateDetailData.logbook.canReview}
                     className="px-6 py-2.5 rounded-xl bg-[#0F5132] hover:bg-[#14532D] text-white font-bold text-xs sm:text-sm shadow-sm flex items-center gap-2 cursor-pointer transition-all active:scale-95 disabled:opacity-50"
                   >
@@ -1478,7 +1605,7 @@ export default function LogbookPage({ user }) {
                       <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
                       <path d="m9 12 2 2 4-4" />
                     </svg>
-                    <span>{isDekan ? 'Sahkan Logbook' : 'Validasi Logbook'}</span>
+                    <span>Validasi &amp; Bubuhkan Approval</span>
                   </button>
                 </div>
 
@@ -3152,6 +3279,138 @@ export default function LogbookPage({ user }) {
           </div>
         </div>
       )}
+
+      {isApprovalModalOpen && subordinateDetailData?.logbook && (() => {
+        const refPageWidth = 595;
+        const refPageHeight = 842;
+        const boxWidthPt = Math.min(Math.max(refPageWidth * 0.27, 150), 225);
+        const uPt = boxWidthPt / 200;
+        const boxHeightPt = 64 * uPt;
+        const x0Pt = Math.max(0, refPageWidth - boxWidthPt - approvalOffsetRight * uPt);
+        const y0Pt = Math.max(0, approvalOffsetBottom * uPt);
+
+        const leftPct = (x0Pt / refPageWidth) * 100;
+        const bottomPct = (y0Pt / refPageHeight) * 100;
+        const widthPct = (boxWidthPt / refPageWidth) * 100;
+        const heightPct = (boxHeightPt / refPageHeight) * 100;
+
+        const buktiList = subordinateDetailData.bukti || [];
+        const latestEvidence = buktiList[buktiList.length - 1] || null;
+        const evidenceType = latestEvidence ? getEvidencePreviewType(latestEvidence) : null;
+        const evidenceUrl = latestEvidence
+          ? getLogbookEvidenceUrl(subordinateDetailData.logbook.id, latestEvidence.id_bukti, currentUserId)
+          : '';
+
+        return (
+          <div className="fixed inset-0 z-[70] bg-slate-950/55 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+            <div className="bg-white w-full max-w-xl rounded-2xl shadow-2xl border border-gray-200 overflow-hidden">
+              <div className="px-5 py-4 border-b border-gray-100">
+                <h3 className="text-base font-bold text-slate-900">Pengesahan Logbook</h3>
+                <p className="text-xs text-gray-500 mt-1">{subordinateDetailData.logbook.judul}</p>
+              </div>
+
+              <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-4 items-start text-xs text-gray-700">
+                {/* Preview Halaman Akhir Bukti Logbook */}
+                <div>
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700 mb-1.5">
+                    <span>Preview Halaman Akhir</span>
+                    {latestEvidence?.nama_berkas && (
+                      <span className="text-[10px] font-normal text-slate-400 truncate max-w-[130px]">
+                        {latestEvidence.nama_berkas}
+                      </span>
+                    )}
+                  </div>
+                  <LastPageEvidencePreview
+                    evidence={latestEvidence}
+                    evidenceUrl={evidenceUrl}
+                    evidenceType={evidenceType}
+                    leftPct={leftPct}
+                    bottomPct={bottomPct}
+                    widthPct={widthPct}
+                    heightPct={heightPct}
+                    userName={user?.name}
+                    userPosition={user?.position || user?.roleName}
+                  />
+                </div>
+
+                {/* Kontrol Geser & Info */}
+                <div className="space-y-3">
+                  <p className="leading-relaxed">
+                    Logbook milik <strong>{subordinateDetailData.logbook.nama_pegawai}</strong> akan disahkan dan stempel approval dibubuhkan pada berkas bukti terbaru.
+                  </p>
+
+                  <div>
+                    <div className="flex justify-between text-[11px] font-semibold text-slate-700 mb-1">
+                      <span>Geser ke Kiri (dari tepi kanan)</span>
+                      <span>{approvalOffsetRight} pt</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={10}
+                      max={180}
+                      step={5}
+                      value={approvalOffsetRight}
+                      onChange={(e) => setApprovalOffsetRight(Number(e.target.value))}
+                      className="w-full accent-[#0F5132] cursor-pointer"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between text-[11px] font-semibold text-slate-700 mb-1">
+                      <span>Geser ke Atas (dari tepi bawah)</span>
+                      <span>{approvalOffsetBottom} pt</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={20}
+                      max={540}
+                      step={5}
+                      value={approvalOffsetBottom}
+                      onChange={(e) => setApprovalOffsetBottom(Number(e.target.value))}
+                      className="w-full accent-[#0F5132] cursor-pointer"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setApprovalOffsetRight(85);
+                      setApprovalOffsetBottom(95);
+                    }}
+                    className="text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    Reset posisi default (85 / 95)
+                  </button>
+                </div>
+              </div>
+
+              <div className="px-5 py-3 bg-slate-50 border-t border-gray-100 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsApprovalModalOpen(false)}
+                  className="px-4 py-2 rounded-lg border border-gray-300 bg-white text-gray-700 text-xs font-semibold cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={isSubmittingDetailReview}
+                  onClick={async () => {
+                    await handleDetailAction('validasi', {
+                      offsetRight: approvalOffsetRight,
+                      offsetBottom: approvalOffsetBottom,
+                    });
+                    setIsApprovalModalOpen(false);
+                  }}
+                  className="px-5 py-2 rounded-lg bg-[#0F5132] hover:bg-[#14532D] text-white text-xs font-bold disabled:opacity-60 cursor-pointer"
+                >
+                  {isSubmittingDetailReview ? 'Memproses...' : 'Bubuhkan Approval & Terbitkan Pengesahan'}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {isRevisionRequestOpen && subordinateDetailData?.logbook && (
         <div className="fixed inset-0 z-[70] bg-slate-950/55 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import './App.css'
 import './dashboard.css'
 import DashboardPage from './pages/DashboardPage'
@@ -15,6 +15,7 @@ import RiwayatPenugasan from './pages/RiwayatPenugasan'
 import PenugasanSidebar from './components/PenugasanSidebar'
 import PenugasanHeader from './components/PenugasanHeader'
 import LogbookPage from './pages/LogbookPage'
+import { fetchSubordinates, fetchDekanAssignedLogbooks } from './services/logbookApi'
 
 function App() {
   const [loggedIn, setLoggedIn] = useState(false)
@@ -22,12 +23,66 @@ function App() {
   const [activeMenu, setActiveMenu] = useState('Dashboard')
   const [selectedRiwayatId, setSelectedRiwayatId] = useState(null)
   const [loginError, setLoginError] = useState('')
+  const [SubordinateSummary, setSubordinateSummary] = useState(0)
 
   const role = {
     ...(roleConfig[user?.roleKey] || roleConfig.superadmin),
     name: user?.name,
     position: user?.roleKey === 'superadmin' ? 'SDM' : user?.position
   }
+
+  const handleQueueCountChange = useCallback((count) => {
+    setSubordinateSummary(Math.max(0, Number(count) || 0))
+  }, [])
+
+  const fetchInitialQueueCount = useCallback(async (targetUser) => {
+    const reviewerId = targetUser?.id ?? targetUser?.id_pengguna
+    const roleSlug = String(targetUser?.roleKey || '').toLowerCase()
+
+    if (!reviewerId || !['dekan', 'kepalakantor', 'kasi'].includes(roleSlug)) {
+      setSubordinateSummary(0)
+      return
+    }
+
+    try {
+      if (roleSlug === 'dekan') {
+        const res = await fetchDekanAssignedLogbooks(reviewerId)
+        const list = Array.isArray(res) ? res : (res?.data || [])
+        const pendingCount = list.filter((item) => {
+          const st = String(item?.statusKey || item?.status || '').toLowerCase()
+          return st === 'review' || st === 'menunggu verifikasi' || st === 'menunggu_validasi' || st === 'diajukan'
+        }).length
+        setSubordinateSummary(Math.max(0, pendingCount))
+      } else {
+        const res = await fetchSubordinates(reviewerId)
+        const list = Array.isArray(res)
+          ? res
+          : (res?.data || res?.subordinates || res?.bawahan || [])
+
+        const totalQueue = list.reduce((sum, sub) => {
+          const count =
+            sub?.antrean ??
+            sub?.jumlah_antrean ??
+            sub?.jumlahAntrean ??
+            sub?.pendingCount ??
+            sub?.menunggu_validasi ??
+            0
+          return sum + (Number(count) || 0)
+        }, 0)
+
+        setSubordinateSummary(Math.max(0, totalQueue))
+      }
+    } catch {
+    }
+  }, [])
+
+  useEffect(() => {
+    if (loggedIn && user) {
+      fetchInitialQueueCount(user)
+    } else {
+      setSubordinateSummary(0)
+    }
+  }, [loggedIn, user, fetchInitialQueueCount])
 
   async function handleLogin(credentials) {
     setLoginError('')
@@ -36,7 +91,6 @@ function App() {
       setUser(loggedInUser)
       setSelectedRiwayatId(null)
 
-      // Arahkan langsung sesuai RBAC PRD Bagian 2
       if (loggedInUser.roleKey === 'dekan') {
         setActiveMenu('penugasan')
       } else if (
@@ -61,6 +115,7 @@ function App() {
     setUser(null)
     setLoggedIn(false)
     setSelectedRiwayatId(null)
+    setSubordinateSummary(0)
   }
 
   function handleOpenRiwayatDetail(idPenugasan) {
@@ -76,7 +131,6 @@ function App() {
     return <ChangePasswordPage user={user} onChanged={() => setUser({ ...user, wajibGantiPassword: false })} />
   }
 
-  // Layout Modul Penugasan & Pendelegasian untuk Dekan, Kepala Kantor, Kasi, Tendik, dan Dosen
   if (['dekan', 'kepalaKantor', 'kasi', 'tendik', 'dosen'].includes(user?.roleKey)) {
     return (
       <div className="flex min-h-screen bg-[#F8FAFC]">
@@ -84,6 +138,7 @@ function App() {
           roleKey={user.roleKey}
           userPosition={user.position || role.label}
           activeMenu={activeMenu}
+          SubordinateSummary={SubordinateSummary}
           onSelectMenu={(menuId) => {
             setSelectedRiwayatId(null)
             setActiveMenu(menuId)
@@ -113,7 +168,10 @@ function App() {
             />
           )}
           {activeMenu === 'logbook' && (
-            <LogbookPage user={user} />
+            <LogbookPage
+              user={user}
+              onQueueCountChange={handleQueueCountChange}
+            />
           )}
           {activeMenu !== 'penugasan' && activeMenu !== 'penugasan-masuk' && activeMenu !== 'riwayat' && activeMenu !== 'logbook' && (
             <div className="p-12 flex flex-col items-center justify-center min-h-[400px] text-center">
@@ -154,7 +212,9 @@ function App() {
   if (activeMenu === 'Penugasan' || activeMenu === 'Penugasan Saya') page = <PenugasanPimpinan user={user} />
   if (activeMenu === 'Penugasan Masuk') page = <PenugasanMasuk user={user} />
   if (activeMenu === 'Riwayat Penugasan') page = <RiwayatPenugasan user={user} />
-  if (activeMenu === 'Logbook' || activeMenu === 'Logbook Kegiatan' || activeMenu === 'logbook') page = <LogbookPage user={user} />
+  if (activeMenu === 'Logbook' || activeMenu === 'Logbook Kegiatan' || activeMenu === 'logbook') {
+    page = <LogbookPage user={user} onQueueCountChange={handleQueueCountChange} />
+  }
 
   return (
     <DashboardPage
