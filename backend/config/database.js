@@ -290,6 +290,18 @@ async function migrateLegacySchema(connection) {
             await connection.query("ALTER TABLE review_logbook ADD COLUMN nama_berkas_revisi VARCHAR(255) NULL AFTER tenggat_revisi");
         }
     }
+
+        if (await tableExists(connection, "kepanitiaan")) {
+        if (!(await exists(connection, "kepanitiaan", "berkas_nama_asli"))) {
+            await connection.query("ALTER TABLE kepanitiaan ADD COLUMN berkas_nama_asli VARCHAR(255) NULL AFTER dasar_penugasan");
+        }
+        if (!(await exists(connection, "kepanitiaan", "berkas_path"))) {
+            await connection.query("ALTER TABLE kepanitiaan ADD COLUMN berkas_path VARCHAR(500) NULL AFTER berkas_nama_asli");
+        }
+        if (!(await exists(connection, "kepanitiaan", "berkas_ukuran"))) {
+            await connection.query("ALTER TABLE kepanitiaan ADD COLUMN berkas_ukuran INT UNSIGNED NULL AFTER berkas_path");
+        }
+    }
 }
 
 async function initializeDatabase() {

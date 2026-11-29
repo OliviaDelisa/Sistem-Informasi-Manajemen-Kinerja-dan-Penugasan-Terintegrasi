@@ -1,5 +1,7 @@
 const db = require("../config/database");
 
+const EXCLUDED_ROLES = ["Superadmin", "Dekan / Wakil Dekan"];
+
 async function findAll() {
     const [rows] = await db.execute("SELECT * FROM kepanitiaan ORDER BY periode_mulai DESC, id_kepanitiaan DESC");
     return rows;
@@ -15,4 +17,381 @@ async function create({ namaKegiatan, periodeMulai, periodeSelesai, dasarPenugas
     return result.insertId;
 }
 
-module.exports = { findAll, create };
+async function findAllWithSummary() {
+    const [rows] = await db.execute(
+        `SELECT k.id_kepanitiaan AS id,
+                k.nama_kegiatan AS namaKegiatan,
+                DATE_FORMAT(k.periode_mulai, '%Y-%m-%d') AS periodeMulai,
+                DATE_FORMAT(k.periode_selesai, '%Y-%m-%d') AS periodeSelesai,
+                k.dasar_penugasan AS dasarPenugasan,
+                (k.berkas_path IS NOT NULL) AS adaBerkas,
+                pembuat.nama AS namaPembuat,
+                (SELECT pk.nama FROM anggota_kepanitiaan ak
+                   JOIN pengguna pk ON pk.id_pengguna = ak.id_pengguna
+                  WHERE ak.id_kepanitiaan = k.id_kepanitiaan AND ak.peran = 'Ketua' LIMIT 1) AS namaKetua,
+                COUNT(a.id_anggota) AS jumlahAnggota,
+                COALESCE(SUM(a.status_respons = 'diterima'), 0) AS diterima,
+                COALESCE(SUM(a.status_respons = 'menunggu'), 0) AS menunggu,
+                COALESCE(SUM(a.status_respons = 'ditolak'), 0) AS ditolak
+         FROM kepanitiaan k
+         JOIN pengguna pembuat ON pembuat.id_pengguna = k.id_pembuat
+         LEFT JOIN anggota_kepanitiaan a ON a.id_kepanitiaan = k.id_kepanitiaan
+         GROUP BY k.id_kepanitiaan, pembuat.nama
+         ORDER BY k.periode_mulai DESC, k.id_kepanitiaan DESC`,
+    );
+    return rows.map((row) => ({
+        ...row,
+        adaBerkas: Boolean(Number(row.adaBerkas)),
+        jumlahAnggota: Number(row.jumlahAnggota),
+        diterima: Number(row.diterima),
+        menunggu: Number(row.menunggu),
+        ditolak: Number(row.ditolak),
+    }));
+}
+
+async function findDetail(idKepanitiaan) {
+    const [[kepanitiaan]] = await db.execute(
+        `SELECT k.id_kepanitiaan AS id,
+                k.nama_kegiatan AS namaKegiatan,
+                DATE_FORMAT(k.periode_mulai, '%Y-%m-%d') AS periodeMulai,
+                DATE_FORMAT(k.periode_selesai, '%Y-%m-%d') AS periodeSelesai,
+                k.dasar_penugasan AS dasarPenugasan,
+                k.berkas_nama_asli AS berkasNama,
+                (k.berkas_path IS NOT NULL) AS adaBerkas,
+                pembuat.nama AS namaPembuat
+         FROM kepanitiaan k
+         JOIN pengguna pembuat ON pembuat.id_pengguna = k.id_pembuat
+         WHERE k.id_kepanitiaan = ?`,
+        [idKepanitiaan],
+    );
+    if (!kepanitiaan) return null;
+    const [anggota] = await db.execute(
+        `SELECT a.id_anggota AS id,
+                a.id_pengguna AS idPengguna,
+                p.nama,
+                COALESCE(j.nama_jabatan, '-') AS jabatan,
+                COALESCE(u.nama_unit, '-') AS unit,
+                a.peran,
+                a.status_respons AS statusRespons,
+                a.alasan_penolakan AS alasanPenolakan,
+                DATE_FORMAT(a.tgl_respons, '%d %b %Y %H:%i') AS tglRespons
+         FROM anggota_kepanitiaan a
+         JOIN pengguna p ON p.id_pengguna = a.id_pengguna
+         LEFT JOIN jabatan j ON j.id_jabatan = p.id_jabatan
+         LEFT JOIN unit_kerja u ON u.id_unit = p.id_unit
+         WHERE a.id_kepanitiaan = ?
+         ORDER BY (a.peran = 'Ketua') DESC, a.id_anggota`,
+        [idKepanitiaan],
+    );
+    return { ...kepanitiaan, adaBerkas: Boolean(Number(kepanitiaan.adaBerkas)), anggota };
+}
+
+async function findBerkas(idKepanitiaan) {
+    const [[row]] = await db.execute(
+        "SELECT berkas_nama_asli, berkas_path FROM kepanitiaan WHERE id_kepanitiaan = ?",
+        [idKepanitiaan],
+    );
+    return row || null;
+}
+
+async function findCandidates() {
+    const [rows] = await db.execute(
+        `SELECT p.id_pengguna AS id, p.nama,
+                COALESCE(j.nama_jabatan, '-') AS jabatan,
+                COALESCE(u.nama_unit, '-') AS unit,
+                r.nama_role AS role
+         FROM pengguna p
+         JOIN \`role\` r ON r.id_role = p.id_role
+         LEFT JOIN jabatan j ON j.id_jabatan = p.id_jabatan
+         LEFT JOIN unit_kerja u ON u.id_unit = p.id_unit
+         WHERE p.status_akun = 'aktif' AND r.nama_role NOT IN (?, ?)
+         ORDER BY p.nama`,
+        EXCLUDED_ROLES,
+    );
+    return rows;
+}
+
+async function findEligibleUserIds(ids) {
+    if (!ids.length) return [];
+    const marks = ids.map(() => "?").join(", ");
+    const [rows] = await db.execute(
+        `SELECT p.id_pengguna
+         FROM pengguna p JOIN \`role\` r ON r.id_role = p.id_role
+         WHERE p.status_akun = 'aktif' AND r.nama_role NOT IN (?, ?)
+           AND p.id_pengguna IN (${marks})`,
+        [...EXCLUDED_ROLES, ...ids],
+    );
+    return rows.map((row) => Number(row.id_pengguna));
+}
+
+async function createWithMembers({ namaKegiatan, periodeMulai, periodeSelesai, dasarPenugasan, idPembuat, berkas, anggota }) {
+    const connection = await db.getConnection();
+    try {
+        await connection.beginTransaction();
+        const [result] = await connection.execute(
+            `INSERT INTO kepanitiaan
+                (nama_kegiatan, periode_mulai, periode_selesai, dasar_penugasan,
+                 berkas_nama_asli, berkas_path, berkas_ukuran, id_pembuat)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+                namaKegiatan, periodeMulai, periodeSelesai, dasarPenugasan || null,
+                berkas?.namaAsli || null, berkas?.path || null, berkas?.ukuran || null, idPembuat,
+            ],
+        );
+        const idKepanitiaan = result.insertId;
+        for (const member of anggota) {
+            await connection.execute(
+                `INSERT INTO anggota_kepanitiaan (id_kepanitiaan, id_pengguna, peran)
+                 VALUES (?, ?, ?)`,
+                [idKepanitiaan, member.idPengguna, member.peran],
+            );
+        }
+        await connection.commit();
+        return idKepanitiaan;
+    } catch (error) {
+        await connection.rollback();
+        throw error;
+    } finally {
+        connection.release();
+    }
+}
+
+async function findForUser(idPengguna) {
+    const [rows] = await db.execute(
+        `SELECT k.id_kepanitiaan AS id,
+                k.nama_kegiatan AS namaKegiatan,
+                DATE_FORMAT(k.periode_mulai, '%Y-%m-%d') AS periodeMulai,
+                DATE_FORMAT(k.periode_selesai, '%Y-%m-%d') AS periodeSelesai,
+                k.dasar_penugasan AS dasarPenugasan,
+                (k.berkas_path IS NOT NULL) AS adaBerkas,
+                pembuat.nama AS namaPembuat,
+                (SELECT pk.nama FROM anggota_kepanitiaan ak
+                   JOIN pengguna pk ON pk.id_pengguna = ak.id_pengguna
+                  WHERE ak.id_kepanitiaan = k.id_kepanitiaan AND ak.peran = 'Ketua' LIMIT 1) AS namaKetua,
+                (SELECT COUNT(*) FROM anggota_kepanitiaan x
+                  WHERE x.id_kepanitiaan = k.id_kepanitiaan) AS jumlahAnggota,
+                me.peran,
+                me.status_respons AS statusRespons,
+                me.alasan_penolakan AS alasanPenolakan,
+                DATE_FORMAT(me.tgl_respons, '%d %b %Y %H:%i') AS tglRespons
+         FROM anggota_kepanitiaan me
+         JOIN kepanitiaan k ON k.id_kepanitiaan = me.id_kepanitiaan
+         JOIN pengguna pembuat ON pembuat.id_pengguna = k.id_pembuat
+         WHERE me.id_pengguna = ?
+         ORDER BY (me.status_respons = 'menunggu') DESC, k.periode_mulai DESC, k.id_kepanitiaan DESC`,
+        [idPengguna],
+    );
+    return rows.map((row) => ({
+        ...row,
+        adaBerkas: Boolean(Number(row.adaBerkas)),
+        jumlahAnggota: Number(row.jumlahAnggota),
+    }));
+}
+
+async function findMember(idKepanitiaan, idPengguna) {
+    const [[row]] = await db.execute(
+        `SELECT peran, status_respons AS statusRespons
+         FROM anggota_kepanitiaan
+         WHERE id_kepanitiaan = ? AND id_pengguna = ?`,
+        [idKepanitiaan, idPengguna],
+    );
+    return row || null;
+}
+
+async function countPending(idPengguna) {
+    const [[row]] = await db.execute(
+        `SELECT COUNT(*) AS jumlah FROM anggota_kepanitiaan
+         WHERE id_pengguna = ? AND status_respons = 'menunggu'`,
+        [idPengguna],
+    );
+    return Number(row.jumlah);
+}
+
+async function respond({ idKepanitiaan, idPengguna, status, alasan }) {
+    const [result] = await db.execute(
+        `UPDATE anggota_kepanitiaan
+            SET status_respons = ?, alasan_penolakan = ?, tgl_respons = NOW()
+          WHERE id_kepanitiaan = ? AND id_pengguna = ? AND status_respons = 'menunggu'`,
+        [status, status === "ditolak" ? alasan : null, idKepanitiaan, idPengguna],
+    );
+    return result.affectedRows;
+}
+
+function statusError(statusCode, message) {
+    const error = new Error(message);
+    error.statusCode = statusCode;
+    return error;
+}
+
+async function findAcceptedMembers(idKepanitiaan) {
+    const [rows] = await db.execute(
+        `SELECT a.id_pengguna AS idPengguna, p.nama,
+                COALESCE(j.nama_jabatan, '-') AS jabatan, a.peran
+         FROM anggota_kepanitiaan a
+         JOIN pengguna p ON p.id_pengguna = a.id_pengguna
+         LEFT JOIN jabatan j ON j.id_jabatan = p.id_jabatan
+         WHERE a.id_kepanitiaan = ? AND a.status_respons = 'diterima' AND p.status_akun = 'aktif'
+         ORDER BY (a.peran = 'Ketua') DESC, p.nama`,
+        [idKepanitiaan],
+    );
+    return rows.map((row) => ({ ...row, idPengguna: Number(row.idPengguna) }));
+}
+
+async function findTugas(idKepanitiaan, idPenerima = null) {
+    const params = [idKepanitiaan];
+    let filter = "";
+    if (idPenerima) {
+        filter = " AND pg.id_penerima = ?";
+        params.push(idPenerima);
+    }
+    const [rows] = await db.execute(
+        `SELECT pg.id_penugasan AS id,
+                pg.id_penerima AS idPenerima,
+                penerima.nama AS namaPenerima,
+                pemberi.nama AS namaPemberi,
+                pg.deskripsi,
+                pg.prioritas,
+                DATE_FORMAT(pg.tenggat, '%Y-%m-%d') AS tenggat,
+                DATE_FORMAT(pg.tgl_penugasan, '%Y-%m-%d') AS tglPenugasan,
+                pg.status,
+                pg.persen_progres AS persenProgres,
+                pg.catatan_progres AS catatanProgres
+         FROM penugasan pg
+         JOIN pengguna penerima ON penerima.id_pengguna = pg.id_penerima
+         JOIN pengguna pemberi ON pemberi.id_pengguna = pg.id_pemberi
+         WHERE pg.id_kepanitiaan = ?${filter}
+         ORDER BY pg.id_penugasan DESC`,
+        params,
+    );
+    return rows.map((row) => ({
+        ...row,
+        idPenerima: Number(row.idPenerima),
+        persenProgres: Number(row.persenProgres),
+    }));
+}
+
+async function findTugasById(idPenugasan) {
+    const [[row]] = await db.execute(
+        "SELECT id_penerima, id_kepanitiaan FROM penugasan WHERE id_penugasan = ?",
+        [idPenugasan],
+    );
+    if (!row) return null;
+    return {
+        idPenerima: Number(row.id_penerima),
+        idKepanitiaan: row.id_kepanitiaan === null ? null : Number(row.id_kepanitiaan),
+    };
+}
+
+async function createTugas({ idKepanitiaan, idPemberi, namaPemberi, idPenerima, deskripsi, prioritas, tenggat }) {
+    const connection = await db.getConnection();
+    try {
+        await connection.beginTransaction();
+        const [[kepanitiaan]] = await connection.execute(
+            "SELECT nama_kegiatan FROM kepanitiaan WHERE id_kepanitiaan = ?",
+            [idKepanitiaan],
+        );
+        if (!kepanitiaan) throw statusError(404, "Kepanitiaan tidak ditemukan.");
+
+        const [result] = await connection.execute(
+            `INSERT INTO penugasan
+                (id_pemberi, id_penerima, id_kepanitiaan, deskripsi, prioritas, tenggat,
+                 status, persen_progres, tgl_respons, tgl_penugasan)
+             VALUES (?, ?, ?, ?, ?, ?, 'Diterima', 0, NOW(), CURRENT_DATE)`,
+            [idPemberi, idPenerima, idKepanitiaan, deskripsi, prioritas, tenggat],
+        );
+        const idPenugasan = result.insertId;
+
+        await connection.execute(
+            `INSERT INTO riwayat_penugasan
+                (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
+             VALUES (?, ?, NULL, 'Diterima', 0, ?, NOW())`,
+            [idPenugasan, idPemberi, `Tugas kepanitiaan "${kepanitiaan.nama_kegiatan}" diberikan oleh Ketua ${namaPemberi}`],
+        );
+
+        await connection.execute(
+            `INSERT INTO audit_trail
+                (id_pengguna, jenis_aktivitas, objek_diubah, id_objek, data_sesudah, keterangan)
+             VALUES (?, 'CREATE_TUGAS_KEPANITIAAN', 'PENUGASAN', ?, ?, ?)`,
+            [
+                idPemberi,
+                idPenugasan,
+                JSON.stringify({ idKepanitiaan, idPenerima, deskripsi, prioritas, tenggat, status: "Diterima" }),
+                `Ketua memberi tugas kepanitiaan #${idPenugasan}`,
+            ],
+        );
+
+        await connection.commit();
+        return idPenugasan;
+    } catch (error) {
+        await connection.rollback();
+        throw error;
+    } finally {
+        connection.release();
+    }
+}
+
+async function updateProgresTugas({ idPenugasan, idPengguna, persen, catatan }) {
+    const connection = await db.getConnection();
+    try {
+        await connection.beginTransaction();
+        const [[task]] = await connection.execute(
+            "SELECT status, persen_progres FROM penugasan WHERE id_penugasan = ? FOR UPDATE",
+            [idPenugasan],
+        );
+        if (!task || !["Diterima", "Dikerjakan"].includes(task.status)) {
+            throw statusError(409, "Hanya tugas berstatus 'Diterima' atau 'Dikerjakan' yang dapat diperbarui progresnya.");
+        }
+        const statusBaru = persen === 100 ? "Selesai" : "Dikerjakan";
+
+        if (statusBaru === "Selesai") {
+            await connection.execute(
+                `UPDATE penugasan
+                 SET persen_progres = 100, catatan_progres = ?, status = 'Selesai', tgl_selesai = CURRENT_DATE
+                 WHERE id_penugasan = ?`,
+                [catatan || null, idPenugasan],
+            );
+        } else {
+            await connection.execute(
+                `UPDATE penugasan
+                 SET persen_progres = ?, catatan_progres = ?, status = 'Dikerjakan'
+                 WHERE id_penugasan = ?`,
+                [persen, catatan || null, idPenugasan],
+            );
+        }
+
+        await connection.execute(
+            `INSERT INTO riwayat_penugasan
+                (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
+             VALUES (?, ?, ?, ?, ?, ?, NOW())`,
+            [idPenugasan, idPengguna, task.status, statusBaru, persen, catatan || `Pembaruan progres ke ${persen}%`],
+        );
+
+        await connection.execute(
+            `INSERT INTO audit_trail
+                (id_pengguna, jenis_aktivitas, objek_diubah, id_objek, data_sebelum, data_sesudah, keterangan)
+             VALUES (?, 'UPDATE_PROGRES_TUGAS_KEPANITIAAN', 'PENUGASAN', ?, ?, ?, ?)`,
+            [
+                idPengguna,
+                idPenugasan,
+                JSON.stringify({ status: task.status, persen_progres: task.persen_progres }),
+                JSON.stringify({ status: statusBaru, persen_progres: persen, catatan }),
+                `Memperbarui progres tugas kepanitiaan #${idPenugasan} menjadi ${persen}% (${statusBaru})`,
+            ],
+        );
+
+        await connection.commit();
+        return { status: statusBaru, persenProgres: persen };
+    } catch (error) {
+        await connection.rollback();
+        throw error;
+    } finally {
+        connection.release();
+    }
+}
+
+module.exports = {
+    findAll, create, findAllWithSummary, findDetail, findBerkas,
+    findCandidates, findEligibleUserIds, createWithMembers,
+    findForUser, findMember, countPending, respond,
+    findAcceptedMembers, findTugas, findTugasById, createTugas, updateProgresTugas,
+};
