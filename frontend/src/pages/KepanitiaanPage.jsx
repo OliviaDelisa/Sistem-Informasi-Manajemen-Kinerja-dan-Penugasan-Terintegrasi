@@ -6,6 +6,7 @@ import {
   fetchKepanitiaanDetail,
   fetchKepanitiaanList,
   fileToBase64,
+  tambahAnggotaKepanitiaan,
 } from '../services/kepanitiaanApi'
 import PantauTugasKepanitiaan from '../components/PantauTugasKepanitiaan'
 
@@ -14,6 +15,7 @@ const PERAN_LIST = ['Ketua', 'Wakil Ketua', 'Sekretaris', 'Bendahara', 'Anggota'
 const STATUS_STYLE = {
   'Akan Datang': 'bg-blue-50 text-blue-700 border-blue-200',
   Berlangsung: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  'Melewati Jadwal': 'bg-amber-50 text-amber-700 border-amber-200',
   Selesai: 'bg-gray-100 text-gray-600 border-gray-200',
 }
 const RESPONS_STYLE = {
@@ -35,8 +37,9 @@ function formatDate(value) {
 }
 
 function getStatus(item, today) {
+  if (item.statusKepanitiaan === 'selesai') return 'Selesai'
   if (today < item.periodeMulai) return 'Akan Datang'
-  if (today > item.periodeSelesai) return 'Selesai'
+  if (today > item.periodeSelesai) return 'Melewati Jadwal'
   return 'Berlangsung'
 }
 
@@ -234,6 +237,115 @@ function TambahKepanitiaanModal({ userId, onClose, onSaved }) {
   )
 }
 
+function TambahAnggotaModal({ userId, detail, onClose, onSaved }) {
+  const [candidates, setCandidates] = useState([])
+  const [loadingCandidates, setLoadingCandidates] = useState(true)
+  const [idAnggota, setIdAnggota] = useState('')
+  const [peran, setPeran] = useState('Anggota')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    fetchCalonAnggota(userId)
+      .then((res) => { if (active) setCandidates(res.data || []) })
+      .catch((err) => { if (active) setError(err.message) })
+      .finally(() => { if (active) setLoadingCandidates(false) })
+    return () => { active = false }
+  }, [userId])
+
+  const available = candidates.filter((candidate) => {
+    const assigned = detail.anggota.find((member) => Number(member.idPengguna) === Number(candidate.id))
+    return !assigned || assigned.statusRespons === 'ditolak'
+  })
+  const ketuaSudahDiterima = detail.anggota.some(
+    (member) => member.peran === 'Ketua' && member.statusRespons !== 'ditolak',
+  )
+  const peranOptions = PERAN_LIST.filter((role) => role !== 'Ketua' || !ketuaSudahDiterima)
+  const selectedMember = available.find((candidate) => String(candidate.id) === idAnggota)
+  const anggotaDitolak = selectedMember
+    && detail.anggota.some((member) => Number(member.idPengguna) === Number(selectedMember.id) && member.statusRespons === 'ditolak')
+
+  async function handleSubmit(event) {
+    event.preventDefault()
+    setError('')
+    setSaving(true)
+    try {
+      await tambahAnggotaKepanitiaan(detail.id, {
+        idPengguna: userId,
+        idAnggota: Number(idAnggota),
+        peran,
+      })
+      await onSaved()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+      <form onSubmit={handleSubmit} className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+        <div className="px-6 py-4 bg-[#0F5132] text-white flex items-center justify-between">
+          <h3 className="font-bold text-base">Tambah Anggota Kepanitiaan</h3>
+          <button type="button" onClick={onClose} disabled={saving} className="text-xl font-bold px-1 disabled:opacity-60" aria-label="Tutup">×</button>
+        </div>
+        <div className="p-6 space-y-4 text-xs">
+          <p className="text-gray-600">
+            Undangan baru berstatus Menunggu. Ketua pengganti hanya dapat ditambahkan jika Ketua sebelumnya menolak.
+          </p>
+          {error && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700">{error}</div>}
+          <div>
+            <label htmlFor="anggota-baru" className="block font-bold text-gray-700 mb-1">Anggota *</label>
+            <select
+              id="anggota-baru"
+              required
+              value={idAnggota}
+              onChange={(event) => setIdAnggota(event.target.value)}
+              disabled={loadingCandidates || saving || available.length === 0}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs bg-white disabled:bg-gray-100"
+            >
+              <option value="">
+                {loadingCandidates ? 'Memuat pengguna...' : available.length ? 'Pilih anggota' : 'Tidak ada pengguna yang dapat ditambahkan'}
+              </option>
+              {available.map((candidate) => {
+                const wasRejected = detail.anggota.some(
+                  (member) => Number(member.idPengguna) === Number(candidate.id) && member.statusRespons === 'ditolak',
+                )
+                return (
+                  <option key={candidate.id} value={candidate.id}>
+                    {candidate.nama} — {candidate.jabatan}{wasRejected ? ' (Undang ulang)' : ''}
+                  </option>
+                )
+              })}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="peran-anggota-baru" className="block font-bold text-gray-700 mb-1">Peran *</label>
+            <select
+              id="peran-anggota-baru"
+              value={peran}
+              onChange={(event) => setPeran(event.target.value)}
+              disabled={saving}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs bg-white disabled:bg-gray-100"
+            >
+              {peranOptions.map((role) => <option key={role} value={role}>{role}</option>)}
+            </select>
+          </div>
+          {anggotaDitolak && <p className="text-amber-700">Anggota ini pernah menolak; undangan ulang akan mengatur responsnya menjadi Menunggu.</p>}
+        </div>
+        <div className="px-6 py-3 bg-gray-50 border-t border-gray-100 flex justify-end gap-2">
+          <button type="button" onClick={onClose} disabled={saving} className="px-4 py-2 rounded-lg border border-gray-300 bg-white text-gray-700 text-xs font-semibold disabled:opacity-60">Batal</button>
+          <button type="submit" disabled={saving || loadingCandidates || !available.length} className="px-5 py-2 rounded-lg bg-[#0F5132] hover:bg-[#14532D] text-white text-xs font-bold disabled:opacity-60">
+            {saving ? 'Mengirim...' : anggotaDitolak ? 'Undang Ulang' : 'Kirim Undangan'}
+          </button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
 export default function KepanitiaanPage({ user }) {
   const userId = user?.id ?? user?.id_pengguna
   const canCreate = user?.roleKey === 'superadmin'
@@ -249,6 +361,7 @@ export default function KepanitiaanPage({ user }) {
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState('')
   const [showForm, setShowForm] = useState(false)
+  const [showAddMember, setShowAddMember] = useState(false)
   const [toast, setToast] = useState('')
 
   const loadList = useCallback(async () => {
@@ -299,6 +412,18 @@ export default function KepanitiaanPage({ user }) {
     }
   }
 
+  async function handleMemberAdded() {
+    setShowAddMember(false)
+    await loadList()
+    setDetailError('')
+    try {
+      const res = await fetchKepanitiaanDetail(selectedId, userId)
+      setDetail(res.data)
+    } catch (err) {
+      setDetailError(err.message)
+    }
+  }
+
   const title = canCreate ? 'Mengelola Kepanitiaan' : 'Pantau Kepanitiaan'
   const subtitle = canCreate
     ? 'Buat kepanitiaan, tentukan ketua dan anggotanya, lalu pantau responsnya.'
@@ -327,12 +452,19 @@ export default function KepanitiaanPage({ user }) {
                   <h2 className="text-lg font-bold text-[#0B1C30]">{detail.namaKegiatan}</h2>
                   <p className="text-xs text-gray-500 mt-1">{detail.dasarPenugasan || 'Dasar penugasan belum dicantumkan'}</p>
                 </div>
-                <Badge className={STATUS_STYLE[getStatus(detail, today)]}>{getStatus(detail, today)}</Badge>
+                <div className="flex flex-wrap items-center gap-2">
+                  {canCreate && detail.statusKepanitiaan === 'aktif' && (
+                    <button type="button" onClick={() => setShowAddMember(true)} className="px-3 py-1.5 rounded-lg bg-[#0F5132] hover:bg-[#14532D] text-white text-xs font-semibold">
+                      + Tambah Anggota
+                    </button>
+                  )}
+                  <Badge className={STATUS_STYLE[getStatus(detail, today)]}>{getStatus(detail, today)}</Badge>
+                </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <Info label="Periode" value={`${formatDate(detail.periodeMulai)} – ${formatDate(detail.periodeSelesai)}`} />
                 <Info label="Dibuat oleh" value={detail.namaPembuat} />
-                <Info label="Jumlah anggota" value={detail.anggota.length} />
+                <Info label="Jumlah anggota" value={detail.anggota.filter((a) => a.statusRespons !== 'ditolak').length} />
               </div>
               {detail.adaBerkas ? (
                 <button type="button" onClick={handleOpenBerkas} className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 text-xs font-semibold text-blue-700">
@@ -352,7 +484,7 @@ export default function KepanitiaanPage({ user }) {
             </div>
             <div className="bg-white rounded-2xl border border-gray-200 overflow-x-auto">
               <table className="w-full min-w-[720px] text-left text-xs">
-                <thead className="bg-[#006B68] text-white text-[11px]">
+                <thead className="bg-[#004F28] text-white text-[11px]">
                   <tr>
                     <th className="px-3 py-3">Nama</th>
                     <th className="px-3 py-3">Jabatan / Unit</th>
@@ -376,8 +508,26 @@ export default function KepanitiaanPage({ user }) {
                 </tbody>
               </table>
             </div>
-            <PantauTugasKepanitiaan idKepanitiaan={detail.id} userId={userId} anggota={detail.anggota} />
+            <PantauTugasKepanitiaan
+              idKepanitiaan={detail.id}
+              userId={userId}
+              anggota={detail.anggota}
+              selesai={detail.statusKepanitiaan === 'selesai'}
+              canClose={canCreate}
+              onChanged={() => {
+                loadList()
+                setDetail((d) => (d ? { ...d, statusKepanitiaan: 'selesai' } : d))
+              }}
+            />
           </>
+        )}
+        {showAddMember && detail && (
+          <TambahAnggotaModal
+            userId={userId}
+            detail={detail}
+            onClose={() => setShowAddMember(false)}
+            onSaved={handleMemberAdded}
+          />
         )}
       </div>
     )
@@ -402,7 +552,7 @@ export default function KepanitiaanPage({ user }) {
       <div className="flex flex-col sm:flex-row gap-2">
         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari nama kepanitiaan, SK, atau ketua" className="flex-1 px-3 py-2.5 border border-gray-200 rounded-xl text-xs bg-white" />
         <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-3 py-2.5 border border-gray-200 rounded-xl text-xs bg-white">
-          {['Semua', 'Akan Datang', 'Berlangsung', 'Selesai'].map((s) => <option key={s}>{s}</option>)}
+          {['Semua', 'Akan Datang', 'Berlangsung', 'Melewati Jadwal', 'Selesai'].map((s) => <option key={s}>{s}</option>)}
         </select>
       </div>
 
@@ -415,7 +565,7 @@ export default function KepanitiaanPage({ user }) {
 
       <div className="bg-white rounded-2xl border border-gray-200 overflow-x-auto">
         <table className="w-full min-w-[900px] text-left text-xs">
-          <thead className="bg-[#006B68] text-white text-[11px]">
+          <thead className="bg-[#004F28] text-white text-[11px]">
             <tr>
               <th className="px-3 py-3">Nama Kepanitiaan</th>
               <th className="px-3 py-3">Periode</th>

@@ -3,14 +3,15 @@ import { useState } from 'react'
 export default function LoginPage({ onLogin, error }) {
   const [showPassword, setShowPassword] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const quickLoginPassword = 'password12345'
 
   const quickLogins = [
-    { label: 'Dosen', desc: 'Dosen SI', user: 'dosen@unand.ac.id', pass: 'dosen123456' },
-    { label: 'Tendik', desc: 'Staf Keuangan', user: 'tendik@unand.ac.id', pass: 'tendik123456' },
-    { label: 'Dekan', desc: 'Pimpinan', user: 'dekan@unand.ac.id', pass: 'dekan123' },
-    { label: 'Kepala Kantor', desc: 'Kantor FTI', user: 'kepalakantor@unand.ac.id', pass: 'kantor123456' },
-    { label: 'Kasi', desc: 'Kasi Keuangan', user: 'kasi@unand.ac.id', pass: 'kasi123456' },
-    { label: 'Superadmin', desc: 'Staf SDM', user: 'superadmin@unand.ac.id', pass: 'admin123456' },
+    { label: 'Dosen', desc: 'Dosen SI', user: 'dosen@unand.ac.id' },
+    { label: 'Tendik', desc: 'Staf Keuangan', user: 'tendik@unand.ac.id' },
+    { label: 'Dekan', desc: 'Pimpinan', user: 'dekan@unand.ac.id' },
+    { label: 'Kepala Kantor', desc: 'Kantor FTI', user: 'kepalakantor@unand.ac.id' },
+    { label: 'Kasi', desc: 'Kasi Keuangan', user: 'kasi@unand.ac.id' },
+    { label: 'Superadmin', desc: 'Staf SDM', user: 'superadmin@unand.ac.id' },
   ]
 
   const handleQuickLogin = async (userEmail, pass) => {
@@ -65,7 +66,7 @@ export default function LoginPage({ onLogin, error }) {
                   key={item.user}
                   type="button"
                   disabled={isSubmitting}
-                  onClick={() => handleQuickLogin(item.user, item.pass)}
+                  onClick={() => handleQuickLogin(item.user, quickLoginPassword)}
                   style={{
                     display: 'flex',
                     flexDirection: 'column',

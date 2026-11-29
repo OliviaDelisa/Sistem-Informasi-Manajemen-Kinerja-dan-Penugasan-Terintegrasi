@@ -8,6 +8,12 @@ import {
 import TugasKepanitiaan from '../components/TugasKepanitiaan'
 
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
+const RESPONS_STYLE = {
+  menunggu: 'bg-amber-50 text-amber-700 border-amber-200',
+  diterima: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  ditolak: 'bg-red-50 text-red-700 border-red-200',
+}
+const RESPONS_LABEL = { menunggu: 'Menunggu', diterima: 'Diterima', ditolak: 'Ditolak' }
 
 function formatDate(value) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '')
@@ -228,7 +234,7 @@ export default function KepanitiaanSaya({ user, onResponded }) {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <Info label="Periode" value={`${formatDate(detail.periodeMulai)} – ${formatDate(detail.periodeSelesai)}`} />
                 <Info label="Dibuat oleh" value={detail.namaPembuat} />
-                <Info label="Jumlah anggota" value={detail.anggota.length} />
+                <Info label="Jumlah anggota" value={detail.anggota.filter((a) => a.statusRespons !== 'ditolak').length} />
               </div>
               {detail.adaBerkas ? (
                 <button type="button" onClick={() => openBerkas(detail.id, setDetailError)} className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 text-xs font-semibold text-blue-700">
@@ -241,12 +247,13 @@ export default function KepanitiaanSaya({ user, onResponded }) {
 
             <div className="bg-white rounded-2xl border border-gray-200 overflow-x-auto">
               <div className="px-4 py-3 text-sm font-bold text-gray-800 border-b border-gray-100">Daftar Anggota</div>
-              <table className="w-full min-w-[560px] text-left text-xs">
+              <table className="w-full min-w-[680px] text-left text-xs">
                 <thead className="bg-[#004F28] text-white text-[11px]">
                   <tr>
                     <th className="px-3 py-3">Nama</th>
                     <th className="px-3 py-3">Jabatan / Unit</th>
                     <th className="px-3 py-3">Peran</th>
+                    <th className="px-3 py-3">Respons</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 text-gray-700">
@@ -257,6 +264,11 @@ export default function KepanitiaanSaya({ user, onResponded }) {
                       </td>
                       <td className="px-3 py-3">{a.jabatan}<div className="text-[10px] text-gray-400">{a.unit}</div></td>
                       <td className="px-3 py-3 font-semibold">{a.peran}</td>
+                      <td className="px-3 py-3">
+                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${RESPONS_STYLE[a.statusRespons]}`}>
+                          {RESPONS_LABEL[a.statusRespons]}
+                        </span>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -264,7 +276,7 @@ export default function KepanitiaanSaya({ user, onResponded }) {
             </div>
 
             {detail.saya.statusRespons === 'diterima' && (
-              <TugasKepanitiaan idKepanitiaan={detail.id} userId={userId} />
+              <TugasKepanitiaan idKepanitiaan={detail.id} userId={userId} onChanged={loadList} />
             )}
 
             {detail.saya.statusRespons === 'menunggu' && (
@@ -373,9 +385,18 @@ export default function KepanitiaanSaya({ user, onResponded }) {
               <button key={item.id} type="button" onClick={() => { setActionError(''); setSelectedId(item.id) }} className="w-full text-left bg-white rounded-2xl border border-gray-200 hover:border-[#0F5132]/50 hover:bg-emerald-50/30 p-5 space-y-2 transition-colors">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="text-base font-bold text-[#0B1C30]">{item.namaKegiatan}</div>
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-700 text-[11px] font-bold">
-                    {item.peran}
-                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${
+                      item.statusKepanitiaan === 'selesai'
+                        ? 'border-gray-200 bg-gray-100 text-gray-600'
+                        : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                    }`}>
+                      {item.statusKepanitiaan === 'selesai' ? 'Selesai' : 'Aktif'}
+                    </span>
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-700 text-[11px] font-bold">
+                      {item.peran}
+                    </span>
+                  </div>
                 </div>
                 <Meta item={item} />
               </button>

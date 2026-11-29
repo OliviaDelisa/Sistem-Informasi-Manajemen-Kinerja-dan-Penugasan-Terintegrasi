@@ -16,9 +16,11 @@ router.patch("/kepanitiaan/saya/:id/respons", controller.responSaya);
 // Jalur Superadmin dan Dekan
 router.get("/kepanitiaan", controller.list);
 router.get("/kepanitiaan/calon-anggota", controller.calonAnggota); // harus sebelum /:id
+router.post("/kepanitiaan/:id/anggota", controller.tambahAnggota);
 router.get("/kepanitiaan/:id/berkas", controller.berkas);
 router.get("/kepanitiaan/:id/tugas", controller.tugasPantau);
 router.get("/kepanitiaan/:id", controller.detail);
 router.post("/kepanitiaan", controller.create);
+router.patch("/kepanitiaan/:id/selesai", controller.selesaikan);
 
 module.exports = router;

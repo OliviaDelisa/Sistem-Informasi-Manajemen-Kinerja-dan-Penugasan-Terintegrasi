@@ -301,6 +301,19 @@ async function migrateLegacySchema(connection) {
         if (!(await exists(connection, "kepanitiaan", "berkas_ukuran"))) {
             await connection.query("ALTER TABLE kepanitiaan ADD COLUMN berkas_ukuran INT UNSIGNED NULL AFTER berkas_path");
         }
+        if (!(await exists(connection, "kepanitiaan", "status_kepanitiaan"))) {
+            await connection.query(
+                "ALTER TABLE kepanitiaan ADD COLUMN status_kepanitiaan ENUM('aktif','selesai') NOT NULL DEFAULT 'aktif' AFTER berkas_ukuran",
+            );
+        }
+        if (!(await exists(connection, "kepanitiaan", "tgl_ditutup"))) {
+            await connection.query("ALTER TABLE kepanitiaan ADD COLUMN tgl_ditutup DATETIME NULL AFTER status_kepanitiaan");
+        }
+        if (!(await exists(connection, "kepanitiaan", "id_penutup"))) {
+            await connection.query(
+                "ALTER TABLE kepanitiaan ADD COLUMN id_penutup INT UNSIGNED NULL AFTER tgl_ditutup, ADD CONSTRAINT fk_kepanitiaan_penutup FOREIGN KEY (id_penutup) REFERENCES pengguna (id_pengguna)",
+            );
+        }
     }
 }
 

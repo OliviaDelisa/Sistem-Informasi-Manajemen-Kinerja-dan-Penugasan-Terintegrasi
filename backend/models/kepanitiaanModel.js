@@ -24,12 +24,13 @@ async function findAllWithSummary() {
                 DATE_FORMAT(k.periode_mulai, '%Y-%m-%d') AS periodeMulai,
                 DATE_FORMAT(k.periode_selesai, '%Y-%m-%d') AS periodeSelesai,
                 k.dasar_penugasan AS dasarPenugasan,
+                k.status_kepanitiaan AS statusKepanitiaan,
                 (k.berkas_path IS NOT NULL) AS adaBerkas,
                 pembuat.nama AS namaPembuat,
                 (SELECT pk.nama FROM anggota_kepanitiaan ak
                    JOIN pengguna pk ON pk.id_pengguna = ak.id_pengguna
                   WHERE ak.id_kepanitiaan = k.id_kepanitiaan AND ak.peran = 'Ketua' LIMIT 1) AS namaKetua,
-                COUNT(a.id_anggota) AS jumlahAnggota,
+                COUNT(CASE WHEN a.status_respons <> 'ditolak' THEN 1 END) AS jumlahAnggota,
                 COALESCE(SUM(a.status_respons = 'diterima'), 0) AS diterima,
                 COALESCE(SUM(a.status_respons = 'menunggu'), 0) AS menunggu,
                 COALESCE(SUM(a.status_respons = 'ditolak'), 0) AS ditolak
@@ -56,6 +57,7 @@ async function findDetail(idKepanitiaan) {
                 DATE_FORMAT(k.periode_mulai, '%Y-%m-%d') AS periodeMulai,
                 DATE_FORMAT(k.periode_selesai, '%Y-%m-%d') AS periodeSelesai,
                 k.dasar_penugasan AS dasarPenugasan,
+                k.status_kepanitiaan AS statusKepanitiaan,
                 k.berkas_nama_asli AS berkasNama,
                 (k.berkas_path IS NOT NULL) AS adaBerkas,
                 pembuat.nama AS namaPembuat
@@ -163,13 +165,15 @@ async function findForUser(idPengguna) {
                 DATE_FORMAT(k.periode_mulai, '%Y-%m-%d') AS periodeMulai,
                 DATE_FORMAT(k.periode_selesai, '%Y-%m-%d') AS periodeSelesai,
                 k.dasar_penugasan AS dasarPenugasan,
+                k.status_kepanitiaan AS statusKepanitiaan,
                 (k.berkas_path IS NOT NULL) AS adaBerkas,
                 pembuat.nama AS namaPembuat,
                 (SELECT pk.nama FROM anggota_kepanitiaan ak
                    JOIN pengguna pk ON pk.id_pengguna = ak.id_pengguna
                   WHERE ak.id_kepanitiaan = k.id_kepanitiaan AND ak.peran = 'Ketua' LIMIT 1) AS namaKetua,
                 (SELECT COUNT(*) FROM anggota_kepanitiaan x
-                  WHERE x.id_kepanitiaan = k.id_kepanitiaan) AS jumlahAnggota,
+                  WHERE x.id_kepanitiaan = k.id_kepanitiaan
+                    AND x.status_respons <> 'ditolak') AS jumlahAnggota,
                 me.peran,
                 me.status_respons AS statusRespons,
                 me.alasan_penolakan AS alasanPenolakan,
@@ -221,6 +225,68 @@ function statusError(statusCode, message) {
     const error = new Error(message);
     error.statusCode = statusCode;
     return error;
+}
+
+async function addMember({ idKepanitiaan, idPengguna, peran }) {
+    const connection = await db.getConnection();
+    try {
+        await connection.beginTransaction();
+        const [[kepanitiaan]] = await connection.execute(
+            "SELECT status_kepanitiaan FROM kepanitiaan WHERE id_kepanitiaan = ? FOR UPDATE",
+            [idKepanitiaan],
+        );
+        if (!kepanitiaan) throw statusError(404, "Kepanitiaan tidak ditemukan.");
+        if (kepanitiaan.status_kepanitiaan === "selesai") {
+            throw statusError(409, "Anggota tidak dapat ditambahkan ke kepanitiaan yang sudah selesai.");
+        }
+
+        const [[existing]] = await connection.execute(
+            `SELECT status_respons AS statusRespons
+             FROM anggota_kepanitiaan
+             WHERE id_kepanitiaan = ? AND id_pengguna = ?
+             FOR UPDATE`,
+            [idKepanitiaan, idPengguna],
+        );
+        if (existing && existing.statusRespons !== "ditolak") {
+            throw statusError(409, "Pengguna ini sudah menjadi anggota atau sedang menunggu respons.");
+        }
+
+        if (peran === "Ketua") {
+            const [[ketuaAktif]] = await connection.execute(
+                `SELECT id_anggota
+                 FROM anggota_kepanitiaan
+                 WHERE id_kepanitiaan = ? AND peran = 'Ketua' AND status_respons <> 'ditolak'
+                 LIMIT 1
+                 FOR UPDATE`,
+                [idKepanitiaan],
+            );
+            if (ketuaAktif) {
+                throw statusError(409, "Ketua baru hanya dapat ditambahkan jika Ketua sebelumnya sudah menolak.");
+            }
+        }
+
+        if (existing) {
+            await connection.execute(
+                `UPDATE anggota_kepanitiaan
+                 SET peran = ?, status_respons = 'menunggu', alasan_penolakan = NULL, tgl_respons = NULL
+                 WHERE id_kepanitiaan = ? AND id_pengguna = ?`,
+                [peran, idKepanitiaan, idPengguna],
+            );
+        } else {
+            await connection.execute(
+                `INSERT INTO anggota_kepanitiaan (id_kepanitiaan, id_pengguna, peran)
+                 VALUES (?, ?, ?)`,
+                [idKepanitiaan, idPengguna, peran],
+            );
+        }
+
+        await connection.commit();
+    } catch (error) {
+        await connection.rollback();
+        throw error;
+    } finally {
+        connection.release();
+    }
 }
 
 async function findAcceptedMembers(idKepanitiaan) {
@@ -389,9 +455,64 @@ async function updateProgresTugas({ idPenugasan, idPengguna, persen, catatan }) 
     }
 }
 
+async function isSelesai(idKepanitiaan) {
+    const [[row]] = await db.execute(
+        "SELECT status_kepanitiaan FROM kepanitiaan WHERE id_kepanitiaan = ?",
+        [idKepanitiaan],
+    );
+    return row ? row.status_kepanitiaan === "selesai" : null;
+}
+
+async function tutup({ idKepanitiaan, idPengguna, namaPenutup }) {
+    const connection = await db.getConnection();
+    try {
+        await connection.beginTransaction();
+        const [[row]] = await connection.execute(
+            "SELECT status_kepanitiaan FROM kepanitiaan WHERE id_kepanitiaan = ? FOR UPDATE",
+            [idKepanitiaan],
+        );
+        if (!row) throw statusError(404, "Kepanitiaan tidak ditemukan.");
+        if (row.status_kepanitiaan === "selesai") throw statusError(409, "Kepanitiaan ini sudah diselesaikan.");
+
+        const [[hitung]] = await connection.execute(
+            `SELECT COUNT(*) AS jumlah FROM penugasan
+             WHERE id_kepanitiaan = ? AND status NOT IN ('Selesai', 'Dibatalkan')`,
+            [idKepanitiaan],
+        );
+        const belum = Number(hitung.jumlah);
+        if (belum > 0) {
+            throw statusError(409, `Masih ada ${belum} tugas yang belum selesai. Selesaikan semua tugas terlebih dahulu.`);
+        }
+
+        await connection.execute(
+            `UPDATE kepanitiaan
+             SET status_kepanitiaan = 'selesai', tgl_ditutup = NOW(), id_penutup = ?
+             WHERE id_kepanitiaan = ?`,
+            [idPengguna, idKepanitiaan],
+        );
+        await connection.execute(
+            `INSERT INTO audit_trail (id_pengguna, jenis_aktivitas, objek_diubah, id_objek, data_sesudah, keterangan)
+             VALUES (?, 'TUTUP_KEPANITIAAN', 'KEPANITIAAN', ?, ?, ?)`,
+            [
+                idPengguna,
+                idKepanitiaan,
+                JSON.stringify({ status_kepanitiaan: "selesai" }),
+                `Kepanitiaan #${idKepanitiaan} diselesaikan oleh ${namaPenutup}`,
+            ],
+        );
+        await connection.commit();
+    } catch (error) {
+        await connection.rollback();
+        throw error;
+    } finally {
+        connection.release();
+    }
+}
+
 module.exports = {
     findAll, create, findAllWithSummary, findDetail, findBerkas,
     findCandidates, findEligibleUserIds, createWithMembers,
     findForUser, findMember, countPending, respond,
-    findAcceptedMembers, findTugas, findTugasById, createTugas, updateProgresTugas,
+    addMember, findAcceptedMembers, findTugas, findTugasById, createTugas, updateProgresTugas,
+    isSelesai, tutup,
 };

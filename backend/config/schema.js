@@ -87,9 +87,13 @@ module.exports = [
         berkas_nama_asli VARCHAR(255) NULL,
         berkas_path VARCHAR(500) NULL,
         berkas_ukuran INT UNSIGNED NULL,
+        status_kepanitiaan ENUM('aktif','selesai') NOT NULL DEFAULT 'aktif',
+        tgl_ditutup DATETIME NULL,
+        id_penutup INT UNSIGNED NULL,
         id_pembuat INT UNSIGNED NOT NULL,
         PRIMARY KEY (id_kepanitiaan),
         CONSTRAINT fk_kepanitiaan_pembuat FOREIGN KEY (id_pembuat) REFERENCES pengguna (id_pengguna),
+        CONSTRAINT fk_kepanitiaan_penutup FOREIGN KEY (id_penutup) REFERENCES pengguna (id_pengguna),
         CONSTRAINT ck_kepanitiaan_periode CHECK (periode_selesai >= periode_mulai)
     ) ENGINE=InnoDB`,
     `CREATE TABLE IF NOT EXISTS anggota_kepanitiaan (

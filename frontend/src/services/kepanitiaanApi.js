@@ -44,6 +44,14 @@ export function createKepanitiaan(payload) {
   })
 }
 
+export function tambahAnggotaKepanitiaan(id, payload) {
+  return request(`/kepanitiaan/${encodeURIComponent(id)}/anggota`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
 export async function fetchBerkasBlob(id, userId) {
   let response
   try {
@@ -114,4 +122,12 @@ export function updateProgresTugas(id, idTugas, payload) {
 
 export function fetchTugasPantau(id, userId) {
   return request(`/kepanitiaan/${encodeURIComponent(id)}/tugas?userId=${encodeURIComponent(userId)}`)
+}
+
+export function tutupKepanitiaan(id, idPengguna) {
+  return request(`/kepanitiaan/${encodeURIComponent(id)}/selesai`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idPengguna }),
+  })
 }
