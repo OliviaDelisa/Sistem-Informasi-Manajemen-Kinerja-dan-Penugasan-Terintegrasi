@@ -20,7 +20,7 @@ export async function fetchDaftarPenugasan(userId) {
 }
 
 export async function createPenugasanApi(payload) {
-  const res = await fetch(`${API_BASE}/penugasan`, {
+  const res = await fetch(`${API_BASE_URL}/penugasan`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
@@ -29,7 +29,7 @@ export async function createPenugasanApi(payload) {
 }
 
 export async function updatePenugasanApi(id, payload) {
-  const res = await fetch(`${API_BASE}/penugasan/${id}`, {
+  const res = await fetch(`${API_BASE_URL}/penugasan/${id}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
@@ -38,7 +38,7 @@ export async function updatePenugasanApi(id, payload) {
 }
 
 export async function cancelPenugasanApi(id, payload) {
-  const res = await fetch(`${API_BASE}/penugasan/${id}/batal`, {
+  const res = await fetch(`${API_BASE_URL}/penugasan/${id}/batal`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
@@ -47,7 +47,7 @@ export async function cancelPenugasanApi(id, payload) {
 }
 
 export async function delegatePenugasanApi(id, payload) {
-  const res = await fetch(`${API_BASE}/penugasan/${id}/delegasi`, {
+  const res = await fetch(`${API_BASE_URL}/penugasan/${id}/delegasi`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
@@ -56,7 +56,7 @@ export async function delegatePenugasanApi(id, payload) {
 }
 
 export async function respondPenugasanApi(id, payload) {
-  const res = await fetch(`${API_BASE}/penugasan/${id}/respons`, {
+  const res = await fetch(`${API_BASE_URL}/penugasan/${id}/respons`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
@@ -65,7 +65,7 @@ export async function respondPenugasanApi(id, payload) {
 }
 
 export async function updateProgresPenugasanApi(id, payload) {
-  const res = await fetch(`${API_BASE}/penugasan/${id}/progres`, {
+  const res = await fetch(`${API_BASE_URL}/penugasan/${id}/progres`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
@@ -74,12 +74,12 @@ export async function updateProgresPenugasanApi(id, payload) {
 }
 
 export async function fetchRiwayatPenugasan(userId) {
-  const res = await fetch(`${API_BASE}/riwayat-penugasan?userId=${encodeURIComponent(userId || "")}`);
+  const res = await fetch(`${API_BASE_URL}/riwayat-penugasan?userId=${encodeURIComponent(userId || "")}`);
   const data = await parseResponse(res, "Gagal memuat riwayat penugasan.");
   return data.data || [];
 }
 
 export async function fetchDetailRiwayatPenugasan(id) {
-  const res = await fetch(`${API_BASE}/riwayat-penugasan/${id}`);
+  const res = await fetch(`${API_BASE_URL}/riwayat-penugasan/${id}`);
   return parseResponse(res, "Gagal memuat detail riwayat penugasan.");
 }
