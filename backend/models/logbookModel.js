@@ -3,6 +3,7 @@ const fs = require("fs/promises");
 const path = require("path");
 const crypto = require("crypto");
 
+const { PDFDocument, StandardFonts, rgb } = require("pdf-lib");
 const uploadRoot = path.resolve(__dirname, "..", "uploads");
 const logbookImageDirectory = path.join(uploadRoot, "logbook");
 const maxEvidenceBytes = 5 * 1024 * 1024;
@@ -90,21 +91,228 @@ async function getEvidenceContentType(diskPath, evidence) {
     return knownTypes[ext] || "application/octet-stream";
 }
 
+const approvalSafeText = (value) => String(value ?? "").replace(/[^\x20-\x7E\xA0-\xFF]/g, "?");
+
+function formatApprovalTime(date = new Date()) {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("id-ID", {
+        timeZone: "Asia/Jakarta",
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+    }).formatToParts(date).map((part) => [part.type, part.value]));
+    return `${parts.day} ${parts.month} ${parts.year}, ${parts.hour}:${parts.minute} WIB`;
+}
+
+function drawRoundedStampBox(page, { x0, y0, boxWidth, boxHeight, radius, fillColor, borderColor, borderWidth }) {
+    const r = Math.min(radius, boxWidth / 2, boxHeight / 2);
+    if (typeof page.drawSvgPath === "function") {
+        try {
+            const d = [
+                `M ${r} 0`,
+                `L ${boxWidth - r} 0`,
+                `A ${r} ${r} 0 0 1 ${boxWidth} ${r}`,
+                `L ${boxWidth} ${boxHeight - r}`,
+                `A ${r} ${r} 0 0 1 ${boxWidth - r} ${boxHeight}`,
+                `L ${r} ${boxHeight}`,
+                `A ${r} ${r} 0 0 1 0 ${boxHeight - r}`,
+                `L 0 ${r}`,
+                `A ${r} ${r} 0 0 1 ${r} 0`,
+                "Z",
+            ].join(" ");
+
+            page.drawSvgPath(d, {
+                x: x0,
+                y: y0 + boxHeight,
+                color: fillColor,
+                borderColor,
+                borderWidth,
+            });
+            return;
+        } catch {
+            // Fallback jika drawSvgPath bermasalah
+        }
+    }
+
+    page.drawRectangle({
+        x: x0,
+        y: y0,
+        width: boxWidth,
+        height: boxHeight,
+        color: fillColor,
+        borderColor,
+        borderWidth,
+    });
+}
+
+async function buildApprovedPdf(sourceBytes, mimeType, info, options = {}) {
+    let pdf;
+    if (mimeType === "application/pdf") {
+        pdf = await PDFDocument.load(sourceBytes, { ignoreEncryption: true });
+    } else {
+        pdf = await PDFDocument.create();
+        const image = mimeType === "image/png"
+            ? await pdf.embedPng(sourceBytes)
+            : await pdf.embedJpg(sourceBytes);
+        const scale = Math.min(1, 1000 / Math.max(image.width, image.height));
+        const w = image.width * scale;
+        const h = image.height * scale;
+        pdf.addPage([w, h]).drawImage(image, { x: 0, y: 0, width: w, height: h });
+    }
+
+    const pages = pdf.getPages();
+    const page = pages[pages.length - 1];
+    const { width: pageWidth } = page.getSize();
+    const regular = await pdf.embedFont(StandardFonts.Helvetica);
+    const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+
+    let logo = null;
+    try {
+        logo = await pdf.embedPng(await fs.readFile(path.resolve(__dirname, "..", "assets", "approval-logo.png")));
+    } catch {
+    }
+
+    const boxWidth = Math.min(Math.max(pageWidth * 0.27, 150), 225);
+    const u = boxWidth / 200;
+    const boxHeight = 64 * u;
+
+    const rawRight = Number(options.offsetRight);
+    const rawBottom = Number(options.offsetBottom);
+    const offsetRight = Number.isFinite(rawRight) ? Math.min(Math.max(rawRight, 0), 260) : 70;
+    const offsetBottom = Number.isFinite(rawBottom) ? Math.min(Math.max(rawBottom, 10), 400) : 85;
+
+    const x0 = Math.max(8, pageWidth - boxWidth - offsetRight * u);
+    const y0 = Math.max(8, offsetBottom * u);
+    const green = rgb(0.08, 0.5, 0.24);
+
+    drawRoundedStampBox(page, {
+        x0,
+        y0,
+        boxWidth,
+        boxHeight,
+        radius: 10 * u,
+        fillColor: rgb(0.94, 0.99, 0.96),
+        borderColor: green,
+        borderWidth: 1.5 * u,
+    });
+
+    let textX = x0 + 8 * u;
+    if (logo) {
+        const size = 42 * u;
+        page.drawImage(logo, {
+            x: textX,
+            y: y0 + (boxHeight - size) / 2,
+            width: size,
+            height: size,
+        });
+        textX += size + 8 * u;
+    }
+
+    const maxWidth = x0 + boxWidth - 8 * u - textX;
+    const fit = (text, font, size) => {
+        let t = approvalSafeText(text);
+        while (t.length > 4 && font.widthOfTextAtSize(t, size) > maxWidth) {
+            t = `${t.slice(0, -4)}...`;
+        }
+        return t;
+    };
+
+    const lines = [
+        { text: "APPROVED", font: bold, size: 12 * u, color: green, dy: 44 },
+        { text: info.waktu, font: regular, size: 7.5 * u, color: rgb(0.09, 0.4, 0.2), dy: 33 },
+        { text: info.nama, font: bold, size: 8.5 * u, color: rgb(0.08, 0.33, 0.18), dy: 21 },
+        { text: info.jabatan, font: regular, size: 7 * u, color: rgb(0.09, 0.4, 0.2), dy: 10 },
+    ];
+
+    for (const line of lines) {
+        page.drawText(fit(line.text, line.font, line.size), {
+            x: textX,
+            y: y0 + line.dy * u,
+            size: line.size,
+            font: line.font,
+            color: line.color,
+        });
+    }
+
+    return pdf.save();
+}
+
+async function createApprovedCopy(connection, idLogbook, idValidator, options = {}) {
+    const [[latest]] = await connection.execute(
+        `SELECT nama_berkas, jenis_berkas, lokasi_berkas
+         FROM bukti_logbook WHERE id_logbook = ? ORDER BY id_bukti DESC LIMIT 1`,
+        [idLogbook],
+    );
+    if (!latest || !["application/pdf", "image/png", "image/jpeg"].includes(latest.jenis_berkas)) {
+        return null;
+    }
+
+    const sourcePath = resolveEvidenceDiskPath(latest.lokasi_berkas);
+    if (!sourcePath) return null;
+
+    let sourceBytes;
+    try {
+        sourceBytes = await fs.readFile(sourcePath);
+    } catch (err) {
+        if (err.code === "ENOENT") return null;
+        throw err;
+    }
+
+    const [[validator]] = await connection.execute(
+        `SELECT p.nama, COALESCE(j.nama_jabatan, 'Pimpinan') AS jabatan
+         FROM pengguna p LEFT JOIN jabatan j ON j.id_jabatan = p.id_jabatan
+         WHERE p.id_pengguna = ?`,
+        [idValidator],
+    );
+
+    const stampedBytes = await buildApprovedPdf(sourceBytes, latest.jenis_berkas, {
+        waktu: formatApprovalTime(),
+        nama: validator?.nama || "Pimpinan",
+        jabatan: validator?.jabatan || "Pimpinan",
+    }, options);
+
+    await fs.mkdir(logbookImageDirectory, { recursive: true });
+    const storedFileName = `${crypto.randomUUID()}.pdf`;
+    const diskPath = path.join(logbookImageDirectory, storedFileName);
+    await fs.writeFile(diskPath, stampedBytes, { flag: "wx" });
+
+    try {
+        const baseName = path.basename(latest.nama_berkas || "bukti", path.extname(latest.nama_berkas || ""))
+            .replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 160) || "bukti";
+        await connection.execute(
+            `INSERT INTO bukti_logbook
+                (id_logbook, nama_berkas, jenis_berkas, ukuran_berkas, lokasi_berkas, keterangan)
+             VALUES (?, ?, 'application/pdf', ?, ?, ?)`,
+            [
+                idLogbook,
+                `${baseName}_approved.pdf`,
+                `${(stampedBytes.length / (1024 * 1024)).toFixed(2)} MB`,
+                `/uploads/logbook/${storedFileName}`,
+                "Berkas bertanda APPROVED",
+            ],
+        );
+    } catch (err) {
+        await fs.unlink(diskPath).catch(() => {});
+        throw err;
+    }
+
+    return diskPath;
+}
+
 function normalizePeriode(p) {
     if (!p) return null;
     const str = String(p).trim();
     if (!str || str.toLowerCase() === "semua" || str.toLowerCase().includes("semua periode")) {
         return null;
     }
-    // Jika format sudah YYYY-MM
     if (/^\d{4}-\d{2}$/.test(str)) {
         return str;
     }
-    // Jika format YYYY-MM-DD
     if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
         return str.substring(0, 7);
     }
-    // Jika format nama bulan tahun seperti "November 2024" atau "November 2026"
     const months = {
         januari: "01", jan: "01", january: "01",
         februari: "02", feb: "02", february: "02",
@@ -1005,6 +1213,11 @@ async function reviewAndValidateLogbook(idLogbook, idSupervisor, action, payload
                     [Number(idLogbook), Number(idSupervisor), noteText, noteText]
                 );
             }
+
+            await createApprovedCopy(connection, Number(idLogbook), Number(idSupervisor), {
+                offsetRight: payload.offsetRight,
+                offsetBottom: payload.offsetBottom,
+            });
         } else if (action === 'revisi') {
             if (!noteText || noteText.length < 20 || noteText.length > 1000) {
                 const error = new Error("Uraian revisi wajib diisi minimal 20 dan maksimal 1000 karakter.");
@@ -1066,7 +1279,7 @@ async function reviewAndValidateLogbook(idLogbook, idSupervisor, action, payload
             error.statusCode = 400;
             throw error;
         }
-
+        
         await connection.commit();
         const [[updatedLogbook]] = await connection.execute(
             `SELECT l.id_peninjau_aktif, l.status, p.nama AS nama_peninjau

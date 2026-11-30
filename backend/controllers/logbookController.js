@@ -178,7 +178,17 @@ async function getSubordinateLogbooks(req, res) {
 async function reviewSubordinateLogbook(req, res) {
     try {
         const idLogbook = Number(req.params.id);
-        const { idSupervisor, action, catatanRevisi, komentar, aspekRevisi, tenggatRevisi, namaBerkasRevisi } = req.body;
+        const {
+            idSupervisor,
+            action,
+            catatanRevisi,
+            komentar,
+            aspekRevisi,
+            tenggatRevisi,
+            namaBerkasRevisi,
+            offsetRight,
+            offsetBottom,
+        } = req.body;
 
         if (!idLogbook || !idSupervisor || !action) {
             return res.status(400).json({
@@ -192,11 +202,13 @@ async function reviewSubordinateLogbook(req, res) {
             komentar,
             aspekRevisi,
             tenggatRevisi,
-            namaBerkasRevisi
+            namaBerkasRevisi,
+            offsetRight,
+            offsetBottom,
         });
 
         const actionText = (action === 'validasi' || action === 'sah')
-            ? 'divalidasi oleh atasan yang berwenang'
+            ? 'divalidasi dan dibubuhi approval oleh atasan yang berwenang'
             : (action === 'simpan_catatan' || action === 'catatan')
             ? 'disimpan catatan evaluasinya'
             : 'diminta revisi';

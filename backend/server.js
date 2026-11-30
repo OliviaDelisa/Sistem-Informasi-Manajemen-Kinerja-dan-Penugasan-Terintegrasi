@@ -6,6 +6,7 @@ const authRoutes = require("./routes/authRoutes");
 const managementRoutes = require("./routes/managementRoutes");
 const penugasanRoutes = require("./routes/penugasanRoutes");
 const logbookRoutes = require("./routes/logbookRoutes");
+const kepanitiaanRoutes = require("./routes/kepanitiaanRoutes");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -16,6 +17,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/management", managementRoutes);
 app.use("/api", penugasanRoutes);
 app.use("/api", logbookRoutes);
+app.use("/api", kepanitiaanRoutes);
 app.use("/", penugasanRoutes);
 
 app.get("/", (req, res) => {

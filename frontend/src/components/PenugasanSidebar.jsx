@@ -5,7 +5,7 @@ const MENU_BY_ROLE = {
     { id: 'dashboard', label: 'Dashboard Kinerja', icon: 'grid' },
     { id: 'penugasan', label: 'Manajemen Penugasan', icon: 'clipboard' },
     { id: 'riwayat', label: 'Riwayat Penugasan', icon: 'history' },
-    { id: 'logbook', label: 'Review & Validasi Logbook', icon: 'book', badge: '1 Antrean', badgeStyle: 'bg-amber-100 text-amber-800' },
+    { id: 'logbook', label: 'Review & Validasi Logbook', icon: 'book', badgeStyle: 'bg-amber-100 text-amber-800' },
     { id: 'kepanitiaan', label: 'Pantau Kepanitiaan', icon: 'users' },
     { id: 'rekap', label: 'Rekap Kinerja & Presensi', icon: 'bar-chart' },
     { id: 'spk', label: 'Rekomendasi Tugas (SPK)', icon: 'search-user' },
@@ -16,7 +16,8 @@ const MENU_BY_ROLE = {
     { id: 'penugasan-masuk', label: 'Penugasan Masuk', icon: 'inbox' },
     { id: 'penugasan', label: 'Kelola Penugasan Bawahan', icon: 'clipboard' },
     { id: 'riwayat', label: 'Riwayat Penugasan', icon: 'history' },
-    { id: 'logbook', label: 'Review dan Validasi Logbook', icon: 'book' },
+    { id: 'kepanitiaan', label: 'Kepanitiaan', icon: 'users' },
+    { id: 'logbook', label: 'Logbook Kegiatan', icon: 'book' },
     { id: 'rekap', label: 'Rekap Kinerja & Presensi', icon: 'bar-chart' },
     { id: 'spk', label: 'Rekomendasi Penerima (SPK)', icon: 'users' },
     { id: 'laporan', label: 'Laporan', icon: 'file-text' }
@@ -26,7 +27,8 @@ const MENU_BY_ROLE = {
     { id: 'penugasan-masuk', label: 'Penugasan Masuk', icon: 'inbox' },
     { id: 'penugasan', label: 'Penugasan ke Tendik', icon: 'send' },
     { id: 'riwayat', label: 'Riwayat Penugasan', icon: 'history' },
-    { id: 'logbook', label: 'Review dan Validasi Logbook', icon: 'book' },
+    { id: 'kepanitiaan', label: 'Kepanitiaan', icon: 'users' },
+    { id: 'logbook', label: 'Logbook Kegiatan', icon: 'book' },
     { id: 'rekap', label: 'Rekap Kinerja', icon: 'bar-chart' },
     { id: 'spk', label: 'Rekomendasi Penerima (SPK)', icon: 'users' },
     { id: 'laporan', label: 'Laporan', icon: 'file-text' }
@@ -35,12 +37,12 @@ const MENU_BY_ROLE = {
     { id: 'dashboard', label: 'Dashboard Kinerja', icon: 'grid' },
     { id: 'penugasan-masuk', label: 'Penugasan Masuk & Progres', icon: 'inbox' },
     { id: 'riwayat', label: 'Riwayat Penugasan', icon: 'history' },
-    { id: 'logbook', label: 'Logbook Kegiatan', icon: 'book' },
-    { id: 'rekap', label: 'Rekap Kinerja & Presensi', icon: 'bar-chart' }
+    { id: 'kepanitiaan', label: 'Kepanitiaan', icon: 'users' },
+    { id: 'logbook', label: 'Logbook Kegiatan', icon: 'book' },    { id: 'rekap', label: 'Rekap Kinerja & Presensi', icon: 'bar-chart' }
   ],
   dosen: [
     { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
-    { id: 'kepanitiaan', label: 'Kepanitiaan', icon: 'users', badge: '1 Baru', badgeStyle: 'bg-[#9A3412] text-white' },
+    { id: 'kepanitiaan', label: 'Kepanitiaan', icon: 'users' },
     { id: 'logbook', label: 'Logbook', icon: 'book' },
     { id: 'riwayat', label: 'Riwayat Penugasan', icon: 'history' },
     { id: 'laporan', label: 'Laporan Saya', icon: 'file-text' }
@@ -114,10 +116,13 @@ export default function PenugasanSidebar({
   roleKey = 'dekan',
   userPosition = 'Dekan',
   activeMenu = 'penugasan',
+  SubordinateSummary = 0,
+  kepanitiaanPending = 0,
   onSelectMenu = () => {},
   onLogout = () => {}
 }) {
   const menuList = MENU_BY_ROLE[roleKey] || MENU_BY_ROLE.dekan;
+  const numericQueue = Math.max(0, Number(SubordinateSummary) || 0);
 
   return (
     <aside className="w-68 min-w-[272px] min-h-screen bg-white border-r border-gray-200 flex flex-col justify-between shrink-0">
@@ -149,6 +154,24 @@ export default function PenugasanSidebar({
           </span>
           {menuList.map((item) => {
             const isActive = activeMenu === item.id;
+            const dynamicBadge =
+              item.id === 'logbook' && ['dekan', 'kepalaKantor', 'kasi'].includes(roleKey)
+                ? numericQueue > 0
+                  ? `${numericQueue} Antrean`
+                  : null
+                : item.id === 'kepanitiaan' && roleKey !== 'dekan'
+                ? kepanitiaanPending > 0
+                  ? `${kepanitiaanPending} Baru`
+                  : null
+                : item.badge;
+
+            const dynamicBadgeStyle =
+              item.id === 'logbook'
+                ? 'bg-amber-100 text-amber-800'
+                : item.id === 'kepanitiaan'
+                ? 'bg-[#9A3412] text-white'
+                : item.badgeStyle;
+
             return (
               <button
                 key={item.id}
@@ -163,15 +186,15 @@ export default function PenugasanSidebar({
                   <MenuIcon type={item.icon} />
                   <span>{item.label}</span>
                 </div>
-                {item.badge && (
+                {dynamicBadge && (
                   <span
                     className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                      isActive && item.badgeStyle?.includes('bg-[#FEF3C7]')
+                      isActive && dynamicBadgeStyle?.includes('bg-amber-100')
                         ? 'bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A]'
-                        : item.badgeStyle || (isActive ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-700')
+                        : dynamicBadgeStyle || (isActive ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-700')
                     }`}
                   >
-                    {item.badge}
+                    {dynamicBadge}
                   </span>
                 )}
               </button>

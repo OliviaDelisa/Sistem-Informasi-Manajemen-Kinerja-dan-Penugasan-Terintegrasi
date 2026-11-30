@@ -512,10 +512,15 @@ async function seedDatabase(connection) {
     const allowedUnitNames = units.map((unit) => unit.name.toLowerCase());
     await connection.execute(
         `UPDATE unit_kerja u
-         SET u.aktif = FALSE
-         WHERE LOWER(u.nama_unit) NOT IN (?, ?, ?, ?, ?)
-           AND NOT EXISTS (SELECT 1 FROM pengguna p WHERE p.id_unit = u.id_unit AND p.status_akun = 'aktif')
-           AND NOT EXISTS (SELECT 1 FROM unit_kerja child WHERE child.id_induk = u.id_unit AND child.aktif = TRUE)`,
+        LEFT JOIN (
+            SELECT DISTINCT id_induk
+            FROM unit_kerja
+            WHERE aktif = TRUE AND id_induk IS NOT NULL
+        ) child ON child.id_induk = u.id_unit
+        SET u.aktif = FALSE
+        WHERE LOWER(u.nama_unit) NOT IN (?, ?, ?, ?, ?)
+        AND NOT EXISTS (SELECT 1 FROM pengguna p WHERE p.id_unit = u.id_unit AND p.status_akun = 'aktif')
+        AND child.id_induk IS NULL`,
         allowedUnitNames,
     );
     const allowedPositionNames = positions.map((position) => position.name.toLowerCase());
