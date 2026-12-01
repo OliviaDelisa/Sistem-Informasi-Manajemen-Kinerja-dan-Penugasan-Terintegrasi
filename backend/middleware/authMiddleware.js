@@ -1,0 +1,102 @@
+const db = require("../config/database");
+
+const ROLE_SLUG_MAP = {
+    "Superadmin": "superadmin",
+    "Dekan / Wakil Dekan": "dekan",
+    "Dekan/Wakil Dekan": "dekan",
+    "Kepala Kantor": "kepalaKantor",
+    "Kasi": "kasi",
+    "Dosen": "dosen",
+    "Tendik": "tendik",
+};
+
+function toRoleKey(roleName) {
+    return ROLE_SLUG_MAP[String(roleName || "").trim()] || null;
+}
+
+/**
+ * Middleware autentikasi berbasis header x-user-id (konsisten dengan modul penugasan, logbook, kepanitiaan).
+ * Memverifikasi keberadaan akun aktif di database dan menempelkan profil lengkap pada req.user.
+ */
+async function authenticate(req, res, next) {
+    const rawUserId = req.headers["x-user-id"] || req.query.userId;
+    const userId = Number(rawUserId);
+
+    if (!Number.isInteger(userId) || userId <= 0) {
+        return res.status(401).json({
+            message: "Autentikasi diperlukan. Header x-user-id tidak valid atau tidak ditemukan.",
+        });
+    }
+
+    try {
+        const [rows] = await db.execute(
+            `SELECT p.id_pengguna, p.nama, p.username, p.jenis_pengguna, p.status_akun,
+                    p.id_role, p.id_jabatan, p.id_unit, p.id_atasan,
+                    r.nama_role, j.nama_jabatan, u.nama_unit
+             FROM pengguna p
+             INNER JOIN \`role\` r ON r.id_role = p.id_role
+             INNER JOIN jabatan j ON j.id_jabatan = p.id_jabatan
+             INNER JOIN unit_kerja u ON u.id_unit = p.id_unit
+             WHERE p.id_pengguna = ?
+             LIMIT 1`,
+            [userId],
+        );
+
+        const user = rows[0];
+        if (!user || user.status_akun !== "aktif") {
+            return res.status(401).json({
+                message: "Sesi tidak valid atau akun pengguna tidak aktif.",
+            });
+        }
+
+        const roleKey = toRoleKey(user.nama_role);
+        if (!roleKey) {
+            return res.status(403).json({
+                message: "Peran pengguna tidak dikenali oleh sistem.",
+            });
+        }
+
+        req.user = {
+            id_pengguna: Number(user.id_pengguna),
+            nama: user.nama,
+            username: user.username,
+            jenis_pengguna: user.jenis_pengguna,
+            id_role: Number(user.id_role),
+            nama_role: user.nama_role,
+            roleKey,
+            id_jabatan: Number(user.id_jabatan),
+            nama_jabatan: user.nama_jabatan,
+            id_unit: Number(user.id_unit),
+            nama_unit: user.nama_unit,
+            id_atasan: user.id_atasan ? Number(user.id_atasan) : null,
+        };
+
+        return next();
+    } catch (error) {
+        console.error("[authMiddleware] Gagal memverifikasi pengguna:", error);
+        return res.status(500).json({ message: "Gagal memverifikasi identitas pengguna." });
+    }
+}
+
+/**
+ * Middleware otorisasi RBAC berdasarkan daftar roleKey yang diizinkan.
+ */
+function authorizeRoles(...allowedRoles) {
+    return (req, res, next) => {
+        if (!req.user) {
+            return res.status(401).json({ message: "Autentikasi diperlukan." });
+        }
+        if (!allowedRoles.includes(req.user.roleKey)) {
+            return res.status(403).json({
+                message: "Akses ditolak. Peran Anda tidak memiliki hak akses untuk fitur ini.",
+            });
+        }
+        return next();
+    };
+}
+
+module.exports = {
+    authenticate,
+    authorizeRoles,
+    toRoleKey,
+};

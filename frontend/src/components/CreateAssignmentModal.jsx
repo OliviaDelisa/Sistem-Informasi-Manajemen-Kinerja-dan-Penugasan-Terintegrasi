@@ -5,7 +5,8 @@ export default function CreateAssignmentModal({
   onClose,
   onSubmit,
   subordinates = [],
-  editData = null
+  editData = null,
+  prefillData = null
 }) {
   const [idPenerima, setIdPenerima] = useState('');
   const [prioritas, setPrioritas] = useState('Tinggi');
@@ -22,13 +23,24 @@ export default function CreateAssignmentModal({
       setPrioritas(editData.prioritas || 'Sedang');
       setTenggat(editData.tenggat ? String(editData.tenggat).slice(0, 10) : '2026-11-30');
       setDeskripsi(editData.deskripsi || '');
+    } else if (prefillData) {
+      setIdPenerima(
+        prefillData.id_penerima
+          ? String(prefillData.id_penerima)
+          : subordinates[0]
+          ? String(subordinates[0].id_pengguna)
+          : ''
+      );
+      setPrioritas(prefillData.prioritas || 'Sedang');
+      setTenggat(prefillData.tenggat ? String(prefillData.tenggat).slice(0, 10) : '2026-11-30');
+      setDeskripsi(prefillData.deskripsi || '');
     } else {
       setIdPenerima(subordinates[0] ? String(subordinates[0].id_pengguna) : '');
       setPrioritas('Tinggi');
       setTenggat('2026-11-30');
       setDeskripsi('');
     }
-  }, [editData, subordinates, isOpen]);
+  }, [editData, prefillData, subordinates, isOpen]);
 
   if (!isOpen) return null;
 

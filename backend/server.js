@@ -7,6 +7,12 @@ const managementRoutes = require("./routes/managementRoutes");
 const penugasanRoutes = require("./routes/penugasanRoutes");
 const logbookRoutes = require("./routes/logbookRoutes");
 const kepanitiaanRoutes = require("./routes/kepanitiaanRoutes");
+const dashboardRoutes = require("./routes/dashboardRoutes");
+const rekapRoutes = require("./routes/rekapRoutes");
+const rekomendasiRoutes = require("./routes/rekomendasiRoutes");
+const disiplinRoutes = require("./routes/disiplinRoutes");
+const laporanRoutes = require("./routes/laporanRoutes");
+const auditRoutes = require("./routes/auditRoutes");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -18,6 +24,12 @@ app.use("/api/management", managementRoutes);
 app.use("/api", penugasanRoutes);
 app.use("/api", logbookRoutes);
 app.use("/api", kepanitiaanRoutes);
+app.use("/api", dashboardRoutes);
+app.use("/api", rekapRoutes);
+app.use("/api", rekomendasiRoutes);
+app.use("/api", disiplinRoutes);
+app.use("/api", laporanRoutes);
+app.use("/api", auditRoutes);
 app.use("/", penugasanRoutes);
 
 app.get("/", (req, res) => {

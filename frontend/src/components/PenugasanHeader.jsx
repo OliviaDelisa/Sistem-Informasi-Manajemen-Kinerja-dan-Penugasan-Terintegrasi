@@ -88,12 +88,22 @@ export default function PenugasanHeader({
         </span>
         <span className="text-gray-300">/</span>
         <span className="text-[#046A38] font-semibold">
-          {activeMenu === 'logbook'
+          {activeMenu === 'dashboard'
+            ? 'Dashboard Monitoring Kinerja'
+            : activeMenu === 'logbook'
             ? 'Logbook Kinerja & Aktivitas'
             : activeMenu === 'riwayat'
             ? 'Riwayat Penugasan'
             : activeMenu === 'kepanitiaan'
             ? 'Kepanitiaan Fakultas'
+            : activeMenu === 'rekap'
+            ? 'Rekap Kinerja, Beban Kerja & Presensi'
+            : activeMenu === 'spk'
+            ? 'Rekomendasi Penerima Tugas (SPK)'
+            : activeMenu === 'disiplin'
+            ? 'Pencatatan Pelanggaran Disiplin'
+            : activeMenu === 'laporan'
+            ? 'Unduh Laporan Kinerja & Logbook'
             : 'Manajemen & Delegasi Penugasan'}
         </span>
       </div>

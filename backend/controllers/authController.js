@@ -1,5 +1,6 @@
 const bcrypt = require("bcryptjs");
 const penggunaModel = require("../models/penggunaModel");
+const { catatAudit } = require("../services/auditService");
 
 function roleSlug(roleName) {
     return {
@@ -46,6 +47,15 @@ async function login(req, res) {
         }
 
         await penggunaModel.clearLoginFailures(user.id_pengguna);
+        await catatAudit({
+            id_pengguna: user.id_pengguna,
+            jenis_aktivitas: "LOGIN",
+            objek_diubah: "pengguna",
+            id_objek: user.id_pengguna,
+            data_sebelum: null,
+            data_sesudah: { username: user.username, role: user.nama_role },
+            keterangan: `${user.nama} (${user.nama_role}) berhasil masuk ke sistem.`,
+        });
         return res.json({
             message: "Login berhasil.",
             user: {

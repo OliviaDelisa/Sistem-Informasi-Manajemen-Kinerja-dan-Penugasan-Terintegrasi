@@ -40,7 +40,12 @@ function StatusBadge({ status }) {
   );
 }
 
-export default function PenugasanPimpinan({ user, onOpenRiwayatDetail }) {
+export default function PenugasanPimpinan({
+  user,
+  onOpenRiwayatDetail,
+  prefillAssignment = null,
+  onConsumePrefill = null
+}) {
   const [tasks, setTasks] = useState([]);
   const [subordinates, setSubordinates] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -55,8 +60,18 @@ export default function PenugasanPimpinan({ user, onOpenRiwayatDetail }) {
   // Modal states
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editItem, setEditItem] = useState(null);
+  const [spkPrefill, setSpkPrefill] = useState(null);
   const [delegateItem, setDelegateItem] = useState(null);
   const [cancelItem, setCancelItem] = useState(null);
+
+  useEffect(() => {
+    if (prefillAssignment) {
+      setEditItem(null);
+      setSpkPrefill(prefillAssignment);
+      setIsCreateOpen(true);
+      if (onConsumePrefill) onConsumePrefill();
+    }
+  }, [prefillAssignment, onConsumePrefill]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -408,9 +423,11 @@ export default function PenugasanPimpinan({ user, onOpenRiwayatDetail }) {
         onClose={() => {
           setIsCreateOpen(false);
           setEditItem(null);
+          setSpkPrefill(null);
         }}
         subordinates={subordinates}
         editData={editItem}
+        prefillData={spkPrefill}
         onSubmit={handleSaveAssignment}
       />
 

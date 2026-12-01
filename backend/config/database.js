@@ -279,6 +279,21 @@ async function migrateLegacySchema(connection) {
         if (!(await exists(connection, "logbook", "nomor_sk"))) {
             await connection.query("ALTER TABLE logbook ADD COLUMN nomor_sk VARCHAR(255) NULL AFTER judul");
         }
+        if (!(await exists(connection, "logbook", "hash_sha256"))) {
+            await connection.query("ALTER TABLE logbook ADD COLUMN hash_sha256 VARCHAR(64) NULL AFTER tgl_pengajuan");
+        }
+    }
+
+    if (await tableExists(connection, "validasi_logbook")) {
+        if (!(await exists(connection, "validasi_logbook", "data_tte"))) {
+            await connection.query("ALTER TABLE validasi_logbook ADD COLUMN data_tte TEXT NULL AFTER alasan_pengembalian");
+        }
+        if (!(await exists(connection, "validasi_logbook", "info_sertifikat"))) {
+            await connection.query("ALTER TABLE validasi_logbook ADD COLUMN info_sertifikat VARCHAR(255) NULL AFTER data_tte");
+        }
+        if (!(await exists(connection, "validasi_logbook", "status_tanda_tangan"))) {
+            await connection.query("ALTER TABLE validasi_logbook ADD COLUMN status_tanda_tangan VARCHAR(50) NULL AFTER info_sertifikat");
+        }
     }
 
     if (await tableExists(connection, "bukti_logbook")) {

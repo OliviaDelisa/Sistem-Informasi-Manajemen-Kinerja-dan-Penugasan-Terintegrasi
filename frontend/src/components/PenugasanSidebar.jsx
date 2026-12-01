@@ -20,6 +20,7 @@ const MENU_BY_ROLE = {
     { id: 'logbook', label: 'Logbook Kegiatan', icon: 'book' },
     { id: 'rekap', label: 'Rekap Kinerja & Presensi', icon: 'bar-chart' },
     { id: 'spk', label: 'Rekomendasi Penerima (SPK)', icon: 'users' },
+    { id: 'disiplin', label: 'Pelanggaran Disiplin', icon: 'alert' },
     { id: 'laporan', label: 'Laporan', icon: 'file-text' }
   ],
   kasi: [
@@ -38,7 +39,9 @@ const MENU_BY_ROLE = {
     { id: 'penugasan-masuk', label: 'Penugasan Masuk & Progres', icon: 'inbox' },
     { id: 'riwayat', label: 'Riwayat Penugasan', icon: 'history' },
     { id: 'kepanitiaan', label: 'Kepanitiaan', icon: 'users' },
-    { id: 'logbook', label: 'Logbook Kegiatan', icon: 'book' },    { id: 'rekap', label: 'Rekap Kinerja & Presensi', icon: 'bar-chart' }
+    { id: 'logbook', label: 'Logbook Kegiatan', icon: 'book' },
+    { id: 'rekap', label: 'Rekap Kinerja & Presensi', icon: 'bar-chart' },
+    { id: 'laporan', label: 'Laporan Saya', icon: 'file-text' }
   ],
   dosen: [
     { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
@@ -102,6 +105,15 @@ function MenuIcon({ type }) {
     return (
       <svg className="w-4 h-4 shrink-0" viewBox="0 0 15 15" fill="none">
         <path d="M1.67 15C1.21 15 0.82 14.84 0.49 14.51C0.16 14.18 0 13.79 0 13.33V1.67C0 1.21 0.16 0.82 0.49 0.49C0.82 0.16 1.21 0 1.67 0H13.33C13.79 0 14.18 0.16 14.51 0.49C14.84 0.82 15 1.21 15 1.67V13.33C15 13.79 14.84 14.18 14.51 14.51C14.18 14.84 13.79 15 13.33 15H1.67ZM7.5 10.83C8.03 10.83 8.51 10.68 8.94 10.38C9.37 10.07 9.67 9.67 9.83 9.17H13.33V1.67H1.67V9.17H5.17C5.33 9.67 5.63 10.07 6.06 10.38C6.49 10.68 6.97 10.83 7.5 10.83Z" fill="currentColor" />
+      </svg>
+    );
+  }
+  if (type === 'alert') {
+    return (
+      <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+        <line x1="12" y1="9" x2="12" y2="13" />
+        <line x1="12" y1="17" x2="12.01" y2="17" />
       </svg>
     );
   }

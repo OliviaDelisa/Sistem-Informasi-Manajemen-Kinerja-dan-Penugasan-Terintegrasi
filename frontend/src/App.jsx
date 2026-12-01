@@ -17,6 +17,12 @@ import PenugasanHeader from './components/PenugasanHeader'
 import LogbookPage from './pages/LogbookPage'
 import KepanitiaanPage from './pages/KepanitiaanPage'
 import KepanitiaanSaya from './pages/KepanitiaanSaya'
+import DashboardKinerjaPage from './pages/DashboardKinerjaPage'
+import RekapKinerjaPage from './pages/RekapKinerjaPage'
+import RekomendasiSpkPage from './pages/RekomendasiSpkPage'
+import DisiplinPage from './pages/DisiplinPage'
+import LaporanPage from './pages/LaporanPage'
+import AuditTrailPage from './pages/AuditTrailPage'
 import { fetchJumlahMenunggu } from './services/kepanitiaanApi'
 import { fetchSubordinates, fetchDekanAssignedLogbooks } from './services/logbookApi'
 
@@ -25,6 +31,7 @@ function App() {
   const [user, setUser] = useState(null)
   const [activeMenu, setActiveMenu] = useState('Dashboard')
   const [selectedRiwayatId, setSelectedRiwayatId] = useState(null)
+  const [prefillAssignment, setPrefillAssignment] = useState(null)
   const [loginError, setLoginError] = useState('')
   const [SubordinateSummary, setSubordinateSummary] = useState(0)
   const [kepanitiaanPending, setKepanitiaanPending] = useState(0)
@@ -149,6 +156,11 @@ function App() {
     setActiveMenu('riwayat')
   }
 
+  function handleSelectSpkCandidate(prefill) {
+    setPrefillAssignment(prefill)
+    setActiveMenu('penugasan')
+  }
+
   if (!loggedIn) {
     return <LoginPage onLogin={handleLogin} error={loginError} />
   }
@@ -183,8 +195,16 @@ function App() {
             notificationCount={2}
             onLogout={handleLogout}
           />
+          {activeMenu === 'dashboard' && (
+            <DashboardKinerjaPage user={user} onNavigate={setActiveMenu} />
+          )}
           {activeMenu === 'penugasan' && (
-            <PenugasanPimpinan user={user} onOpenRiwayatDetail={handleOpenRiwayatDetail} />
+            <PenugasanPimpinan
+              user={user}
+              onOpenRiwayatDetail={handleOpenRiwayatDetail}
+              prefillAssignment={prefillAssignment}
+              onConsumePrefill={() => setPrefillAssignment(null)}
+            />
           )}
           {activeMenu === 'penugasan-masuk' && (
             <PenugasanMasuk user={user} onOpenRiwayatDetail={handleOpenRiwayatDetail} />
@@ -206,7 +226,22 @@ function App() {
           {showKepanitiaanSaya && (
             <KepanitiaanSaya user={user} onResponded={refreshKepanitiaanPending} />
           )}
-                              {activeMenu !== 'penugasan' && activeMenu !== 'penugasan-masuk' && activeMenu !== 'riwayat' && activeMenu !== 'logbook' && !showKepanitiaanDekan && !showKepanitiaanSaya && (            <div className="p-12 flex flex-col items-center justify-center min-h-[400px] text-center">
+          {activeMenu === 'rekap' && (
+            <RekapKinerjaPage user={user} onOpenLaporan={() => setActiveMenu('laporan')} />
+          )}
+          {activeMenu === 'spk' && ['dekan', 'kepalaKantor', 'kasi'].includes(user.roleKey) && (
+            <RekomendasiSpkPage
+              user={user}
+              onSelectCandidateForAssignment={handleSelectSpkCandidate}
+            />
+          )}
+          {activeMenu === 'disiplin' && user.roleKey === 'kepalaKantor' && (
+            <DisiplinPage user={user} />
+          )}
+          {activeMenu === 'laporan' && (
+            <LaporanPage user={user} />
+          )}
+          {!['dashboard', 'penugasan', 'penugasan-masuk', 'riwayat', 'logbook', 'rekap', 'spk', 'disiplin', 'laporan'].includes(activeMenu) && !showKepanitiaanDekan && !showKepanitiaanSaya && (            <div className="p-12 flex flex-col items-center justify-center min-h-[400px] text-center">
               <div className="w-16 h-16 rounded-2xl bg-[#DCFCE7] text-[#0F5132] flex items-center justify-center text-2xl mb-4 shadow-xs">
                 📁
               </div>
@@ -238,10 +273,12 @@ function App() {
   }
 
   let page
+  if (activeMenu === 'Dashboard') page = <DashboardKinerjaPage user={user} onNavigate={setActiveMenu} />
   if (activeMenu === 'Manajemen Akun & Hak Akses') page = <AccountManagementPage />
   if (activeMenu === 'Jabatan, Unit Kerja & Tupoksi') page = <PositionManagementPage />
   if (activeMenu === 'Impor Presensi') page = <ImporPresensiPage user={user} />
   if (activeMenu === 'Kepanitiaan') page = <KepanitiaanPage user={user} />
+  if (activeMenu === 'Audit Trail') page = <AuditTrailPage user={user} />
   if (activeMenu === 'Penugasan' || activeMenu === 'Penugasan Saya') page = <PenugasanPimpinan user={user} />
   if (activeMenu === 'Penugasan Masuk') page = <PenugasanMasuk user={user} />
   if (activeMenu === 'Riwayat Penugasan') page = <RiwayatPenugasan user={user} />
