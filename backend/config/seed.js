@@ -284,44 +284,23 @@ async function seedDatabase(connection) {
         }
     }
 
-    // Re-route every pending entry directly from the owner's role to its designated reviewer.
-    // This also repairs entries created under the older multi-step approval flow.
+    // Fill missing id_peninjau_aktif for pending entries without overriding
+    // assignment/kepanitiaan-based reviewers already stored on the logbook.
     await connection.execute(
         `UPDATE logbook l
          JOIN pengguna owner ON owner.id_pengguna = l.id_pengguna
-         JOIN \`role\` ownerRole ON ownerRole.id_role = owner.id_role
-         LEFT JOIN pengguna directReviewer ON directReviewer.id_pengguna = owner.id_atasan
-         LEFT JOIN \`role\` directReviewerRole ON directReviewerRole.id_role = directReviewer.id_role
+         LEFT JOIN penugasan pg ON pg.id_penugasan = l.id_penugasan AND pg.id_penerima = l.id_pengguna
+         LEFT JOIN kepanitiaan k ON k.id_kepanitiaan = l.id_kepanitiaan
+         LEFT JOIN pengguna pgGiver ON pgGiver.id_pengguna = pg.id_pemberi AND pgGiver.status_akun = 'aktif'
+         LEFT JOIN pengguna kepCreator ON kepCreator.id_pengguna = k.id_pembuat AND kepCreator.status_akun = 'aktif'
+         LEFT JOIN pengguna directReviewer ON directReviewer.id_pengguna = owner.id_atasan AND directReviewer.status_akun = 'aktif'
          SET l.id_peninjau_aktif = COALESCE(
-             CASE
-                 WHEN directReviewer.status_akun = 'aktif'
-                  AND directReviewerRole.nama_role = CASE ownerRole.nama_role
-                     WHEN 'Dosen' THEN 'Kasi'
-                     WHEN 'Tendik' THEN 'Kasi'
-                     WHEN 'Kasi' THEN 'Kepala Kantor'
-                     WHEN 'Kepala Kantor' THEN 'Dekan / Wakil Dekan'
-                 END
-                  AND (ownerRole.nama_role <> 'Tendik' OR directReviewer.id_unit = owner.id_unit)
-                 THEN directReviewer.id_pengguna
-             END,
-             (
-                 SELECT candidate.id_pengguna
-                 FROM pengguna candidate
-                 JOIN \`role\` candidateRole ON candidateRole.id_role = candidate.id_role
-                 WHERE candidateRole.nama_role = CASE ownerRole.nama_role
-                     WHEN 'Dosen' THEN 'Kasi'
-                     WHEN 'Tendik' THEN 'Kasi'
-                     WHEN 'Kasi' THEN 'Kepala Kantor'
-                     WHEN 'Kepala Kantor' THEN 'Dekan / Wakil Dekan'
-                 END
-                   AND candidate.status_akun = 'aktif'
-                   AND (ownerRole.nama_role <> 'Tendik' OR candidate.id_unit = owner.id_unit)
-                 ORDER BY (candidate.id_unit = owner.id_unit) DESC, candidate.id_pengguna ASC
-                 LIMIT 1
-             )
+             CASE WHEN l.kategori IN ('Kepanitiaan', 'Kepanitiaan SK') THEN kepCreator.id_pengguna END,
+             pgGiver.id_pengguna,
+             directReviewer.id_pengguna
          )
          WHERE l.status IN ('diajukan', 'direview')
-           AND ownerRole.nama_role IN ('Dosen', 'Tendik', 'Kasi', 'Kepala Kantor')`,
+           AND l.id_peninjau_aktif IS NULL`,
     );
 
     // Seed sample Penugasan, Delegasi, Respons, & Riwayat Penugasan if empty

@@ -45,9 +45,27 @@ async function getSummary(req, res) {
     }
 }
 
+async function getLogbookFormOptions(req, res) {
+    try {
+        const userId = req.query.userId || req.query.idPengguna;
+        if (!userId) {
+            return res.status(400).json({ success: false, message: "ID Pengguna wajib disertakan." });
+        }
+        const data = await logbookModel.getLogbookFormOptions(userId);
+        return res.json({ success: true, data });
+    } catch (error) {
+        console.error("Gagal mengambil opsi form logbook:", error);
+        return res.status(error.statusCode || 500).json({
+            success: false,
+            message: error.message || "Gagal mengambil opsi form logbook."
+        });
+    }
+}
+
 async function createLogbook(req, res) {
     try {
-        const { idPengguna, tglKegiatan, waktu, kategori, judul, nomorSk, uraian, target,
+        const { idPengguna, idTupoksi, idPenugasan, idKepanitiaan,
+            tglKegiatan, waktu, kategori, judul, nomorSk, uraian, target,
             berkasNama, berkasUkuran, jenisBerkas, berkasDataBase64, keteranganEviden } = req.body;
 
         if (!idPengguna || !tglKegiatan || !judul || !uraian || !berkasNama || !jenisBerkas || !berkasDataBase64) {
@@ -59,6 +77,9 @@ async function createLogbook(req, res) {
 
         const result = await logbookModel.createLogbook({
             idPengguna,
+            idTupoksi,
+            idPenugasan,
+            idKepanitiaan,
             tglKegiatan,
             waktu,
             kategori,
@@ -92,7 +113,8 @@ async function createLogbook(req, res) {
 async function submitRevision(req, res) {
     try {
         const idLogbook = Number(req.params.id);
-        const { idPengguna, revisionNote, tglKegiatan, waktu, kategori, judul, nomorSk, uraian, target, hasil,
+        const { idPengguna, idTupoksi, idPenugasan, idKepanitiaan,
+            revisionNote, tglKegiatan, waktu, kategori, judul, nomorSk, uraian, target, hasil,
             kuantitas, satuan, keterangan, evidenceAction, berkasNama, jenisBerkas, berkasDataBase64, submit } = req.body;
 
         if (!idLogbook || !idPengguna) {
@@ -100,6 +122,7 @@ async function submitRevision(req, res) {
         }
 
         const result = await logbookModel.resubmitRevision(idLogbook, idPengguna, {
+            idTupoksi, idPenugasan, idKepanitiaan,
             revisionNote, tglKegiatan, waktu, kategori, judul, nomorSk, uraian, target, hasil,
             kuantitas, satuan, keterangan, evidenceAction, berkasNama, jenisBerkas, berkasDataBase64, submit,
         });
@@ -266,6 +289,7 @@ async function getLogbookEvidence(req, res) {
 module.exports = {
     listLogbooks,
     getSummary,
+    getLogbookFormOptions,
     createLogbook,
     submitRevision,
     getSubordinates,

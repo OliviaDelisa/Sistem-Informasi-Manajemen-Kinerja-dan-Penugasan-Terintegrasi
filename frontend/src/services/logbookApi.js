@@ -31,6 +31,18 @@ export async function fetchLogbookSummary(userId, periode) {
 }
 
 /**
+ * Ambil kategori logbook yang diizinkan sesuai role serta daftar penugasan,
+ * kepanitiaan, tupoksi, dan atasan langsung pengguna.
+ */
+export async function fetchLogbookFormOptions(userId) {
+  const params = new URLSearchParams({ userId });
+  const res = await fetch(`${API_BASE_URL}/logbook/form-options?${params.toString()}`);
+  const json = await res.json();
+  if (!res.ok || !json.success) throw new Error(json.message || `HTTP ${res.status}`);
+  return json; // { success, data: { allowedCategories, penugasanOptions, kepanitiaanOptions, tupoksiOptions, directSupervisor } }
+}
+
+/**
  * Simpan logbook baru ke database.
  * @param {object} payload - { idPengguna, tglKegiatan, waktu, kategori, judul, nomorSk, uraian, target, berkasNama, berkasUkuran, keteranganEviden }
  */

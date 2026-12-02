@@ -153,6 +153,9 @@ async function findByUserId(idPengguna, filters = {}) {
                  THEN JSON_UNQUOTE(JSON_EXTRACT(l.hasil, '$.kuantitas')) ELSE NULL END AS kuantitas,
             CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(l.hasil), l.hasil, '{}'), '$.__logbookRevisionFields')) = '1'
                  THEN JSON_UNQUOTE(JSON_EXTRACT(l.hasil, '$.satuan')) ELSE NULL END AS satuan,
+            l.id_tupoksi,
+            l.id_penugasan,
+            l.id_kepanitiaan,
             l.periode,
             l.status,
             CASE 
@@ -275,51 +278,119 @@ async function getSummary(idPengguna, periode = null) {
     };
 }
 
-const reviewerRoleByOwnerRole = {
-    "Dosen": "Kasi",
-    "Tendik": "Kasi",
-    "Kasi": "Kepala Kantor",
-    "Kepala Kantor": "Dekan / Wakil Dekan",
-};
+const SUPERVISOR_AND_STAFF_CATEGORIES = [
+    "Kepanitiaan",
+    "Penugasan Tambahan",
+    "Penugasan Tupoksi",
+];
+const DOSEN_CATEGORIES = ["Kepanitiaan"];
+
+function getAllowedCategoriesForRole(roleName) {
+    if (roleName === "Dosen") return DOSEN_CATEGORIES;
+    return SUPERVISOR_AND_STAFF_CATEGORIES;
+}
+
+function isKepanitiaanCategory(kategori) {
+    return kategori === "Kepanitiaan" || kategori === "Kepanitiaan SK";
+}
 
 async function getUserRole(connection, idPengguna) {
     const [[user]] = await connection.execute(
         `SELECT p.id_pengguna, p.id_atasan, p.id_unit, p.id_jabatan, p.nama,
-                r.nama_role, p.status_akun
-         FROM pengguna p JOIN \`role\` r ON r.id_role = p.id_role
+                r.nama_role, j.nama_jabatan, p.status_akun
+         FROM pengguna p
+         JOIN \`role\` r ON r.id_role = p.id_role
+         LEFT JOIN jabatan j ON j.id_jabatan = p.id_jabatan
          WHERE p.id_pengguna = ?`,
         [Number(idPengguna)],
     );
     return user || null;
 }
 
-async function findReviewerForRole(connection, user, roleName) {
+async function getLogbookFormOptions(idPengguna) {
+    const user = await getUserRole(db, idPengguna);
+    if (!user || user.status_akun !== "aktif") {
+        const error = new Error("Pengguna aktif tidak ditemukan.");
+        error.statusCode = 404;
+        throw error;
+    }
+
+    const allowedCategories = getAllowedCategoriesForRole(user.nama_role);
+
+    const [penugasanOptions] = await db.execute(
+        `SELECT pg.id_penugasan, pg.id_pemberi, pg.id_kepanitiaan, pg.deskripsi,
+                pg.prioritas, DATE_FORMAT(pg.tenggat, '%Y-%m-%d') AS tenggat,
+                pg.status, pg.persen_progres,
+                pemberi.nama AS nama_pemberi,
+                COALESCE(jpemberi.nama_jabatan, 'Atasan') AS jabatan_pemberi,
+                rpemberi.nama_role AS role_pemberi,
+                k.nama_kegiatan, k.dasar_penugasan
+         FROM penugasan pg
+         JOIN pengguna pemberi ON pemberi.id_pengguna = pg.id_pemberi
+         JOIN \`role\` rpemberi ON rpemberi.id_role = pemberi.id_role
+         LEFT JOIN jabatan jpemberi ON jpemberi.id_jabatan = pemberi.id_jabatan
+         LEFT JOIN kepanitiaan k ON k.id_kepanitiaan = pg.id_kepanitiaan
+         WHERE pg.id_penerima = ?
+           AND pg.id_pemberi <> ?
+           AND (pg.persen_progres >= 100 OR LOWER(pg.status) = 'selesai')
+           AND LOWER(pg.status) NOT IN ('dibatalkan', 'ditolak')
+           AND pemberi.status_akun = 'aktif'
+         ORDER BY pg.tgl_selesai DESC, pg.id_penugasan DESC`,
+        [Number(idPengguna), Number(idPengguna)],
+    );
+
+    const [kepanitiaanOptions] = await db.execute(
+        `SELECT ak.id_kepanitiaan, ak.peran, ak.status_respons,
+                k.nama_kegiatan, k.dasar_penugasan,
+                DATE_FORMAT(k.periode_mulai, '%Y-%m-%d') AS periode_mulai,
+                DATE_FORMAT(k.periode_selesai, '%Y-%m-%d') AS periode_selesai,
+                k.id_pembuat,
+                pembuat.nama AS nama_pembuat,
+                COALESCE(jpembuat.nama_jabatan, 'Atasan') AS jabatan_pembuat,
+                rpembuat.nama_role AS role_pembuat
+         FROM anggota_kepanitiaan ak
+         JOIN kepanitiaan k ON k.id_kepanitiaan = ak.id_kepanitiaan
+         JOIN pengguna pembuat ON pembuat.id_pengguna = k.id_pembuat
+         JOIN \`role\` rpembuat ON rpembuat.id_role = pembuat.id_role
+         LEFT JOIN jabatan jpembuat ON jpembuat.id_jabatan = pembuat.id_jabatan
+         WHERE ak.id_pengguna = ?
+           AND ak.status_respons <> 'ditolak'
+           AND pembuat.status_akun = 'aktif'
+         ORDER BY k.periode_mulai DESC, k.id_kepanitiaan DESC`,
+        [Number(idPengguna)],
+    );
+
+    const [tupoksiOptions] = await db.execute(
+        `SELECT id_tupoksi, uraian_tupoksi
+         FROM tupoksi
+         WHERE id_jabatan = ? AND aktif = TRUE
+         ORDER BY id_tupoksi ASC`,
+        [Number(user.id_jabatan)],
+    );
+
+    let directSupervisor = null;
     if (user.id_atasan) {
-        const directSupervisor = await getUserRole(connection, user.id_atasan);
-        // Tendik harus selalu kembali ke Kasi pada unitnya sendiri. Pertahankan
-        // relasi atasan langsung untuk alur Dosen yang dapat lintas unit.
-        const requiresSameUnit = user.nama_role !== "Dosen" && roleName !== "Dekan / Wakil Dekan";
-        const sameUnit = Number(directSupervisor?.id_unit) === Number(user.id_unit);
-        if (directSupervisor?.status_akun === "aktif" && directSupervisor.nama_role === roleName &&
-            (!requiresSameUnit || sameUnit)) {
-            return directSupervisor;
+        const sup = await getUserRole(db, user.id_atasan);
+        if (sup && sup.status_akun === "aktif") {
+            directSupervisor = {
+                id_pengguna: sup.id_pengguna,
+                nama: sup.nama,
+                nama_jabatan: sup.nama_jabatan,
+                nama_role: sup.nama_role,
+            };
         }
     }
 
-    const [[reviewer]] = await connection.execute(
-        `SELECT p.id_pengguna, p.id_atasan, p.id_unit, p.nama,
-                r.nama_role, p.status_akun
-         FROM pengguna p JOIN \`role\` r ON r.id_role = p.id_role
-         WHERE r.nama_role = ? AND p.status_akun = 'aktif'
-           AND (? = 'Dekan / Wakil Dekan' OR p.id_unit = ?)
-         ORDER BY (p.id_unit = ?) DESC, p.id_pengguna ASC
-         LIMIT 1`,
-        [roleName, roleName, user.id_unit, user.id_unit],
-    );
-    return reviewer || null;
+    return {
+        allowedCategories,
+        penugasanOptions,
+        kepanitiaanOptions,
+        tupoksiOptions,
+        directSupervisor,
+    };
 }
 
-async function resolveLogbookReviewer(connection, userId) {
+async function resolveLogbookReviewer(connection, userId, context = {}) {
     const user = await getUserRole(connection, userId);
     if (!user || user.status_akun !== "aktif") {
         const error = new Error("Pengguna aktif untuk alur validasi logbook tidak ditemukan.");
@@ -327,22 +398,300 @@ async function resolveLogbookReviewer(connection, userId) {
         throw error;
     }
 
-    if (user.nama_role === "Dekan / Wakil Dekan") return null;
+    const kategori = String(context.kategori || "").trim();
+    const idPenugasan = context.idPenugasan ? Number(context.idPenugasan) : null;
+    const idKepanitiaan = context.idKepanitiaan ? Number(context.idKepanitiaan) : null;
+    const idTupoksi = context.idTupoksi ? Number(context.idTupoksi) : null;
+    const nomorSk = String(context.nomorSk || "").trim();
 
-    const reviewerRole = reviewerRoleByOwnerRole[user.nama_role];
-    if (!reviewerRole) {
-        const error = new Error(`Role ${user.nama_role} tidak termasuk dalam alur validasi logbook.`);
+    let resolvedIdTupoksi = null;
+    if (idTupoksi) {
+        const [[tupoksiRow]] = await connection.execute(
+            `SELECT id_tupoksi, id_jabatan, aktif FROM tupoksi WHERE id_tupoksi = ? LIMIT 1`,
+            [idTupoksi],
+        );
+        if (!tupoksiRow || !tupoksiRow.aktif || Number(tupoksiRow.id_jabatan) !== Number(user.id_jabatan)) {
+            const error = new Error("Butir tupoksi yang dipilih tidak valid atau sudah tidak aktif.");
+            error.statusCode = 400;
+            throw error;
+        }
+        resolvedIdTupoksi = idTupoksi;
+    }
+
+    if (isKepanitiaanCategory(kategori)) {
+        if (idKepanitiaan) {
+            const [[memberRow]] = await connection.execute(
+                `SELECT ak.id_kepanitiaan, k.id_pembuat
+                 FROM anggota_kepanitiaan ak
+                 JOIN kepanitiaan k ON k.id_kepanitiaan = ak.id_kepanitiaan
+                 WHERE ak.id_kepanitiaan = ? AND ak.id_pengguna = ? AND ak.status_respons <> 'ditolak'
+                 LIMIT 1`,
+                [idKepanitiaan, Number(userId)],
+            );
+            if (!memberRow) {
+                const error = new Error("Anda tidak terdaftar sebagai anggota aktif pada kepanitiaan yang dipilih.");
+                error.statusCode = 400;
+                throw error;
+            }
+
+            let assignerId = memberRow.id_pembuat;
+            let resolvedIdPenugasan = null;
+            if (idPenugasan) {
+                const [[pgRow]] = await connection.execute(
+                    `SELECT id_penugasan, id_pemberi, id_kepanitiaan
+                     FROM penugasan
+                     WHERE id_penugasan = ? AND id_penerima = ? AND status NOT IN ('Dibatalkan', 'Ditolak')
+                     LIMIT 1`,
+                    [idPenugasan, Number(userId)],
+                );
+                if (!pgRow || (pgRow.id_kepanitiaan && Number(pgRow.id_kepanitiaan) !== idKepanitiaan)) {
+                    const error = new Error("Penugasan kepanitiaan yang dipilih tidak valid untuk akun Anda.");
+                    error.statusCode = 400;
+                    throw error;
+                }
+                resolvedIdPenugasan = pgRow.id_penugasan;
+                if (Number(pgRow.id_pemberi) !== Number(userId)) {
+                    assignerId = pgRow.id_pemberi;
+                }
+            } else if (Number(assignerId) === Number(userId)) {
+                const [[pgFallback]] = await connection.execute(
+                    `SELECT id_penugasan, id_pemberi
+                     FROM penugasan
+                     WHERE id_kepanitiaan = ? AND id_penerima = ? AND id_pemberi <> ?
+                       AND status NOT IN ('Dibatalkan', 'Ditolak')
+                     ORDER BY FIELD(status, 'Dikerjakan', 'Diterima', 'Ditugaskan', 'Selesai'), id_penugasan DESC
+                     LIMIT 1`,
+                    [idKepanitiaan, Number(userId), Number(userId)],
+                );
+                if (pgFallback) {
+                    assignerId = pgFallback.id_pemberi;
+                    resolvedIdPenugasan = pgFallback.id_penugasan;
+                }
+            }
+
+            if (assignerId && Number(assignerId) !== Number(userId)) {
+                const assigner = await getUserRole(connection, assignerId);
+                if (assigner?.status_akun === "aktif") {
+                    return {
+                        reviewer: assigner,
+                        resolvedIdPenugasan,
+                        resolvedIdKepanitiaan: idKepanitiaan,
+                        resolvedIdTupoksi: null,
+                    };
+                }
+            }
+        } else if (idPenugasan) {
+            const [[pgRow]] = await connection.execute(
+                `SELECT pg.id_penugasan, pg.id_pemberi, pg.id_kepanitiaan, pg.status, pg.persen_progres
+                 FROM penugasan pg
+                 WHERE pg.id_penugasan = ? AND pg.id_penerima = ? AND LOWER(pg.status) NOT IN ('dibatalkan', 'ditolak')
+                 LIMIT 1`,
+                [idPenugasan, Number(userId)],
+            );
+            if (!pgRow) {
+                const error = new Error("Penugasan kepanitiaan yang dipilih tidak ditemukan atau tidak valid.");
+                error.statusCode = 400;
+                throw error;
+            }
+            if (!pgRow.id_kepanitiaan) {
+                const error = new Error("Penugasan yang dipilih bukan merupakan penugasan kepanitiaan.");
+                error.statusCode = 400;
+                throw error;
+            }
+            if (Number(pgRow.persen_progres || 0) < 100 && String(pgRow.status || "").toLowerCase() !== "selesai") {
+                const error = new Error("Penugasan kepanitiaan yang dipilih belum selesai (progres harus 100% atau berstatus Selesai).");
+                error.statusCode = 400;
+                throw error;
+            }
+            let resolvedIdKepanitiaan = null;
+            if (pgRow.id_kepanitiaan) {
+                const [[memberCheck]] = await connection.execute(
+                    `SELECT id_kepanitiaan FROM anggota_kepanitiaan
+                     WHERE id_kepanitiaan = ? AND id_pengguna = ? AND status_respons <> 'ditolak' LIMIT 1`,
+                    [pgRow.id_kepanitiaan, Number(userId)],
+                );
+                if (memberCheck) resolvedIdKepanitiaan = memberCheck.id_kepanitiaan;
+            }
+            if (Number(pgRow.id_pemberi) !== Number(userId)) {
+                const assigner = await getUserRole(connection, pgRow.id_pemberi);
+                if (assigner?.status_akun === "aktif") {
+                    return {
+                        reviewer: assigner,
+                        resolvedIdPenugasan: pgRow.id_penugasan,
+                        resolvedIdKepanitiaan,
+                        resolvedIdTupoksi: null,
+                    };
+                }
+            }
+        }
+
+        // Cari otomatis dari relasi kepanitiaan / penugasan kepanitiaan yang tersimpan di DB
+        const [[autoKep]] = await connection.execute(
+            `SELECT ak.id_kepanitiaan, k.id_pembuat
+             FROM anggota_kepanitiaan ak
+             JOIN kepanitiaan k ON k.id_kepanitiaan = ak.id_kepanitiaan
+             JOIN pengguna pembuat ON pembuat.id_pengguna = k.id_pembuat
+             WHERE ak.id_pengguna = ?
+               AND ak.status_respons <> 'ditolak'
+               AND k.id_pembuat <> ?
+               AND pembuat.status_akun = 'aktif'
+             ORDER BY (CASE WHEN ? <> '' AND (k.dasar_penugasan = ? OR k.nama_kegiatan = ?) THEN 0 ELSE 1 END),
+                      k.periode_mulai DESC, k.id_kepanitiaan DESC
+             LIMIT 1`,
+            [Number(userId), Number(userId), nomorSk, nomorSk, nomorSk],
+        );
+        if (autoKep) {
+            const assigner = await getUserRole(connection, autoKep.id_pembuat);
+            if (assigner?.status_akun === "aktif") {
+                return {
+                    reviewer: assigner,
+                    resolvedIdPenugasan: null,
+                    resolvedIdKepanitiaan: autoKep.id_kepanitiaan,
+                    resolvedIdTupoksi: null,
+                };
+            }
+        }
+
+        const [[autoKepTask]] = await connection.execute(
+            `SELECT pg.id_penugasan, pg.id_pemberi
+             FROM penugasan pg
+             JOIN pengguna pemberi ON pemberi.id_pengguna = pg.id_pemberi
+             WHERE pg.id_penerima = ?
+               AND pg.id_kepanitiaan IS NOT NULL
+               AND (pg.persen_progres >= 100 OR LOWER(pg.status) = 'selesai')
+               AND LOWER(pg.status) NOT IN ('dibatalkan', 'ditolak')
+               AND pg.id_pemberi <> ?
+               AND pemberi.status_akun = 'aktif'
+             ORDER BY pg.tgl_selesai DESC, pg.id_penugasan DESC
+             LIMIT 1`,
+            [Number(userId), Number(userId)],
+        );
+        if (autoKepTask) {
+            const assigner = await getUserRole(connection, autoKepTask.id_pemberi);
+            if (assigner?.status_akun === "aktif") {
+                return {
+                    reviewer: assigner,
+                    resolvedIdPenugasan: autoKepTask.id_penugasan,
+                    resolvedIdKepanitiaan: null,
+                    resolvedIdTupoksi: null,
+                };
+            }
+        }
+
+        if (user.id_atasan) {
+            const directSupervisor = await getUserRole(connection, user.id_atasan);
+            if (directSupervisor?.status_akun === "aktif") {
+                return {
+                    reviewer: directSupervisor,
+                    resolvedIdPenugasan: null,
+                    resolvedIdKepanitiaan: null,
+                    resolvedIdTupoksi: null,
+                };
+            }
+        }
+
+        if (user.nama_role === "Dekan / Wakil Dekan" && !user.id_atasan) {
+            return {
+                reviewer: null,
+                resolvedIdPenugasan: null,
+                resolvedIdKepanitiaan: null,
+                resolvedIdTupoksi: null,
+            };
+        }
+
+        const error = new Error("Atasan pemberi penugasan kepanitiaan belum tersedia. Pastikan penugasan kepanitiaan atau atasan langsung sudah terdaftar.");
         error.statusCode = 400;
         throw error;
     }
 
-    const reviewer = await findReviewerForRole(connection, user, reviewerRole);
-    if (!reviewer) {
-        const error = new Error(`Atasan dengan role ${reviewerRole} belum tersedia. Lengkapi struktur pengguna sebelum mengirim logbook.`);
-        error.statusCode = 400;
-        throw error;
+    // Kategori: Penugasan Tambahan / Penugasan Tupoksi
+    if (idPenugasan) {
+        const [[pgRow]] = await connection.execute(
+            `SELECT id_penugasan, id_pemberi, id_kepanitiaan, status, persen_progres
+             FROM penugasan
+             WHERE id_penugasan = ? AND id_penerima = ? AND LOWER(status) NOT IN ('dibatalkan', 'ditolak')
+             LIMIT 1`,
+            [idPenugasan, Number(userId)],
+        );
+        if (!pgRow) {
+            const error = new Error("Penugasan yang dipilih tidak ditemukan atau tidak valid untuk akun Anda.");
+            error.statusCode = 400;
+            throw error;
+        }
+        if (pgRow.id_kepanitiaan) {
+            const error = new Error("Penugasan kepanitiaan hanya dapat dicatat pada kategori Kepanitiaan.");
+            error.statusCode = 400;
+            throw error;
+        }
+        if (Number(pgRow.persen_progres || 0) < 100 && String(pgRow.status || "").toLowerCase() !== "selesai") {
+            const error = new Error("Penugasan yang dipilih belum selesai (progres harus 100% atau berstatus Selesai).");
+            error.statusCode = 400;
+            throw error;
+        }
+        if (Number(pgRow.id_pemberi) !== Number(userId)) {
+            const assigner = await getUserRole(connection, pgRow.id_pemberi);
+            if (assigner?.status_akun === "aktif") {
+                return {
+                    reviewer: assigner,
+                    resolvedIdPenugasan: pgRow.id_penugasan,
+                    resolvedIdKepanitiaan: null,
+                    resolvedIdTupoksi,
+                };
+            }
+        }
     }
-    return reviewer;
+
+    if (user.id_atasan) {
+        const directSupervisor = await getUserRole(connection, user.id_atasan);
+        if (directSupervisor?.status_akun === "aktif") {
+            return {
+                reviewer: directSupervisor,
+                resolvedIdPenugasan: null,
+                resolvedIdKepanitiaan: null,
+                resolvedIdTupoksi,
+            };
+        }
+    }
+
+    // Jika tidak memiliki id_atasan, cek apakah ada penugasan aktif non-kepanitiaan
+    const [[autoTask]] = await connection.execute(
+        `SELECT pg.id_penugasan, pg.id_pemberi
+         FROM penugasan pg
+         JOIN pengguna pemberi ON pemberi.id_pengguna = pg.id_pemberi
+         WHERE pg.id_penerima = ?
+           AND pg.id_kepanitiaan IS NULL
+           AND (pg.persen_progres >= 100 OR LOWER(pg.status) = 'selesai')
+           AND LOWER(pg.status) NOT IN ('dibatalkan', 'ditolak')
+           AND pg.id_pemberi <> ?
+           AND pemberi.status_akun = 'aktif'
+         ORDER BY pg.tgl_selesai DESC, pg.id_penugasan DESC
+         LIMIT 1`,
+        [Number(userId), Number(userId)],
+    );
+    if (autoTask) {
+        const assigner = await getUserRole(connection, autoTask.id_pemberi);
+        if (assigner?.status_akun === "aktif") {
+            return {
+                reviewer: assigner,
+                resolvedIdPenugasan: autoTask.id_penugasan,
+                resolvedIdKepanitiaan: null,
+                resolvedIdTupoksi,
+            };
+        }
+    }
+
+    if (user.nama_role === "Dekan / Wakil Dekan" && !user.id_atasan) {
+        return {
+            reviewer: null,
+            resolvedIdPenugasan: null,
+            resolvedIdKepanitiaan: null,
+            resolvedIdTupoksi,
+        };
+    }
+
+    const error = new Error("Atasan pemberi penugasan belum tersedia. Lengkapi struktur atasan atau pilih penugasan terkait sebelum mengirim logbook.");
+    error.statusCode = 400;
+    throw error;
 }
 
 async function createLogbook(data) {
@@ -353,19 +702,52 @@ async function createLogbook(data) {
 
         const imageBuffer = decodeLogbookImage(data.berkasDataBase64, data.jenisBerkas);
 
-        const reviewer = await resolveLogbookReviewer(connection, data.idPengguna);
+        const owner = await getUserRole(connection, data.idPengguna);
+        if (!owner || owner.status_akun !== "aktif") {
+            const error = new Error("Pengguna aktif untuk alur validasi logbook tidak ditemukan.");
+            error.statusCode = 400;
+            throw error;
+        }
+        const allowedCategories = getAllowedCategoriesForRole(owner.nama_role);
+        const requestedCategory = String(data.kategori || "").trim() || allowedCategories[0];
+        if (!allowedCategories.includes(requestedCategory)) {
+            const error = new Error(
+                owner.nama_role === "Dosen"
+                    ? "Role Dosen hanya diperbolehkan mencatat logbook dengan kategori Kepanitiaan."
+                    : `Kategori logbook tidak valid untuk role Anda. Pilih salah satu dari: ${allowedCategories.join(", ")}.`,
+            );
+            error.statusCode = 400;
+            throw error;
+        }
+
+        const {
+            reviewer,
+            resolvedIdPenugasan,
+            resolvedIdKepanitiaan,
+            resolvedIdTupoksi,
+        } = await resolveLogbookReviewer(connection, data.idPengguna, {
+            kategori: requestedCategory,
+            idPenugasan: data.idPenugasan,
+            idKepanitiaan: data.idKepanitiaan,
+            idTupoksi: data.idTupoksi,
+            nomorSk: data.nomorSk,
+        });
         const initialStatus = reviewer ? "diajukan" : "divalidasi";
 
         const [result] = await connection.execute(
             `INSERT INTO logbook
-                (id_pengguna, tgl_kegiatan, waktu, kategori, judul, nomor_sk,
+                (id_pengguna, id_tupoksi, id_penugasan, id_kepanitiaan,
+                 tgl_kegiatan, waktu, kategori, judul, nomor_sk,
                  uraian, target, hasil, status, id_peninjau_aktif, tgl_pengajuan)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
             [
                 Number(data.idPengguna),
+                resolvedIdTupoksi,
+                resolvedIdPenugasan,
+                resolvedIdKepanitiaan,
                 data.tglKegiatan,
                 data.waktu || "08:00 - 11:00",
-                data.kategori || "Pengajaran",
+                requestedCategory,
                 data.judul,
                 data.nomorSk || null,
                 data.uraian,
@@ -438,7 +820,9 @@ async function resubmitRevision(idLogbook, idPengguna, data = {}) {
         await connection.beginTransaction();
 
         const [[currentEntry]] = await connection.execute(
-            `SELECT status, id_peninjau_aktif, waktu FROM logbook
+            `SELECT status, id_peninjau_aktif, waktu, kategori, nomor_sk,
+                    id_tupoksi, id_penugasan, id_kepanitiaan
+             FROM logbook
              WHERE id_logbook = ? AND id_pengguna = ? FOR UPDATE`,
             [Number(idLogbook), Number(idPengguna)],
         );
@@ -468,10 +852,33 @@ async function resubmitRevision(idLogbook, idPengguna, data = {}) {
             }
         }
 
-        let reviewer;
-        // Re-evaluasi penerima dengan resolver yang sama seperti pengajuan awal.
-        // Ini memastikan logbook Tendik selalu kembali ke Kasi aktif pada unit yang sama.
-        reviewer = await resolveLogbookReviewer(connection, idPengguna);
+        const owner = await getUserRole(connection, idPengguna);
+        const allowedCategories = getAllowedCategoriesForRole(owner?.nama_role);
+        const nextCategory = String(data.kategori || currentEntry.kategori || allowedCategories[0]).trim();
+        if (!allowedCategories.includes(nextCategory) && nextCategory !== currentEntry.kategori) {
+            const error = new Error(
+                owner?.nama_role === "Dosen"
+                    ? "Role Dosen hanya diperbolehkan mencatat logbook dengan kategori Kepanitiaan."
+                    : `Kategori logbook tidak valid untuk role Anda. Pilih salah satu dari: ${allowedCategories.join(", ")}.`,
+            );
+            error.statusCode = 400;
+            throw error;
+        }
+
+        const resolvedRelation = await resolveLogbookReviewer(connection, idPengguna, {
+            kategori: nextCategory,
+            idPenugasan: data.idPenugasan !== undefined ? data.idPenugasan : currentEntry.id_penugasan,
+            idKepanitiaan: data.idKepanitiaan !== undefined ? data.idKepanitiaan : currentEntry.id_kepanitiaan,
+            idTupoksi: data.idTupoksi !== undefined ? data.idTupoksi : currentEntry.id_tupoksi,
+            nomorSk: data.nomorSk !== undefined ? data.nomorSk : currentEntry.nomor_sk,
+        });
+        let reviewer = resolvedRelation.reviewer;
+        if (!reviewer && currentEntry.id_peninjau_aktif) {
+            const existingReviewer = await getUserRole(connection, currentEntry.id_peninjau_aktif);
+            if (existingReviewer?.status_akun === "aktif") {
+                reviewer = existingReviewer;
+            }
+        }
         if (!reviewer) {
             const error = new Error("Atasan yang meminta revisi tidak ditemukan. Hubungi administrator sebelum mengirim ulang.");
             error.statusCode = 409;
@@ -489,14 +896,18 @@ async function resubmitRevision(idLogbook, idPengguna, data = {}) {
 
         await connection.execute(
             `UPDATE logbook
-             SET tgl_kegiatan = ?, waktu = ?, kategori = ?, judul = ?, nomor_sk = ?, uraian = ?,
+             SET id_tupoksi = ?, id_penugasan = ?, id_kepanitiaan = ?,
+                 tgl_kegiatan = ?, waktu = ?, kategori = ?, judul = ?, nomor_sk = ?, uraian = ?,
                  target = ?, hasil = ?, status = ?, id_peninjau_aktif = ?,
                  tgl_pengajuan = IF(? = 1, NOW(), tgl_pengajuan)
              WHERE id_logbook = ? AND id_pengguna = ? AND status = 'perlu_revisi'`,
             [
+                resolvedRelation.resolvedIdTupoksi,
+                resolvedRelation.resolvedIdPenugasan,
+                resolvedRelation.resolvedIdKepanitiaan,
                 data.tglKegiatan,
                 data.waktu || currentEntry.waktu || "08:00 - 11:00",
-                data.kategori || 'Pengajaran',
+                nextCategory,
                 data.judul.trim(),
                 data.nomorSk || null,
                 data.uraian.trim(),
@@ -754,21 +1165,15 @@ async function getSubordinates(idSupervisor) {
           AND EXISTS (
               SELECT 1 FROM logbook assignedLog
               WHERE assignedLog.id_pengguna = p.id_pengguna
-                AND assignedLog.id_peninjau_aktif = ?
-                AND assignedLog.status IN ('diajukan', 'direview')
-          )
-          AND EXISTS (
-              SELECT 1
-              FROM pengguna assignedReviewer
-              JOIN \`role\` assignedReviewerRole ON assignedReviewerRole.id_role = assignedReviewer.id_role
-              WHERE assignedReviewer.id_pengguna = ?
-                AND assignedReviewer.id_unit = p.id_unit
-                AND assignedReviewerRole.nama_role = CASE r.nama_role
-                    WHEN 'Dosen' THEN 'Kasi'
-                    WHEN 'Tendik' THEN 'Kasi'
-                    WHEN 'Kasi' THEN 'Kepala Kantor'
-                    WHEN 'Kepala Kantor' THEN 'Dekan / Wakil Dekan'
-                END
+                AND (
+                    (assignedLog.id_peninjau_aktif = ? AND assignedLog.status IN ('diajukan', 'direview'))
+                    OR (assignedLog.status = 'divalidasi' AND EXISTS (
+                        SELECT 1 FROM validasi_logbook assignedValidation
+                        WHERE assignedValidation.id_logbook = assignedLog.id_logbook
+                          AND assignedValidation.id_validator = ?
+                          AND assignedValidation.keputusan = 'divalidasi'
+                    ))
+                )
           )
         GROUP BY p.id_pengguna
         ORDER BY menunggu_validasi DESC, p.id_pengguna ASC
@@ -793,6 +1198,7 @@ async function getDekanAssignedLogbooks(idSupervisor) {
                 DATE_FORMAT(l.tgl_kegiatan, '%Y-%m-%d') AS tglRaw,
                 DATE_FORMAT(l.tgl_pengajuan, '%Y-%m-%d') AS tglPengajuan,
                 COALESCE(l.waktu, '08:00 - 11:00') AS waktu, l.periode,
+                l.id_tupoksi, l.id_penugasan, l.id_kepanitiaan,
                 l.kategori, COALESCE(l.judul, l.kategori) AS judul, l.uraian,
                 COALESCE(l.target, 'Terlaksana') AS targetOutput,
                 CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(l.hasil), l.hasil, '{}'), '$.__logbookRevisionFields')) = '1'
@@ -816,8 +1222,7 @@ async function getDekanAssignedLogbooks(idSupervisor) {
                     ROW_NUMBER() OVER (PARTITION BY id_logbook ORDER BY id_bukti DESC) AS rn
              FROM bukti_logbook
          ) b ON b.id_logbook = l.id_logbook AND b.rn = 1
-         WHERE ownerRole.nama_role = 'Kepala Kantor'
-           AND p.status_akun = 'aktif'
+         WHERE p.status_akun = 'aktif'
            AND l.status IN ('diajukan', 'direview', 'perlu_revisi', 'divalidasi')
            AND (
                l.id_peninjau_aktif = ?
@@ -851,26 +1256,13 @@ async function getSubordinateLogbookData(idSupervisor, subordinateId, filters = 
                                 AND assignedValidation.keputusan = 'divalidasi'
                           ))
                       )
-                      AND EXISTS (
-                          SELECT 1
-                          FROM pengguna assignedReviewer
-                          JOIN \`role\` assignedReviewerRole ON assignedReviewerRole.id_role = assignedReviewer.id_role
-                          WHERE assignedReviewer.id_pengguna = ?
-                            AND assignedReviewer.id_unit = p.id_unit
-                            AND assignedReviewerRole.nama_role = CASE ownerRole.nama_role
-                                WHEN 'Dosen' THEN 'Kasi'
-                                WHEN 'Tendik' THEN 'Kasi'
-                                WHEN 'Kasi' THEN 'Kepala Kantor'
-                                WHEN 'Kepala Kantor' THEN 'Dekan / Wakil Dekan'
-                            END
-                      )
                 ) AS has_assigned_logbook
          FROM pengguna p
          JOIN \`role\` ownerRole ON ownerRole.id_role = p.id_role
          LEFT JOIN jabatan j ON j.id_jabatan = p.id_jabatan
          LEFT JOIN unit_kerja u ON u.id_unit = p.id_unit
          WHERE p.id_pengguna = ?`,
-        [Number(idSupervisor), Number(idSupervisor), Number(idSupervisor), Number(subordinateId)]
+        [Number(idSupervisor), Number(idSupervisor), Number(subordinateId)]
     );
 
     if (subRows.length === 0) {
@@ -952,10 +1344,8 @@ async function reviewAndValidateLogbook(idLogbook, idSupervisor, action, payload
             throw error;
         }
         const reviewer = await getUserRole(connection, idSupervisor);
-        const owner = await getUserRole(connection, logbookData.id_pengguna);
-        if (reviewer?.status_akun !== 'aktif' ||
-            reviewerRoleByOwnerRole[logbookData.role_pemilik] !== reviewer?.nama_role) {
-            const error = new Error("Role Anda tidak sesuai dengan tingkat jabatan pemilik logbook.");
+        if (reviewer?.status_akun !== 'aktif') {
+            const error = new Error("Akun pemeriksa tidak aktif atau tidak ditemukan.");
             error.statusCode = 403;
             throw error;
         }
@@ -1100,6 +1490,9 @@ async function getLogbookDetail(idLogbook, idSupervisor = null) {
             l.id_logbook AS id,
             l.id_pengguna,
             l.id_peninjau_aktif,
+            l.id_tupoksi,
+            l.id_penugasan,
+            l.id_kepanitiaan,
             EXISTS (
                 SELECT 1 FROM validasi_logbook previous_review
                 WHERE previous_review.id_logbook = l.id_logbook
@@ -1125,6 +1518,9 @@ async function getLogbookDetail(idLogbook, idSupervisor = null) {
                  THEN JSON_UNQUOTE(JSON_EXTRACT(l.hasil, '$.kuantitas')) ELSE NULL END AS kuantitas,
             CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(l.hasil), l.hasil, '{}'), '$.__logbookRevisionFields')) = '1'
                  THEN JSON_UNQUOTE(JSON_EXTRACT(l.hasil, '$.satuan')) ELSE NULL END AS satuan,
+            l.id_tupoksi,
+            l.id_penugasan,
+            l.id_kepanitiaan,
             l.periode,
             l.status,
             CASE 
@@ -1174,10 +1570,8 @@ async function getLogbookDetail(idLogbook, idSupervisor = null) {
         const ownerId = Number(logbook.id_pengguna);
         const activeReviewerId = Number(logbook.id_peninjau_aktif) || null;
         const supervisor = ownerId !== supId ? await getUserRole(db, supId) : null;
-        if (ownerId !== supId &&
-            (!supervisor || supervisor.status_akun !== 'aktif' ||
-             reviewerRoleByOwnerRole[logbook.role_pemilik] !== supervisor.nama_role)) {
-            const error = new Error("Akses ditolak: jabatan Anda tidak berwenang memeriksa logbook ini.");
+        if (ownerId !== supId && (!supervisor || supervisor.status_akun !== 'aktif')) {
+            const error = new Error("Akses ditolak: akun pemeriksa tidak aktif atau tidak ditemukan.");
             error.statusCode = 403;
             throw error;
         }
@@ -1271,6 +1665,7 @@ async function getLogbookDetail(idLogbook, idSupervisor = null) {
 module.exports = {
     findByUserId,
     getSummary,
+    getLogbookFormOptions,
     createLogbook,
     resolveLogbookReviewer,
     resubmitRevision,
