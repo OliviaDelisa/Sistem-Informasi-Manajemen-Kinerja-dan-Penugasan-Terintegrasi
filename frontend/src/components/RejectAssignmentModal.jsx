@@ -40,10 +40,7 @@ export default function RejectAssignmentModal({
       <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-gray-100 overflow-hidden my-auto">
         <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-white">
           <div>
-            <span className="text-[10px] font-bold tracking-widest text-[#BA1A1A] uppercase">
-              UC-06 • KONFIRMASI PENOLAKAN TUGAS
-            </span>
-            <h2 className="text-lg font-bold text-[#0B1C30]">
+            <h2 className="text-base font-bold text-slate-900">
               Tolak Penugasan
             </h2>
           </div>

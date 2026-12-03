@@ -8,17 +8,17 @@ function formatDate(val) {
 
 function WorkloadPill({ kategori, indeks, isOverload }) {
   const style = isOverload
-    ? 'bg-red-100 text-red-800 border-red-200'
+    ? 'bg-rose-50 text-rose-700 border-rose-200'
     : kategori === 'Padat'
-    ? 'bg-amber-100 text-amber-800 border-amber-200'
+    ? 'bg-amber-50 text-amber-700 border-amber-200'
     : kategori === 'Optimal'
-    ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-    : 'bg-sky-100 text-sky-800 border-sky-200';
+    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+    : 'bg-sky-50 text-sky-700 border-sky-200';
 
   return (
-    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${style}`}>
+    <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${style}`}>
       <span>{isOverload ? 'Overload' : kategori}</span>
-      <span className="opacity-75">({indeks})</span>
+      <span className="opacity-70">({indeks})</span>
     </span>
   );
 }
@@ -38,7 +38,6 @@ export default function RekapKinerjaPage({ user, onOpenLaporan }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Detail drill-down modal
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailData, setDetailData] = useState(null);
   const [detailTab, setDetailTab] = useState('penugasan');
@@ -104,33 +103,35 @@ export default function RekapKinerjaPage({ user, onOpenLaporan }) {
 
   return (
     <div className="p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col gap-6">
-      {/* Header */}
-      <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xs flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      {/* Clean Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <span className="text-[11px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#0F5132]">
-            UC-18 • Rekap Kinerja, Beban Kerja & Presensi
-          </span>
-          <h1 className="text-2xl font-bold text-[#0B1C30] mt-1.5">Rekap Kinerja & Analisis Beban Kerja</h1>
-          <p className="text-sm text-gray-500 mt-0.5">
-            Integrasi data penugasan, indeks beban kerja, logbook kegiatan, dan presensi ({periodeLabel}).
-          </p>
+          <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
+            Rekap Kinerja &amp; Beban Kerja
+          </h1>
+          <span className="text-[11.5px] font-medium text-slate-500">Periode: {periodeLabel}</span>
         </div>
 
         {onOpenLaporan && (
           <button
             type="button"
             onClick={onOpenLaporan}
-            className="px-4 py-2.5 rounded-xl bg-[#0F5132] hover:bg-[#14532D] text-white text-sm font-semibold shadow-2xs flex items-center gap-2 self-start md:self-auto cursor-pointer"
+            className="h-8.5 px-3.5 rounded-xl bg-gradient-to-b from-[#115e36] to-[#0b4627] hover:from-[#157041] hover:to-[#0e5430] text-white text-[11.5px] font-semibold shadow-xs flex items-center gap-1.5 self-start sm:self-auto cursor-pointer transition-all"
           >
-            <span>⬇ Unduh Laporan (PDF / Excel)</span>
+            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            <span>Unduh Laporan</span>
           </button>
         )}
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-white rounded-2xl border border-gray-200 p-4 shadow-2xs flex flex-wrap items-end gap-3">
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs flex flex-wrap items-end gap-3">
         <div className="flex flex-col gap-1">
-          <label className="text-[11px] font-bold text-gray-500 uppercase">Mode Periode</label>
+          <label className="text-[11px] font-semibold text-slate-500">Periode</label>
           <select
             value={filterMode}
             onChange={(e) => {
@@ -141,7 +142,7 @@ export default function RekapKinerjaPage({ user, onOpenLaporan }) {
                 setPeriodeMonth(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`);
               }
             }}
-            className="px-3 py-2 rounded-xl border border-gray-300 text-sm bg-white"
+            className="h-10 px-3 rounded-xl border border-slate-200 text-xs font-medium bg-slate-50/70 focus:bg-white focus:border-[#0F5132] focus:outline-none"
           >
             <option value="all">Semua Periode</option>
             <option value="month">Per Bulan</option>
@@ -151,12 +152,12 @@ export default function RekapKinerjaPage({ user, onOpenLaporan }) {
 
         {filterMode === 'month' && (
           <div className="flex flex-col gap-1">
-            <label className="text-[11px] font-bold text-gray-500 uppercase">Bulan</label>
+            <label className="text-[11px] font-semibold text-slate-500">Bulan</label>
             <input
               type="month"
               value={periodeMonth}
               onChange={(e) => setPeriodeMonth(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-gray-300 text-sm bg-white"
+              className="h-10 px-3 rounded-xl border border-slate-200 text-xs bg-slate-50/70 focus:bg-white focus:border-[#0F5132] focus:outline-none"
             />
           </div>
         )}
@@ -164,21 +165,21 @@ export default function RekapKinerjaPage({ user, onOpenLaporan }) {
         {filterMode === 'range' && (
           <>
             <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-bold text-gray-500 uppercase">Tanggal Awal</label>
+              <label className="text-[11px] font-semibold text-slate-500">Mulai</label>
               <input
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-gray-300 text-sm bg-white"
+                className="h-10 px-3 rounded-xl border border-slate-200 text-xs bg-slate-50/70 focus:bg-white focus:border-[#0F5132] focus:outline-none"
               />
             </div>
             <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-bold text-gray-500 uppercase">Tanggal Akhir</label>
+              <label className="text-[11px] font-semibold text-slate-500">Sampai</label>
               <input
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-gray-300 text-sm bg-white"
+                className="h-10 px-3 rounded-xl border border-slate-200 text-xs bg-slate-50/70 focus:bg-white focus:border-[#0F5132] focus:outline-none"
               />
             </div>
           </>
@@ -186,11 +187,11 @@ export default function RekapKinerjaPage({ user, onOpenLaporan }) {
 
         {filterOptions.units.length > 1 && (
           <div className="flex flex-col gap-1">
-            <label className="text-[11px] font-bold text-gray-500 uppercase">Unit Kerja</label>
+            <label className="text-[11px] font-semibold text-slate-500">Unit Kerja</label>
             <select
               value={selectedUnit}
               onChange={(e) => setSelectedUnit(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-gray-300 text-sm bg-white"
+              className="h-10 px-3 rounded-xl border border-slate-200 text-xs bg-slate-50/70 focus:bg-white focus:border-[#0F5132] focus:outline-none"
             >
               <option value="semua">Semua Unit</option>
               {filterOptions.units.map((u) => (
@@ -204,11 +205,11 @@ export default function RekapKinerjaPage({ user, onOpenLaporan }) {
 
         {filterOptions.pegawai.length > 1 && (
           <div className="flex flex-col gap-1">
-            <label className="text-[11px] font-bold text-gray-500 uppercase">Pegawai</label>
+            <label className="text-[11px] font-semibold text-slate-500">Pegawai</label>
             <select
               value={selectedPegawai}
               onChange={(e) => setSelectedPegawai(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-gray-300 text-sm bg-white min-w-[200px]"
+              className="h-10 px-3 rounded-xl border border-slate-200 text-xs bg-slate-50/70 min-w-[190px] focus:bg-white focus:border-[#0F5132] focus:outline-none"
             >
               <option value="">Semua Pegawai</option>
               {filterOptions.pegawai.map((p) => (
@@ -223,20 +224,19 @@ export default function RekapKinerjaPage({ user, onOpenLaporan }) {
         <button
           type="button"
           onClick={loadRekap}
-          className="px-4 py-2 rounded-xl bg-[#0F5132] hover:bg-[#14532D] text-white text-sm font-semibold cursor-pointer"
+          className="h-9 px-3.5 rounded-xl bg-gradient-to-b from-[#115e36] to-[#0b4627] hover:from-[#157041] hover:to-[#0e5430] text-white text-[11.5px] font-semibold cursor-pointer transition-all"
         >
-          Terapkan Filter
+          Terapkan
         </button>
       </div>
 
-      {/* Error */}
       {error && (
-        <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm font-medium flex items-center justify-between gap-3">
+        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center justify-between gap-3">
           <span>{error}</span>
           <button
             type="button"
             onClick={loadRekap}
-            className="px-3 py-1 rounded-lg bg-red-700 text-white text-xs font-semibold cursor-pointer"
+            className="px-3 py-1 rounded-lg bg-rose-700 text-white text-xs font-bold cursor-pointer"
           >
             Coba Lagi
           </button>
@@ -246,74 +246,69 @@ export default function RekapKinerjaPage({ user, onOpenLaporan }) {
       {/* Summary Strip */}
       {ringkasan && !loading && (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-          <div className="bg-white rounded-xl border border-gray-200 p-4">
-            <div className="text-[11px] font-bold text-gray-500 uppercase">Total Pegawai</div>
-            <div className="text-2xl font-extrabold text-[#0B1C30] mt-1">{ringkasan.totalPegawai}</div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs">
+            <div className="text-[11px] font-semibold text-slate-500">Total Pegawai</div>
+            <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">{ringkasan.totalPegawai}</div>
           </div>
-          <div className="bg-white rounded-xl border border-gray-200 p-4">
-            <div className="text-[11px] font-bold text-gray-500 uppercase">Pegawai Overload</div>
-            <div className="text-2xl font-extrabold text-red-700 mt-1">{ringkasan.totalOverload}</div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs">
+            <div className="text-[11px] font-semibold text-slate-500">Overload</div>
+            <div className="text-2xl font-extrabold text-rose-600 mt-1 tabular-nums">{ringkasan.totalOverload}</div>
           </div>
-          <div className="bg-white rounded-xl border border-gray-200 p-4">
-            <div className="text-[11px] font-bold text-gray-500 uppercase">Rata Indeks Beban</div>
-            <div className="text-2xl font-extrabold text-[#0B1C30] mt-1">{ringkasan.rataIndeksBeban}</div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs">
+            <div className="text-[11px] font-semibold text-slate-500">Indeks Beban</div>
+            <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">{ringkasan.rataIndeksBeban}</div>
           </div>
-          <div className="bg-white rounded-xl border border-gray-200 p-4">
-            <div className="text-[11px] font-bold text-gray-500 uppercase">Rata Progres Tugas</div>
-            <div className="text-2xl font-extrabold text-[#0F5132] mt-1">{ringkasan.rataProgresTugas}%</div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs">
+            <div className="text-[11px] font-semibold text-slate-500">Rata Progres</div>
+            <div className="text-2xl font-extrabold text-[#0F5132] mt-1 tabular-nums">{ringkasan.rataProgresTugas}%</div>
           </div>
-          <div className="bg-white rounded-xl border border-gray-200 p-4">
-            <div className="text-[11px] font-bold text-gray-500 uppercase">Logbook Valid</div>
-            <div className="text-2xl font-extrabold text-[#0F5132] mt-1">{ringkasan.totalLogbookTervalidasi}</div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs">
+            <div className="text-[11px] font-semibold text-slate-500">Logbook Valid</div>
+            <div className="text-2xl font-extrabold text-[#0F5132] mt-1 tabular-nums">{ringkasan.totalLogbookTervalidasi}</div>
           </div>
-          <div className="bg-white rounded-xl border border-gray-200 p-4">
-            <div className="text-[11px] font-bold text-gray-500 uppercase">Rata Kehadiran</div>
-            <div className="text-2xl font-extrabold text-[#0B1C30] mt-1">{ringkasan.rataKehadiranPersen}%</div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs">
+            <div className="text-[11px] font-semibold text-slate-500">Kehadiran</div>
+            <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">{ringkasan.rataKehadiranPersen}%</div>
           </div>
         </div>
       )}
 
       {/* Main Rekap Table */}
-      <div className="bg-white rounded-2xl border border-gray-200 shadow-2xs overflow-hidden">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
         {loading ? (
-          <div className="p-10 text-center text-sm text-gray-500">Memuat data rekap kinerja...</div>
+          <div className="p-10 text-center text-xs text-slate-400">Memuat rekap kinerja...</div>
         ) : rows.length === 0 ? (
-          <div className="p-12 text-center">
-            <h3 className="text-base font-bold text-[#0B1C30]">Belum ada data rekap</h3>
-            <p className="text-sm text-gray-500 mt-1">
-              Tidak ditemukan data pegawai pada periode dan filter yang dipilih.
-            </p>
-          </div>
+          <div className="p-12 text-center text-xs text-slate-400">Tidak ada data pegawai pada filter ini.</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="bg-gray-50 text-left text-xs font-bold text-gray-500 uppercase border-b border-gray-200">
+              <thead className="bg-slate-50/80 text-left text-[11px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200/70">
                 <tr>
-                  <th className="px-5 py-3.5">Pegawai & Unit</th>
+                  <th className="px-5 py-3.5">Pegawai &amp; Unit</th>
                   <th className="px-4 py-3.5">Penugasan</th>
-                  <th className="px-4 py-3.5">Indeks Beban Kerja</th>
+                  <th className="px-4 py-3.5">Beban Kerja</th>
                   <th className="px-4 py-3.5">Logbook</th>
                   <th className="px-4 py-3.5">Presensi</th>
-                  <th className="px-4 py-3.5 text-center">Aksi</th>
+                  <th className="px-5 py-3.5 text-right">Aksi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-slate-100 text-xs">
                 {rows.map((r) => (
-                  <tr key={r.id_pengguna} className="hover:bg-gray-50/70">
+                  <tr key={r.id_pengguna} className="hover:bg-slate-50/70 transition-colors">
                     <td className="px-5 py-3.5">
-                      <div className="font-bold text-[#0B1C30]">{r.nama}</div>
-                      <div className="text-xs text-gray-500">
-                        {r.nama_jabatan} • {r.nama_unit}
+                      <div className="font-bold text-slate-900 text-[13px]">{r.nama}</div>
+                      <div className="text-[11px] text-slate-500">
+                        {r.nama_jabatan} · {r.nama_unit}
                       </div>
                     </td>
-                    <td className="px-4 py-3.5 text-xs">
-                      <div className="font-semibold text-[#0B1C30]">
-                        {r.penugasan.aktif} aktif / {r.penugasan.selesai} selesai
+                    <td className="px-4 py-3.5">
+                      <div className="font-semibold text-slate-800">
+                        {r.penugasan.aktif} aktif · {r.penugasan.selesai} selesai
                       </div>
-                      <div className="text-gray-500 mt-0.5">
-                        Rata progres: <strong className="text-[#0F5132]">{r.penugasan.rata_progres}%</strong>
+                      <div className="text-slate-500 mt-0.5">
+                        Progres <strong className="text-[#0F5132]">{r.penugasan.rata_progres}%</strong>
                         {r.penugasan.terlambat > 0 && (
-                          <span className="ml-2 text-red-600 font-bold">({r.penugasan.terlambat} lewat tenggat)</span>
+                          <span className="ml-1.5 text-rose-600 font-bold">({r.penugasan.terlambat} lewat tenggat)</span>
                         )}
                       </div>
                     </td>
@@ -323,34 +318,34 @@ export default function RekapKinerjaPage({ user, onOpenLaporan }) {
                         indeks={r.beban_kerja.indeks}
                         isOverload={r.beban_kerja.is_overload}
                       />
-                      <div className="w-28 h-1.5 bg-gray-100 rounded-full mt-1.5 overflow-hidden">
+                      <div className="w-28 h-1.5 bg-slate-100 rounded-full mt-1.5 overflow-hidden">
                         <div
                           className={`h-full rounded-full ${
-                            r.beban_kerja.is_overload ? 'bg-red-600' : 'bg-[#0F5132]'
+                            r.beban_kerja.is_overload ? 'bg-rose-600' : 'bg-[#0F5132]'
                           }`}
                           style={{ width: `${Math.min(100, r.beban_kerja.indeks)}%` }}
                         />
                       </div>
                     </td>
-                    <td className="px-4 py-3.5 text-xs">
-                      <div className="font-semibold text-[#0F5132]">{r.logbook.tervalidasi} tervalidasi</div>
-                      <div className="text-gray-500">
-                        Total {r.logbook.total} ({r.logbook.diajukan} diajukan)
+                    <td className="px-4 py-3.5">
+                      <div className="font-semibold text-[#0F5132]">{r.logbook.tervalidasi} valid</div>
+                      <div className="text-slate-500">
+                        {r.logbook.total} total ({r.logbook.diajukan} diajukan)
                       </div>
                     </td>
-                    <td className="px-4 py-3.5 text-xs">
-                      <div className="font-semibold text-[#0B1C30]">{r.presensi.persentase_event}% event</div>
-                      <div className="text-gray-500">
-                        {r.presensi.sesi_lengkap}/{r.presensi.total_sesi} sesi lengkap
+                    <td className="px-4 py-3.5">
+                      <div className="font-semibold text-slate-800">{r.presensi.persentase_event}%</div>
+                      <div className="text-slate-500">
+                        {r.presensi.sesi_lengkap}/{r.presensi.total_sesi} sesi
                       </div>
                     </td>
-                    <td className="px-4 py-3.5 text-center">
+                    <td className="px-5 py-3.5 text-right">
                       <button
                         type="button"
                         onClick={() => handleOpenDetail(r.id_pengguna)}
-                        className="px-3 py-1.5 rounded-lg border border-[#0F5132] text-[#0F5132] hover:bg-[#0F5132] hover:text-white text-xs font-semibold transition-colors cursor-pointer"
+                        className="px-3 py-1.5 rounded-xl border border-slate-200 text-[#0F5132] hover:bg-emerald-50 hover:border-emerald-200 text-xs font-bold transition-colors cursor-pointer"
                       >
-                        Detail
+                        Rincian
                       </button>
                     </td>
                   </tr>
@@ -363,38 +358,35 @@ export default function RekapKinerjaPage({ user, onOpenLaporan }) {
 
       {/* Drill-down Detail Modal */}
       {detailData && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4">
-          <div className="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden">
-            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F5132]">
-                  DRILL-DOWN KINERJA PEGAWAI
-                </span>
-                <h3 className="text-lg font-bold text-[#0B1C30]">
-                  {detailData.pegawai ? detailData.pegawai.nama : 'Memuat Detail...'}
+                <h3 className="text-base font-bold text-slate-900">
+                  {detailData.pegawai ? detailData.pegawai.nama : 'Memuat...'}
                 </h3>
                 {detailData.pegawai && (
-                  <p className="text-xs text-gray-500">
-                    {detailData.pegawai.nama_jabatan} • {detailData.pegawai.nama_unit} • Periode: {detailData.periode}
+                  <p className="text-xs text-slate-500">
+                    {detailData.pegawai.nama_jabatan} · {detailData.pegawai.nama_unit} · {detailData.periode}
                   </p>
                 )}
               </div>
               <button
                 type="button"
                 onClick={() => setDetailData(null)}
-                className="w-8 h-8 rounded-lg hover:bg-gray-100 text-gray-500 font-bold cursor-pointer"
+                className="w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-500 font-bold cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
             {detailLoading || detailData.loading ? (
-              <div className="p-10 text-center text-sm text-gray-500">Memuat rincian kinerja pegawai...</div>
+              <div className="p-10 text-center text-xs text-slate-400">Memuat rincian...</div>
             ) : detailData.error ? (
-              <div className="p-8 text-center text-sm text-red-700">{detailData.error}</div>
+              <div className="p-8 text-center text-xs text-rose-700">{detailData.error}</div>
             ) : (
               <>
-                <div className="px-6 pt-3 border-b border-gray-100 flex gap-2">
+                <div className="px-6 pt-3 border-b border-slate-100 flex gap-2">
                   {[
                     { id: 'penugasan', label: `Penugasan (${detailData.penugasan?.length || 0})` },
                     { id: 'logbook', label: `Logbook (${detailData.logbook?.length || 0})` },
@@ -408,7 +400,7 @@ export default function RekapKinerjaPage({ user, onOpenLaporan }) {
                       className={`px-3.5 py-2 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
                         detailTab === t.id
                           ? 'border-[#0F5132] text-[#0F5132]'
-                          : 'border-transparent text-gray-500 hover:text-gray-800'
+                          : 'border-transparent text-slate-500 hover:text-slate-800'
                       }`}
                     >
                       {t.label}
@@ -419,42 +411,42 @@ export default function RekapKinerjaPage({ user, onOpenLaporan }) {
                 <div className="p-6 overflow-y-auto flex-1">
                   {detailTab === 'penugasan' &&
                     (detailData.penugasan?.length ? (
-                      <div className="flex flex-col gap-3">
+                      <div className="flex flex-col gap-2.5">
                         {detailData.penugasan.map((t) => (
-                          <div key={t.id_penugasan} className="p-3.5 rounded-xl border border-gray-200 bg-gray-50/50">
+                          <div key={t.id_penugasan} className="p-3.5 rounded-xl border border-slate-200/80 bg-slate-50/50">
                             <div className="flex justify-between gap-2">
                               <span className="text-xs font-bold text-[#0F5132]">
-                                #PN-{String(t.id_penugasan).padStart(3, '0')} • Prioritas {t.prioritas}
+                                #PN-{String(t.id_penugasan).padStart(3, '0')} · Prioritas {t.prioritas}
                               </span>
-                              <span className="text-xs font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-900">
+                              <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
                                 {t.status} ({t.persen_progres || 0}%)
                               </span>
                             </div>
-                            <p className="text-sm font-medium text-[#0B1C30] mt-1">{t.deskripsi}</p>
-                            <p className="text-xs text-gray-500 mt-1">
-                              Tenggat: {formatDate(t.tenggat)} • Pemberi: {t.nama_pemberi || '-'}
+                            <p className="text-sm font-semibold text-slate-900 mt-1">{t.deskripsi}</p>
+                            <p className="text-xs text-slate-500 mt-1">
+                              Tenggat: {formatDate(t.tenggat)} · Pemberi: {t.nama_pemberi || '-'}
                             </p>
                           </div>
                         ))}
                       </div>
                     ) : (
-                      <p className="text-sm text-gray-500 text-center py-6">Tidak ada penugasan pada periode ini.</p>
+                      <p className="text-xs text-slate-400 text-center py-6">Tidak ada penugasan pada periode ini.</p>
                     ))}
 
                   {detailTab === 'logbook' &&
                     (detailData.logbook?.length ? (
-                      <div className="flex flex-col gap-3">
+                      <div className="flex flex-col gap-2.5">
                         {detailData.logbook.map((lb) => (
-                          <div key={lb.id_logbook} className="p-3.5 rounded-xl border border-gray-200 bg-gray-50/50">
+                          <div key={lb.id_logbook} className="p-3.5 rounded-xl border border-slate-200/80 bg-slate-50/50">
                             <div className="flex justify-between gap-2">
                               <span className="text-xs font-bold text-[#0F5132]">
-                                {formatDate(lb.tgl_kegiatan)} • {lb.kategori}
+                                {formatDate(lb.tgl_kegiatan)} · {lb.kategori}
                               </span>
-                              <span className="text-xs font-bold px-2 py-0.5 rounded bg-sky-100 text-sky-900">
+                              <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200">
                                 {lb.statusLabel}
                               </span>
                             </div>
-                            <p className="text-sm font-medium text-[#0B1C30] mt-1">{lb.uraian}</p>
+                            <p className="text-sm font-medium text-slate-900 mt-1">{lb.uraian}</p>
                             {lb.nama_validator && (
                               <p className="text-xs text-emerald-700 mt-1">
                                 Validator: {lb.nama_validator} ({formatDate(lb.waktu_validasi)})
@@ -464,21 +456,21 @@ export default function RekapKinerjaPage({ user, onOpenLaporan }) {
                         ))}
                       </div>
                     ) : (
-                      <p className="text-sm text-gray-500 text-center py-6">Tidak ada entri logbook pada periode ini.</p>
+                      <p className="text-xs text-slate-400 text-center py-6">Tidak ada entri logbook pada periode ini.</p>
                     ))}
 
                   {detailTab === 'presensi' &&
                     (detailData.presensi?.length ? (
                       <table className="w-full text-xs">
-                        <thead className="bg-gray-50 text-left font-bold text-gray-600">
+                        <thead className="bg-slate-50 text-left font-bold text-slate-500 uppercase">
                           <tr>
                             <th className="p-2.5">Tanggal</th>
                             <th className="p-2.5">Mode</th>
-                            <th className="p-2.5">Status Sesi</th>
+                            <th className="p-2.5">Status</th>
                             <th className="p-2.5">Event</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-gray-100">
+                        <tbody className="divide-y divide-slate-100">
                           {detailData.presensi.map((pr) => (
                             <tr key={pr.id_presensi}>
                               <td className="p-2.5">{formatDate(pr.tgl_sesi)}</td>
@@ -492,25 +484,25 @@ export default function RekapKinerjaPage({ user, onOpenLaporan }) {
                         </tbody>
                       </table>
                     ) : (
-                      <p className="text-sm text-gray-500 text-center py-6">Tidak ada data presensi pada periode ini.</p>
+                      <p className="text-xs text-slate-400 text-center py-6">Tidak ada data presensi pada periode ini.</p>
                     ))}
 
                   {detailTab === 'disiplin' &&
                     (detailData.pelanggaran?.length ? (
-                      <div className="flex flex-col gap-3">
+                      <div className="flex flex-col gap-2.5">
                         {detailData.pelanggaran.map((d) => (
-                          <div key={d.id_pelanggaran} className="p-3.5 rounded-xl border border-red-200 bg-red-50/40">
+                          <div key={d.id_pelanggaran} className="p-3.5 rounded-xl border border-rose-200 bg-rose-50/40">
                             <div className="flex justify-between">
-                              <span className="text-xs font-bold text-red-800">{d.jenis_pelanggaran}</span>
-                              <span className="text-xs text-gray-500">{formatDate(d.tgl_kejadian)}</span>
+                              <span className="text-xs font-bold text-rose-800">{d.jenis_pelanggaran}</span>
+                              <span className="text-xs text-slate-500">{formatDate(d.tgl_kejadian)}</span>
                             </div>
-                            <p className="text-xs text-gray-700 mt-1">{d.uraian}</p>
-                            <p className="text-[11px] text-gray-500 mt-1">Pencatat: {d.nama_pencatat || '-'}</p>
+                            <p className="text-xs text-slate-700 mt-1">{d.uraian}</p>
+                            <p className="text-[11px] text-slate-500 mt-1">Pencatat: {d.nama_pencatat || '-'}</p>
                           </div>
                         ))}
                       </div>
                     ) : (
-                      <p className="text-sm text-gray-500 text-center py-6">Tidak ada catatan pelanggaran disiplin.</p>
+                      <p className="text-xs text-slate-400 text-center py-6">Tidak ada catatan pelanggaran disiplin.</p>
                     ))}
                 </div>
               </>

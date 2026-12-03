@@ -53,11 +53,8 @@ export default function UpdateProgressModal({
       <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-gray-100 overflow-hidden my-auto">
         <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-white">
           <div>
-            <span className="text-[10px] font-bold tracking-widest text-[#0F5132] uppercase">
-              UC-08 • PEMBARUAN PROGRES PEKERJAAN
-            </span>
-            <h2 className="text-lg font-bold text-[#0B1C30]">
-              Perbarui Status & Progres Penugasan
+            <h2 className="text-base font-bold text-slate-900">
+              Perbarui Progres Penugasan
             </h2>
           </div>
           <button
@@ -115,7 +112,7 @@ export default function UpdateProgressModal({
           {/* Input Persentase Progres (0-100%) */}
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between text-xs font-bold text-[#0B1C30]">
-              <span>Persentase Progres (`persen_progres`)</span>
+              <span>Persentase Progres</span>
               <span className="text-sm font-extrabold text-[#0F5132]">
                 {status === 'Selesai' ? 100 : persenProgres}%
               </span>

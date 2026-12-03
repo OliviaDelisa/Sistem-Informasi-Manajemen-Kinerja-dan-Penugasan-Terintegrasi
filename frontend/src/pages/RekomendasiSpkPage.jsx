@@ -12,14 +12,12 @@ export default function RekomendasiSpkPage({ user, onSelectCandidateForAssignmen
   const [loadingCalon, setLoadingCalon] = useState(true);
   const [calonError, setCalonError] = useState('');
 
-  // Form SPK
   const [deskripsi, setDeskripsi] = useState('');
   const [prioritas, setPrioritas] = useState('Sedang');
   const [tenggat, setTenggat] = useState(defaultDueDate);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
-  // Hasil SPK
   const [hasilSpk, setHasilSpk] = useState(null);
 
   const loadCalon = useCallback(async () => {
@@ -76,59 +74,46 @@ export default function RekomendasiSpkPage({ user, onSelectCandidateForAssignmen
 
   return (
     <div className="p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col gap-6">
-      {/* Header */}
-      <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xs">
-        <span className="text-[11px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#0F5132]">
-          UC-19 • Sistem Pendukung Keputusan (SPK)
-        </span>
-        <h1 className="text-2xl font-bold text-[#0B1C30] mt-1.5">Rekomendasi Penerima Tugas</h1>
-        <p className="text-sm text-gray-500 mt-0.5">
-          Analisis kelayakan calon bawahan berdasarkan beban kerja aktif, ketersediaan jadwal, rekam jejak penyelesaian,
-          dan kesesuaian tupoksi.
-        </p>
+      <div>
+        <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
+          Rekomendasi Penerima Tugas (SPK)
+        </h1>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Kiri: Formulir Parameter SPK */}
+        {/* Kiri: Parameter SPK */}
         <form
           onSubmit={handleAnalyze}
-          className="lg:col-span-5 bg-white rounded-2xl border border-gray-200 p-5 shadow-2xs flex flex-col gap-4"
+          className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs flex flex-col gap-4"
         >
-          <div>
-            <h2 className="text-base font-bold text-[#0B1C30]">Parameter Rencana Penugasan</h2>
-            <p className="text-xs text-gray-500 mt-0.5">
-              Masukkan detail tugas yang akan diberikan untuk melihat peringkat calon penerima terbaik.
-            </p>
-          </div>
+          <h2 className="text-sm font-bold text-slate-900">Parameter Penugasan</h2>
 
           {formError && (
-            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-medium">
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
               {formError}
             </div>
           )}
 
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-bold text-[#0B1C30]">
-              Deskripsi Penugasan <span className="text-red-600">*</span>
+            <label className="text-xs font-semibold text-slate-700">
+              Deskripsi Tugas <span className="text-rose-600">*</span>
             </label>
             <textarea
               rows={4}
               value={deskripsi}
               onChange={(e) => setDeskripsi(e.target.value)}
-              placeholder="Contoh: Penyusunan laporan keuangan triwulan dan verifikasi dokumen aset FTI..."
-              className="px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5132]/30"
+              placeholder="Uraian singkat penugasan..."
+              className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs text-slate-900 focus:bg-white focus:border-[#0F5132] focus:outline-none"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-bold text-[#0B1C30]">
-                Prioritas <span className="text-red-600">*</span>
-              </label>
+              <label className="text-xs font-semibold text-slate-700">Prioritas</label>
               <select
                 value={prioritas}
                 onChange={(e) => setPrioritas(e.target.value)}
-                className="px-3 py-2.5 rounded-xl border border-gray-300 text-sm bg-white"
+                className="h-10 px-3 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-medium focus:bg-white focus:border-[#0F5132] focus:outline-none"
               >
                 <option value="Rendah">Rendah</option>
                 <option value="Sedang">Sedang</option>
@@ -137,138 +122,128 @@ export default function RekomendasiSpkPage({ user, onSelectCandidateForAssignmen
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-bold text-[#0B1C30]">
-                Tenggat Waktu <span className="text-red-600">*</span>
-              </label>
+              <label className="text-xs font-semibold text-slate-700">Tenggat</label>
               <input
                 type="date"
                 value={tenggat}
                 onChange={(e) => setTenggat(e.target.value)}
-                className="px-3 py-2.5 rounded-xl border border-gray-300 text-sm bg-white"
+                className="h-10 px-3 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-medium focus:bg-white focus:border-[#0F5132] focus:outline-none"
               />
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#F0FDF4] border border-[#BBF7D0] text-xs text-[#0F5132]">
-            <div className="font-bold mb-1">Bobot Kriteria Penilaian SPK:</div>
-            <ul className="grid grid-cols-2 gap-1 text-[11px]">
-              <li>• Beban Kerja Saat Ini: <strong>40%</strong></li>
-              <li>• Ketersediaan Jadwal: <strong>25%</strong></li>
-              <li>• Rekam Jejak Selesai: <strong>20%</strong></li>
-              <li>• Kesesuaian Tupoksi: <strong>15%</strong></li>
-            </ul>
+          <div className="grid grid-cols-2 gap-2 p-3 rounded-xl bg-emerald-50/60 border border-emerald-200/60 text-[11px] text-[#0F5132]">
+            <span>Beban Kerja: <strong>40%</strong></span>
+            <span>Jadwal: <strong>25%</strong></span>
+            <span>Rekam Jejak: <strong>20%</strong></span>
+            <span>Tupoksi: <strong>15%</strong></span>
           </div>
 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full py-2.5 px-4 rounded-xl bg-[#0F5132] hover:bg-[#14532D] disabled:opacity-60 text-white text-sm font-bold shadow-2xs transition-colors cursor-pointer"
+            className="w-full h-9 rounded-xl bg-gradient-to-b from-[#115e36] to-[#0b4627] hover:from-[#157041] hover:to-[#0e5430] disabled:opacity-60 text-white text-[11.5px] font-semibold shadow-xs transition-all cursor-pointer"
           >
-            {submitting ? 'Menghitung Peringkat SPK...' : '✨ Hitung Rekomendasi Penerima'}
+            {submitting ? 'Menghitung...' : 'Hitung Rekomendasi'}
           </button>
         </form>
 
-        {/* Kanan: Hasil Peringkat SPK atau Daftar Beban Calon Saat Ini */}
+        {/* Kanan: Peringkat SPK / Status Bawahan */}
         <div className="lg:col-span-7 flex flex-col gap-4">
           {hasilSpk ? (
-            <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xs flex flex-col gap-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-bold text-[#0B1C30]">
-                    Hasil Peringkat Rekomendasi SPK ({hasilSpk.rekomendasi?.length || 0} Calon)
-                  </h2>
-                  <p className="text-xs text-gray-500 mt-0.5">{hasilSpk.catatan}</p>
-                </div>
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs flex flex-col gap-4">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-sm font-bold text-slate-900">
+                  Peringkat Rekomendasi ({hasilSpk.rekomendasi?.length || 0})
+                </h2>
                 <button
                   type="button"
                   onClick={() => setHasilSpk(null)}
-                  className="text-xs font-semibold text-gray-500 hover:text-gray-800 cursor-pointer"
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-900 cursor-pointer"
                 >
                   Reset
                 </button>
               </div>
 
-              {(!hasilSpk.rekomendasi || hasilSpk.rekomendasi.length === 0) ? (
-                <p className="text-sm text-gray-500 py-6 text-center">Tidak ada calon bawahan yang memenuhi hierarki.</p>
+              {!hasilSpk.rekomendasi || hasilSpk.rekomendasi.length === 0 ? (
+                <p className="text-xs text-slate-400 py-8 text-center">Tidak ada calon bawahan aktif.</p>
               ) : (
                 <div className="flex flex-col gap-3">
                   {hasilSpk.rekomendasi.map((cand) => (
                     <div
                       key={cand.id_pengguna}
-                      className={`p-4 rounded-xl border transition-all ${
+                      className={`p-4 rounded-2xl border transition-all ${
                         cand.peringkat === 1 && !cand.is_overload
-                          ? 'border-[#0F5132] bg-[#F0FDF4]/60'
+                          ? 'border-emerald-300 bg-emerald-50/40'
                           : cand.is_overload
-                          ? 'border-red-200 bg-red-50/30'
-                          : 'border-gray-200 bg-white'
+                          ? 'border-rose-200 bg-rose-50/30'
+                          : 'border-slate-200/80 bg-white'
                       }`}
                     >
                       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                        <div className="flex items-start gap-3">
+                        <div className="flex items-center gap-3">
                           <div
-                            className={`w-9 h-9 rounded-xl flex items-center justify-center font-extrabold text-sm shrink-0 ${
+                            className={`w-9 h-9 rounded-xl flex items-center justify-center font-extrabold text-xs shrink-0 ${
                               cand.peringkat === 1 && !cand.is_overload
                                 ? 'bg-[#0F5132] text-white'
-                                : 'bg-gray-100 text-[#0B1C30]'
+                                : 'bg-slate-100 text-slate-800'
                             }`}
                           >
                             #{cand.peringkat}
                           </div>
                           <div>
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-bold text-[#0B1C30]">{cand.nama}</span>
+                              <span className="font-bold text-sm text-slate-900">{cand.nama}</span>
                               {cand.peringkat === 1 && !cand.is_overload && (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#DCFCE7] text-[#0F5132]">
-                                  Paling Direkomendasikan
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-[#0F5132]">
+                                  Rekomendasi Utama
                                 </span>
                               )}
                               {cand.is_overload && (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-800 border border-red-200">
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700">
                                   Overload
                                 </span>
                               )}
                             </div>
-                            <p className="text-xs text-gray-500">
-                              {cand.nama_jabatan} • {cand.nama_unit}
+                            <p className="text-xs text-slate-500">
+                              {cand.nama_jabatan} · {cand.nama_unit}
                             </p>
                           </div>
                         </div>
 
                         <div className="flex items-center gap-3 self-end sm:self-center">
                           <div className="text-right">
-                            <div className="text-[10px] font-bold uppercase text-gray-400">Skor SPK</div>
-                            <div className="text-xl font-extrabold text-[#0F5132]">{cand.skor_kelayakan}</div>
+                            <div className="text-[10px] font-semibold uppercase text-slate-400">Skor</div>
+                            <div className="text-lg font-extrabold text-[#0F5132]">{cand.skor_kelayakan}</div>
                           </div>
                           <button
                             type="button"
                             onClick={() => handleAssignClick(cand)}
-                            className="px-3.5 py-2 rounded-xl bg-[#0F5132] hover:bg-[#14532D] text-white text-xs font-bold shadow-2xs cursor-pointer shrink-0"
+                            className="px-3.5 py-2 rounded-xl bg-[#0F5132] hover:bg-[#146c43] text-white text-xs font-bold shadow-2xs cursor-pointer shrink-0"
                           >
-                            Pilih &amp; Tugaskan
+                            Tugaskan
                           </button>
                         </div>
                       </div>
 
-                      <p className="text-xs text-gray-600 mt-2.5">{cand.alasan_rekomendasi}</p>
-
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3 pt-3 border-t border-gray-200/70 text-[11px]">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3 pt-3 border-t border-slate-200/60 text-[11px]">
                         <div>
-                          <span className="text-gray-400 block">Beban Kerja</span>
-                          <strong className="text-[#0B1C30]">
+                          <span className="text-slate-400 block">Beban Kerja</span>
+                          <strong className="text-slate-800">
                             {cand.indeks_beban_saat_ini} → {cand.indeks_beban_proyeksi}
                           </strong>
                         </div>
                         <div>
-                          <span className="text-gray-400 block">Tugas Aktif</span>
-                          <strong className="text-[#0B1C30]">{cand.tugas_aktif} tugas</strong>
+                          <span className="text-slate-400 block">Tugas Aktif</span>
+                          <strong className="text-slate-800">{cand.tugas_aktif}</strong>
                         </div>
                         <div>
-                          <span className="text-gray-400 block">Ketersediaan</span>
+                          <span className="text-slate-400 block">Ketersediaan</span>
                           <strong className="text-[#0F5132]">{cand.ketersediaan_persen}%</strong>
                         </div>
                         <div>
-                          <span className="text-gray-400 block">Skor Tupoksi</span>
-                          <strong className="text-[#0B1C30]">{cand.rincian_skor?.kesesuaian || 0}/100</strong>
+                          <span className="text-slate-400 block">Tupoksi</span>
+                          <strong className="text-slate-800">{cand.rincian_skor?.kesesuaian || 0}/100</strong>
                         </div>
                       </div>
                     </div>
@@ -277,60 +252,55 @@ export default function RekomendasiSpkPage({ user, onSelectCandidateForAssignmen
               )}
             </div>
           ) : (
-            <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xs">
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs">
               <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h2 className="text-base font-bold text-[#0B1C30]">Status Beban Kerja Calon Bawahan Saat Ini</h2>
-                  <p className="text-xs text-gray-500">
-                    Diurutkan dari beban kerja paling ringan &amp; ketersediaan tertinggi.
-                  </p>
-                </div>
+                <h2 className="text-sm font-bold text-slate-900">Ketersediaan Bawahan</h2>
                 <button
                   type="button"
                   onClick={loadCalon}
                   className="text-xs font-bold text-[#0F5132] hover:underline cursor-pointer"
                 >
-                  Muat Ulang
+                  Segarkan
                 </button>
               </div>
 
               {loadingCalon ? (
-                <p className="text-sm text-gray-500 py-8 text-center">Memuat daftar calon bawahan...</p>
+                <p className="text-xs text-slate-400 py-8 text-center">Memuat...</p>
               ) : calonError ? (
-                <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs">{calonError}</div>
+                <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">{calonError}</div>
               ) : calonList.length === 0 ? (
-                <p className="text-sm text-gray-500 py-8 text-center">Belum ada calon bawahan aktif dalam hierarki Anda.</p>
+                <p className="text-xs text-slate-400 py-8 text-center">Belum ada bawahan aktif.</p>
               ) : (
-                <div className="divide-y divide-gray-100">
+                <div className="divide-y divide-slate-100">
                   {calonList.map((c) => (
-                    <div key={c.id_pengguna} className="py-3 flex items-center justify-between gap-3">
+                    <div key={c.id_pengguna} className="py-3.5 flex items-center justify-between gap-3">
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="font-bold text-sm text-[#0B1C30]">{c.nama}</span>
+                          <span className="font-bold text-xs sm:text-sm text-slate-900">{c.nama}</span>
                           {c.is_overload && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-800">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700">
                               Overload
                             </span>
                           )}
                         </div>
-                        <div className="text-xs text-gray-500">
-                          {c.nama_jabatan} • {c.nama_unit}
+                        <div className="text-xs text-slate-500">
+                          {c.nama_jabatan} · {c.nama_unit}
                         </div>
                       </div>
 
                       <div className="flex items-center gap-3 text-right">
                         <div className="text-xs">
-                          <div className="font-bold text-[#0B1C30]">{c.tugas_aktif} tugas aktif</div>
-                          <div className="text-gray-500">
-                            Indeks {c.indeks_beban} • Siap {c.ketersediaan_persen}%
+                          <div className="font-bold text-slate-900">{c.tugas_aktif} tugas aktif</div>
+                          <div className="text-[11px] text-slate-500">
+                            Indeks {c.indeks_beban} · Siap {c.ketersediaan_persen}%
                           </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => handleAssignClick(c)}
-                          className="px-3 py-1.5 rounded-lg border border-[#0F5132] text-[#0F5132] hover:bg-[#0F5132] hover:text-white text-xs font-bold cursor-pointer"
+                          className="px-3 py-1.5 rounded-xl border border-slate-200 text-[#0F5132] hover:bg-emerald-50 hover:border-emerald-200 text-xs font-bold transition-colors cursor-pointer"
                         >
-                          Pilih &amp; Tugaskan
+                          Tugaskan
                         </button>
                       </div>
                     </div>

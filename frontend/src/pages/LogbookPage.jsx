@@ -1257,28 +1257,31 @@ export default function LogbookPage({ user, onQueueCountChange }) {
         </div>
       )}
 
-      {/* Tab Switcher: Tab 1. Logbook Saya | Tab 2. Logbook Bawahan (Khusus Kasi / Kepala Kantor / Dekan) */}
+      {/* Tab Switcher */}
       {isSupervisorRole && (
-        <div className="flex items-center gap-2 mb-6 bg-white p-1.5 rounded-2xl border border-gray-200 shadow-2xs w-fit">
-          {!isDekan && <button
-            type="button"
-            onClick={() => setActiveTab('saya')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
-              activeTab === 'saya'
-                ? 'bg-[#0F5132] text-white shadow-xs'
-                : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50'
-            }`}
-          >
-            <span className="text-base">📋</span>
-            <span>1. Logbook Saya</span>
-            {summary.revisi > 0 && (
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                activeTab === 'saya' ? 'bg-red-500 text-white' : 'bg-red-100 text-red-700'
-              }`}>
-                {summary.revisi} Revisi
-              </span>
-            )}
-          </button>}
+        <div className="inline-flex items-center gap-1.5 mb-6 bg-white p-1.5 rounded-2xl border border-slate-200/80 shadow-2xs">
+          {!isDekan && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('saya')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+                activeTab === 'saya'
+                  ? 'bg-[#0F5132] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              <span>Logbook Saya</span>
+              {summary.revisi > 0 && (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                    activeTab === 'saya' ? 'bg-rose-500 text-white' : 'bg-rose-100 text-rose-700'
+                  }`}
+                >
+                  {summary.revisi}
+                </span>
+              )}
+            </button>
+          )}
 
           <button
             type="button"
@@ -1286,16 +1289,17 @@ export default function LogbookPage({ user, onQueueCountChange }) {
             className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
               activeTab === 'bawahan'
                 ? 'bg-[#0F5132] text-white shadow-xs'
-                : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            <span className="text-base">🛡️</span>
-            <span>{isDekan ? 'Logbook Bawahan' : '2. Logbook Bawahan'}</span>
+            <span>Logbook Bawahan</span>
             {(isDekan ? dekanLogbooks.filter((item) => item.statusKey === 'review').length : subordinateSummary.antrean) > 0 && (
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                activeTab === 'bawahan' ? 'bg-amber-400 text-gray-900' : 'bg-amber-100 text-amber-800'
-              }`}>
-                {isDekan ? dekanLogbooks.filter((item) => item.statusKey === 'review').length : subordinateSummary.antrean} Antrean
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                  activeTab === 'bawahan' ? 'bg-amber-300 text-slate-900' : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {isDekan ? dekanLogbooks.filter((item) => item.statusKey === 'review').length : subordinateSummary.antrean}
               </span>
             )}
           </button>
@@ -1679,19 +1683,11 @@ export default function LogbookPage({ user, onQueueCountChange }) {
         ) : (
           /* JIKA BELUM MEMILIH LOGBOOK: TAMPILKAN DAFTAR ANTREAN LOGBOOK BAWAHAN */
           <div className="space-y-6">
-            {/* Header Banner */}
-            <div className="flex items-center gap-3.5 bg-white p-5 rounded-2xl border border-gray-100 shadow-2xs">
-              <div className="w-12 h-12 rounded-2xl bg-[#E6F4EA] border border-[#C8E6C9] text-[#0F5132] flex items-center justify-center text-2xl shrink-0">
-                🛡️
-              </div>
-              <div>
-                <h1 className="text-xl sm:text-2xl font-bold text-[#0B1C30] tracking-tight">
-                  Review &amp; Validasi Logbook Pejabat Struktural
-                </h1>
-                <p className="text-xs text-gray-500 mt-1 max-w-3xl">
-                  Pemeriksaan, pemberian catatan revisi, dan pengesahan TTE resmi atas logbook kinerja bawahan yang berada di bawah tanggung jawab langsung Anda.
-                </p>
-              </div>
+            {/* Header */}
+            <div>
+              <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
+                Validasi Logbook Bawahan
+              </h1>
             </div>
 
             {/* Bar Antrean Otorisasi & Periode */}
@@ -1832,40 +1828,40 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                     <span aria-hidden="true">⬇</span>Download Excel
                   </button>
                 </div>
-              <div className="overflow-x-auto rounded-xl border border-gray-300 bg-white">
-                <table className="w-full min-w-[1360px] table-fixed border-collapse text-left text-xs">
+              <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white shadow-2xs">
+                <table className="w-full min-w-[1260px] table-fixed border-collapse text-left text-xs">
                   <thead>
-                    <tr className="bg-[#006B68] text-[11px] font-bold text-white">
-                      <th className="w-[4%] border border-[#8bb8b6] px-2 py-3 text-center">No</th>
-                      <th className="w-[13%] border border-[#8bb8b6] px-3 py-3">Nama Pengirim</th>
-                      <th className="w-[12%] border border-[#8bb8b6] px-3 py-3">Hari/Tanggal</th>
-                      <th className="w-[7.5%] border border-[#8bb8b6] px-2 py-3 text-center">Waktu Mulai</th>
-                      <th className="w-[7.5%] border border-[#8bb8b6] px-2 py-3 text-center">Waktu Selesai</th>
-                      <th className="w-[22%] border border-[#8bb8b6] px-3 py-3">Uraian Kegiatan/Pekerjaan</th>
-                      <th className="w-[13%] border border-[#8bb8b6] px-3 py-3">Hasil/Output</th>
-                      <th className="w-[6%] border border-[#8bb8b6] px-2 py-3 text-center">Kuantitas</th>
-                      <th className="w-[6%] border border-[#8bb8b6] px-2 py-3 text-center">Satuan</th>
-                      <th className="w-[9%] border border-[#8bb8b6] px-3 py-3">Keterangan/Link Bukti</th>
+                    <tr className="bg-slate-50/80 border-b border-slate-200/70 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                      <th className="w-[4%] px-3 py-3.5 text-center">No</th>
+                      <th className="w-[14%] px-3 py-3.5">Pengirim</th>
+                      <th className="w-[12%] px-3 py-3.5">Tanggal</th>
+                      <th className="w-[7%] px-2 py-3.5 text-center">Mulai</th>
+                      <th className="w-[7%] px-2 py-3.5 text-center">Selesai</th>
+                      <th className="w-[24%] px-3 py-3.5">Uraian Kegiatan</th>
+                      <th className="w-[14%] px-3 py-3.5">Output</th>
+                      <th className="w-[5%] px-2 py-3.5 text-center">Qty</th>
+                      <th className="w-[5%] px-2 py-3.5 text-center">Satuan</th>
+                      <th className="w-[8%] px-3 py-3.5">Bukti</th>
                     </tr>
                   </thead>
-                  <tbody className="text-gray-700">
+                  <tbody className="divide-y divide-slate-100 text-slate-700">
                     {displayedSubordinateLogbooks.length === 0 ? (
-                      <tr><td colSpan="10" className="border border-gray-200 px-4 py-10 text-center text-gray-500">Tidak ada logbook tervalidasi pada bulan dan tahun yang dipilih.</td></tr>
+                      <tr><td colSpan="10" className="px-4 py-10 text-center text-slate-400">Tidak ada logbook tervalidasi pada periode yang dipilih.</td></tr>
                     ) : displayedSubordinateLogbooks.map((item, index) => {
                       const timeParts = String(item.waktu || '').match(/(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})/);
                       return (
-                        <tr key={item.id} className="cursor-pointer transition-colors hover:bg-teal-50/60" onClick={() => openSubordinateDetail(item.id)}>
-                          <td className="border border-gray-200 px-2 py-3 text-center align-top">{index + 1}</td>
-                          <td className="border border-gray-200 px-3 py-3 align-top font-semibold text-gray-800">{item.namaBawahan || '—'}</td>
-                          <td className="border border-gray-200 px-3 py-3 align-top font-medium text-gray-800">{item.tanggal || '—'}</td>
-                          <td className="border border-gray-200 px-2 py-3 text-center align-top">{timeParts?.[1] || '—'}</td>
-                          <td className="border border-gray-200 px-2 py-3 text-center align-top">{timeParts?.[2] || '—'}</td>
-                          <td className="border border-gray-200 px-3 py-3 align-top"><div className="font-semibold text-gray-900">{item.judul || item.kategori}</div><p className="mt-1 leading-relaxed text-gray-600">{item.uraian || '—'}</p>{item.nomorSk && <div className="mt-1 text-[10px] text-gray-400">{item.nomorSk}</div>}</td>
-                          <td className="border border-gray-200 px-3 py-3 align-top">{item.outputShort || item.hasil || item.targetOutput || '—'}</td>
-                          <td className="border border-gray-200 px-2 py-3 text-center align-top">—</td>
-                          <td className="border border-gray-200 px-2 py-3 text-center align-top">{item.berkasJenis === 'application/pdf' || /\.pdf$/i.test(item.berkasNama || '') ? 'PDF' : ['image/jpeg', 'image/png'].includes(item.berkasJenis) || /\.(jpe?g|png)$/i.test(item.berkasNama || '') ? 'Gambar' : '—'}</td>
-                          <td className="border border-gray-200 px-3 py-3 align-top">
-                            {item.berkasNama ? <button type="button" onClick={(event) => { event.stopPropagation(); openSubordinateDetail(item.id); }} className="break-words text-left font-semibold text-blue-700 hover:text-blue-900">{item.berkasNama}</button> : <span className="text-gray-500">Tidak ada bukti</span>}
+                        <tr key={item.id} className="cursor-pointer transition-colors hover:bg-slate-50/80" onClick={() => openSubordinateDetail(item.id)}>
+                          <td className="px-3 py-3.5 text-center align-top text-slate-400 font-semibold">{index + 1}</td>
+                          <td className="px-3 py-3.5 align-top font-bold text-slate-900">{item.namaBawahan || '—'}</td>
+                          <td className="px-3 py-3.5 align-top font-medium text-slate-800">{item.tanggal || '—'}</td>
+                          <td className="px-2 py-3.5 text-center align-top">{timeParts?.[1] || '—'}</td>
+                          <td className="px-2 py-3.5 text-center align-top">{timeParts?.[2] || '—'}</td>
+                          <td className="px-3 py-3.5 align-top"><div className="font-semibold text-slate-900">{item.judul || item.kategori}</div><p className="mt-1 leading-relaxed text-slate-500 line-clamp-2">{item.uraian || '—'}</p>{item.nomorSk && <div className="mt-1 text-[10px] text-slate-400">{item.nomorSk}</div>}</td>
+                          <td className="px-3 py-3.5 align-top">{item.outputShort || item.hasil || item.targetOutput || '—'}</td>
+                          <td className="px-2 py-3.5 text-center align-top">—</td>
+                          <td className="px-2 py-3.5 text-center align-top">{item.berkasJenis === 'application/pdf' || /\.pdf$/i.test(item.berkasNama || '') ? 'PDF' : ['image/jpeg', 'image/png'].includes(item.berkasJenis) || /\.(jpe?g|png)$/i.test(item.berkasNama || '') ? 'Gambar' : '—'}</td>
+                          <td className="px-3 py-3.5 align-top">
+                            {item.berkasNama ? <button type="button" onClick={(event) => { event.stopPropagation(); openSubordinateDetail(item.id); }} className="break-words text-left font-semibold text-[#0F5132] hover:underline">{item.berkasNama}</button> : <span className="text-slate-400">—</span>}
                           </td>
                         </tr>
                       );
@@ -2023,41 +2019,32 @@ export default function LogbookPage({ user, onQueueCountChange }) {
         /* ─── KONTEN TAB: LOGBOOK SAYA (PRIBADI) ─── */
         <>
           {/* Page Header */}
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-5">
             <div>
-              <div className="flex items-center gap-2 mb-1">
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800">
-                  {user?.name} ({user?.position || user?.roleName || 'Pegawai'})
-                </span>
-              </div>
-              <h1 className="text-2xl font-bold text-[#0B1C30] tracking-tight">
+              <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
                 {pageTitle}
               </h1>
-              <p className="text-xs sm:text-sm text-gray-500 mt-1 max-w-2xl">
-                {pageSubtitle}
-              </p>
             </div>
 
-            <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               {/* Periode Dropdown */}
               <div className="relative">
                 <button
                   onClick={() => setShowPeriodeDropdown(!showPeriodeDropdown)}
-                  className="px-3.5 py-2 rounded-xl bg-white border border-gray-200 text-xs font-semibold text-gray-700 flex items-center gap-2 hover:bg-gray-50 shadow-2xs cursor-pointer"
+                  className="h-8.5 px-3 rounded-xl bg-white border border-slate-200 text-[11.5px] font-semibold text-slate-700 flex items-center gap-2 hover:bg-slate-50 shadow-2xs cursor-pointer"
                 >
-                  <span className="text-emerald-700">📅</span>
                   <span>Periode: <strong>{periode}</strong></span>
-                  <svg className="w-3 h-3 text-gray-400" viewBox="0 0 20 20" fill="currentColor">
+                  <svg className="w-3.5 h-3.5 text-slate-400" viewBox="0 0 20 20" fill="currentColor">
                     <path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" />
                   </svg>
                 </button>
                 {showPeriodeDropdown && (
-                  <div className="absolute right-0 mt-1.5 w-48 bg-white border border-gray-200 rounded-xl shadow-lg py-1.5 z-20 text-xs">
+                  <div className="absolute right-0 mt-1.5 w-48 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-20 text-xs">
                     {periodeOptions.map((opt) => (
                       <button
                         key={opt}
                         onClick={() => { setPeriode(opt); setShowPeriodeDropdown(false); }}
-                        className={`w-full text-left px-4 py-2 hover:bg-emerald-50 text-gray-700 cursor-pointer ${periode === opt ? 'font-bold text-[#0F5132] bg-emerald-50/50' : ''}`}
+                        className={`w-full text-left px-4 py-2 hover:bg-emerald-50 text-slate-700 cursor-pointer ${periode === opt ? 'font-bold text-[#0F5132] bg-emerald-50/50' : ''}`}
                       >
                         {opt}
                       </button>
@@ -2066,150 +2053,107 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                 )}
               </div>
 
-              {/* Button Catat Logbook */}
               <button
                 onClick={() => setIsAddModalOpen(true)}
-                className="px-4 py-2 rounded-xl bg-[#0F5132] hover:bg-[#14532D] text-white text-xs font-semibold flex items-center gap-2 shadow-xs cursor-pointer transition-all active:scale-98"
+                className="h-8.5 px-3.5 rounded-xl bg-gradient-to-b from-[#115e36] to-[#0b4627] hover:from-[#157041] hover:to-[#0e5430] text-white text-[11.5px] font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer transition-all"
               >
-                <span className="w-4 h-4 rounded-full border border-white flex items-center justify-center text-xs font-bold leading-none">+</span>
-                <span>Catat Logbook</span>
+                <span>+ Catat Logbook</span>
               </button>
             </div>
           </div>
 
-          {/* Summary Metric Cards (3 Cards) */}
+          {/* Summary Metric Cards (3 Modern Cards) */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-
-            {/* Card 1: TERVALIDASI TTE */}
-            <div className="bg-[#ECFDF5] rounded-2xl p-5 border border-emerald-100 shadow-2xs flex flex-col justify-between">
-              <div className="flex items-start justify-between">
-                <span className="text-[10px] font-bold tracking-wider text-emerald-800 uppercase">TERVALIDASI</span>
-                <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-base">🛡️</div>
+            <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-500">Tervalidasi</span>
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 text-[#0F5132] flex items-center justify-center">
+                  <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                    <path d="m9 12 2 2 4-4" />
+                  </svg>
+                </div>
               </div>
-              <div className="mt-3">
-                <div className="text-3xl font-black text-[#064E3B]">
-                  {loading ? (
-                    <span className="inline-block w-12 h-7 bg-emerald-100 rounded animate-pulse" />
-                  ) : sahCount}
-                </div>
-                <div className="text-sm font-semibold text-[#047857] mt-0.5">Logbook Disahkan</div>
-                <div className="text-xs text-emerald-700 mt-2 font-medium flex items-center gap-1 border-t border-emerald-100 pt-2">
-                  <span>✍️</span>
-                  <span>
-                    {user?.supervisorName
-                      ? `Divalidasi oleh ${user.supervisorName}`
-                      : validatorText}
-                  </span>
-                </div>
+              <div className="text-3xl font-extrabold text-slate-900 mt-2.5 tabular-nums">
+                {loading ? <span className="inline-block w-12 h-7 bg-slate-100 rounded animate-pulse" /> : sahCount}
+              </div>
+              <div className="text-xs text-emerald-700 font-medium mt-1.5 truncate">
+                {user?.supervisorName ? `Validator: ${user.supervisorName}` : validatorText}
               </div>
             </div>
 
-            {/* Card 2: MENUNGGU REVIEW */}
-            <div className="bg-[#FFFBEB] rounded-2xl p-5 border border-amber-100 shadow-2xs flex flex-col justify-between">
-              <div className="flex items-start justify-between">
-                <span className="text-[10px] font-bold tracking-wider text-amber-800 uppercase">MENUNGGU VALIDASI</span>
-                <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center text-base">⏳</div>
-              </div>
-              <div className="mt-3">
-                <div className="text-3xl font-black text-[#78350F]">
-                  {loading ? (
-                    <span className="inline-block w-12 h-7 bg-amber-100 rounded animate-pulse" />
-                  ) : reviewCount}
-                </div>
-                <div className="text-sm font-semibold text-[#92400E] mt-0.5">Logbook Antrean</div>
-                <div className="text-xs text-amber-700 mt-2 font-medium flex items-center gap-1 border-t border-amber-100 pt-2">
-                  <span>⌛</span>
-                  <span>Sedang ditinjau atasan</span>
+            <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-500">Menunggu Validasi</span>
+                <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                  <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <circle cx="12" cy="12" r="10" />
+                    <polyline points="12 6 12 12 16 14" />
+                  </svg>
                 </div>
               </div>
+              <div className="text-3xl font-extrabold text-slate-900 mt-2.5 tabular-nums">
+                {loading ? <span className="inline-block w-12 h-7 bg-slate-100 rounded animate-pulse" /> : reviewCount}
+              </div>
+              <div className="text-xs text-slate-500 mt-1.5">Dalam antrean pemeriksaan</div>
             </div>
 
-            {/* Card 3: PERLU PERBAIKAN */}
-            <div className={`rounded-2xl p-5 border shadow-2xs flex flex-col justify-between transition-colors ${revisiCount > 0
-              ? 'bg-red-50 border-red-200'
-              : 'bg-[#EFF6FF] border-blue-100'
-              }`}>
-              <div className="flex items-start justify-between">
-                <span className={`text-[10px] font-bold tracking-wider uppercase ${revisiCount > 0 ? 'text-red-700' : 'text-blue-800'}`}>
-                  REVISI
-                </span>
-                <div className={`w-9 h-9 rounded-xl flex items-center justify-center text-base ${revisiCount > 0 ? 'bg-red-100 text-red-600' : 'bg-blue-100 text-blue-700'
-                  }`}>
-                  🔄
+            <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-500">Perlu Revisi</span>
+                <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${revisiCount > 0 ? 'bg-rose-50 text-rose-600' : 'bg-slate-100 text-slate-500'}`}>
+                  <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M12 20h9" />
+                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                  </svg>
                 </div>
               </div>
-              <div className="mt-3">
-                <div className={`text-3xl font-black ${revisiCount > 0 ? 'text-red-700' : 'text-[#1E3A8A]'}`}>
-                  {loading ? (
-                    <span className="inline-block w-12 h-7 bg-blue-100 rounded animate-pulse" />
-                  ) : revisiCount}
-                </div>
-                <div className={`text-sm font-semibold mt-0.5 ${revisiCount > 0 ? 'text-red-700' : 'text-[#1E40AF]'}`}>
-                  Tugas Direvisi
-                </div>
-                <div className={`text-xs mt-2 font-medium flex items-center gap-1.5 border-t pt-2 ${revisiCount > 0 ? 'text-red-600 border-red-200' : 'text-emerald-600 border-blue-100'
-                  }`}>
-                  {revisiCount > 0 ? (
-                    <>
-                      <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse shrink-0" />
-                      <span>Memerlukan respon Anda segera</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>✓</span>
-                      <span>Semua bersih</span>
-                    </>
-                  )}
-                </div>
+              <div className={`text-3xl font-extrabold mt-2.5 tabular-nums ${revisiCount > 0 ? 'text-rose-600' : 'text-slate-900'}`}>
+                {loading ? <span className="inline-block w-12 h-7 bg-slate-100 rounded animate-pulse" /> : revisiCount}
+              </div>
+              <div className={`text-xs font-medium mt-1.5 ${revisiCount > 0 ? 'text-rose-600' : 'text-slate-500'}`}>
+                {revisiCount > 0 ? 'Perlu perbaikan' : 'Tidak ada revisi'}
               </div>
             </div>
           </div>
 
           {/* Main Content Card: Filter & Table */}
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
             {/* Section Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-gray-100">
-              <div>
-                <h2 className="text-base sm:text-lg font-bold text-[#0B1C30]">Riwayat Logbook Aktivitas Saya</h2>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  Daftar seluruh aktivitas logbook pribadi Anda, dokumen eviden kinerja, dan status verifikasi dari atasan.
-                </p>
-              </div>
+            <div className="px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100">
+              <h2 className="text-sm font-bold text-slate-900">Daftar Logbook</h2>
 
               <button
                 onClick={handleExportPersonalLogbooks}
                 disabled={isExportingPersonalLogbooks || !currentUserId}
-                className="px-4 py-2 rounded-xl bg-[#F8FAFC] hover:bg-gray-100 text-gray-700 text-xs font-semibold flex items-center gap-2 border border-gray-200 cursor-pointer transition-colors self-start sm:self-auto"
+                className="px-3.5 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold flex items-center gap-2 border border-slate-200 cursor-pointer transition-colors self-start sm:self-auto"
               >
-                <svg className="w-4 h-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-3.5 h-3.5 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                 </svg>
-                <span>{isExportingPersonalLogbooks ? 'Menyiapkan Excel...' : isDosen ? 'Ekspor Rekap BKD (.XLSX)' : 'Ekspor Rekap SKP (.XLSX)'}</span>
+                <span>{isExportingPersonalLogbooks ? 'Menyiapkan Excel...' : isDosen ? 'Ekspor BKD (.xlsx)' : 'Ekspor SKP (.xlsx)'}</span>
               </button>
             </div>
 
             {/* Filter and Search Bar */}
-            <div className="py-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-              {/* Search Box */}
+            <div className="px-6 py-3.5 border-b border-slate-100 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 bg-slate-50/30">
               <div className="relative flex-1">
-                <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400 text-xs">🔍</span>
                 <input
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   placeholder="Cari uraian, penugasan, atau nomor SK..."
-                  className="w-full pl-9 pr-4 py-2 bg-[#F8FAFC] border border-gray-200 rounded-xl text-xs text-gray-800 placeholder-gray-400 focus:outline-none focus:border-[#0F5132] focus:bg-white transition-colors"
+                  className="w-full h-10 px-3.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#0F5132] transition-colors"
                 />
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
-                {/* Category Dropdown */}
                 <select
                   value={selectedCategory}
                   onChange={(e) => setSelectedCategory(e.target.value)}
-                  className="px-3 py-2 bg-white border border-gray-200 rounded-xl text-xs text-gray-700 font-medium focus:outline-none focus:border-[#0F5132] cursor-pointer"
+                  className="h-10 px-3 bg-white border border-slate-200 rounded-xl text-xs text-slate-700 font-medium focus:outline-none focus:border-[#0F5132] cursor-pointer"
                 >
-                  <option value="Semua">Semua Kategori Penugasan</option>
+                  <option value="Semua">Semua Kategori</option>
                   <option value="Pengajaran">Pengajaran</option>
                   <option value="Penelitian">Penelitian</option>
                   <option value="Pengabdian">Pengabdian</option>
@@ -2218,17 +2162,16 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                   <option value="Tugas Tambahan">Tugas Tambahan</option>
                 </select>
 
-                {/* Status Pills */}
-                <div className="flex items-center bg-gray-100 p-1 rounded-xl text-xs font-semibold">
+                <div className="flex items-center bg-slate-100 p-1 rounded-xl text-xs font-semibold">
                   {['Semua', 'Sah', 'Review', 'Revisi'].map((tab) => {
                     const isActive = selectedStatusTab === tab;
                     return (
                       <button
                         key={tab}
                         onClick={() => setSelectedStatusTab(tab)}
-                        className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${isActive ? 'bg-[#0F5132] text-white shadow-2xs' : 'text-gray-600 hover:text-gray-900'}`}
+                        className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${isActive ? 'bg-[#0F5132] text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
                       >
-                        {tab === 'Review' ? 'Menunggu Validasi' : tab}
+                        {tab === 'Review' ? 'Menunggu' : tab === 'Sah' ? 'Valid' : tab}
                       </button>
                     );
                   })}
@@ -2238,62 +2181,95 @@ export default function LogbookPage({ user, onQueueCountChange }) {
 
             {/* Table View */}
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1180px] table-fixed text-left border-collapse border border-gray-300">
+              <table className="w-full min-w-[1080px] table-fixed text-left border-collapse">
                 <thead>
-                  <tr className="bg-[#006B68] text-white text-[11px] font-bold">
-                    <th className="w-[4%] border border-[#8bb8b6] py-3 px-2 text-center">No</th>
-                    <th className="w-[13%] border border-[#8bb8b6] py-3 px-3">Hari/Tanggal</th>
-                    <th className="w-[8%] border border-[#8bb8b6] py-3 px-2 text-center">Waktu Mulai</th>
-                    <th className="w-[8%] border border-[#8bb8b6] py-3 px-2 text-center">Waktu Selesai</th>
-                    <th className="w-[25%] border border-[#8bb8b6] py-3 px-3">Uraian Kegiatan/Pekerjaan</th>
-                    <th className="w-[15%] border border-[#8bb8b6] py-3 px-3">Hasil/Output</th>
-                    <th className="w-[7%] border border-[#8bb8b6] py-3 px-2 text-center">Kuantitas</th>
-                    <th className="w-[8%] border border-[#8bb8b6] py-3 px-2 text-center">Satuan</th>
-                    <th className="w-[12%] border border-[#8bb8b6] py-3 px-3">Keterangan/Link Bukti</th>
+                  <tr className="bg-slate-50/80 border-b border-slate-200/70 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                    <th className="w-[4%] py-3.5 px-3 text-center">No</th>
+                    <th className="w-[13%] py-3.5 px-3">Tanggal</th>
+                    <th className="w-[8%] py-3.5 px-2 text-center">Mulai</th>
+                    <th className="w-[8%] py-3.5 px-2 text-center">Selesai</th>
+                    <th className="w-[27%] py-3.5 px-3">Uraian Kegiatan</th>
+                    <th className="w-[16%] py-3.5 px-3">Output &amp; Status</th>
+                    <th className="w-[6%] py-3.5 px-2 text-center">Qty</th>
+                    <th className="w-[6%] py-3.5 px-2 text-center">Satuan</th>
+                    <th className="w-[12%] py-3.5 px-3">Bukti</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100 text-xs">
+                <tbody className="divide-y divide-slate-100 text-xs">
                   {loading ? (
-                    /* Loading skeleton */
                     [1, 2, 3].map((i) => (
                       <tr key={i}>
                         {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((j) => (
-                          <td key={j} className="border border-gray-200 py-4 px-3">
-                            <div className="h-4 bg-gray-100 rounded animate-pulse" />
+                          <td key={j} className="py-4 px-3">
+                            <div className="h-4 bg-slate-100 rounded animate-pulse" />
                           </td>
                         ))}
                       </tr>
                     ))
                   ) : filteredLogbooks.length === 0 ? (
                     <tr>
-                      <td colSpan="9" className="border border-gray-200 py-14 text-center">
-                        <div className="flex flex-col items-center gap-2 text-gray-400">
-                          <span className="text-3xl">📋</span>
-                          <p className="font-semibold text-sm text-gray-500">
-                            {apiError ? 'Gagal memuat data' : 'Belum ada logbook yang tercatat'}
-                          </p>
-                          <p className="text-xs">
-                            {apiError
-                              ? 'Periksa koneksi ke backend server.'
-                              : 'Klik "+ Catat Logbook" untuk menambahkan aktivitas pertama Anda.'}
-                          </p>
-                        </div>
+                      <td colSpan="9" className="py-12 text-center text-slate-400">
+                        {apiError ? 'Gagal memuat data logbook.' : 'Belum ada logbook tercatat.'}
                       </td>
                     </tr>
                   ) : (
                     displayedLogbooks.map((item, index) => {
                       const timeParts = String(item.waktu || '').match(/(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})/);
                       return (
-                        <tr key={item.id} className={`${item.statusKey === 'sah' ? 'bg-green-50 hover:bg-green-100' : item.statusKey === 'revisi' ? 'bg-rose-100 hover:bg-rose-200' : 'bg-amber-50 hover:bg-amber-100'} transition-colors cursor-pointer`} onClick={() => setSelectedLogbookDetail(item)}>
-                          <td className={`border border-gray-200 py-3 px-2 text-center align-top ${item.statusKey === 'revisi' ? 'border-l-4 border-l-rose-600 font-bold text-rose-900' : ''}`}>{currentStartIndex + index + 1}</td>
-                          <td className="border border-gray-200 py-3 px-3 align-top font-medium text-gray-800">{item.tanggal || '—'}</td>
-                          <td className="border border-gray-200 py-3 px-2 text-center align-top">{timeParts?.[1] || '—'}</td>
-                          <td className="border border-gray-200 py-3 px-2 text-center align-top">{timeParts?.[2] || '—'}</td>
-                          <td className="border border-gray-200 py-3 px-3 align-top"><div className="font-semibold text-gray-900">{item.judul}</div><p className="mt-1 text-gray-600 leading-relaxed">{item.uraian}</p>{item.nomorSk && <div className="mt-1 text-[10px] text-gray-400">{item.nomorSk}</div>}</td>
-                          <td className="border border-gray-200 py-3 px-3 align-top"><div className="font-medium text-gray-800">{item.outputShort || item.targetOutput || '—'}</div>{item.statusKey === 'revisi' ? <button type="button" onClick={(event) => { event.stopPropagation(); setSelectedLogbookDetail(item); }} className="mt-2 inline-flex rounded-full border border-rose-300 bg-rose-200 px-2 py-0.5 text-[10px] font-bold text-rose-900 hover:bg-rose-300">Revisi</button> : <div className={`mt-2 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${item.statusKey === 'sah' ? 'border-rose-200 bg-rose-100 text-rose-800' : 'border-amber-300 bg-amber-100 text-amber-900'}`}>{item.statusKey === 'sah' ? 'Tervalidasi' : 'Menunggu Validasi'}</div>}</td>
-                          <td className="border border-gray-200 py-3 px-2 text-center align-top">{item.kuantitas || '—'}</td>
-                          <td className="border border-gray-200 py-3 px-2 text-center align-top">{item.satuan || (item.berkasJenis === 'application/pdf' || /\.pdf$/i.test(item.berkasNama || '') ? 'PDF' : ['image/jpeg', 'image/png'].includes(item.berkasJenis) || /\.(jpe?g|png)$/i.test(item.berkasNama || '') ? 'Gambar' : '—')}</td>
-                          <td className="border border-gray-200 py-3 px-3 align-top"><button type="button" aria-label={`Lihat preview bukti ${item.berkasNama || 'logbook'}`} onClick={(e) => { e.stopPropagation(); setSelectedLogbookDetail(item); }} className="inline-flex max-w-full items-center gap-1.5 text-left text-blue-700 underline decoration-blue-300 underline-offset-2 hover:text-blue-900 text-[11px] font-semibold"><span>Bukti:</span><span className="break-words">{item.berkasNama || 'Tidak ada bukti'}</span></button></td>
+                        <tr
+                          key={item.id}
+                          className={`hover:bg-slate-50/80 transition-colors cursor-pointer ${
+                            item.statusKey === 'revisi' ? 'bg-rose-50/40' : ''
+                          }`}
+                          onClick={() => setSelectedLogbookDetail(item)}
+                        >
+                          <td className={`py-3.5 px-3 text-center align-top text-slate-400 font-semibold ${item.statusKey === 'revisi' ? 'border-l-3 border-l-rose-500 text-rose-700' : ''}`}>
+                            {currentStartIndex + index + 1}
+                          </td>
+                          <td className="py-3.5 px-3 align-top font-semibold text-slate-800">{item.tanggal || '—'}</td>
+                          <td className="py-3.5 px-2 text-center align-top text-slate-600">{timeParts?.[1] || '—'}</td>
+                          <td className="py-3.5 px-2 text-center align-top text-slate-600">{timeParts?.[2] || '—'}</td>
+                          <td className="py-3.5 px-3 align-top">
+                            <div className="font-semibold text-slate-900">{item.judul}</div>
+                            <p className="mt-1 text-slate-500 leading-relaxed line-clamp-2">{item.uraian}</p>
+                            {item.nomorSk && <div className="mt-1 text-[10px] text-slate-400">{item.nomorSk}</div>}
+                          </td>
+                          <td className="py-3.5 px-3 align-top">
+                            <div className="font-medium text-slate-800">{item.outputShort || item.targetOutput || '—'}</div>
+                            {item.statusKey === 'revisi' ? (
+                              <button
+                                type="button"
+                                onClick={(event) => { event.stopPropagation(); setSelectedLogbookDetail(item); }}
+                                className="mt-1.5 inline-flex rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[10.5px] font-bold text-rose-700 hover:bg-rose-100"
+                              >
+                                Revisi
+                              </button>
+                            ) : (
+                              <span
+                                className={`mt-1.5 inline-flex rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${
+                                  item.statusKey === 'sah'
+                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                    : 'border-amber-200 bg-amber-50 text-amber-700'
+                                }`}
+                              >
+                                {item.statusKey === 'sah' ? 'Tervalidasi' : 'Menunggu'}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-2 text-center align-top text-slate-600">{item.kuantitas || '—'}</td>
+                          <td className="py-3.5 px-2 text-center align-top text-slate-600">
+                            {item.satuan || (item.berkasJenis === 'application/pdf' || /\.pdf$/i.test(item.berkasNama || '') ? 'PDF' : ['image/jpeg', 'image/png'].includes(item.berkasJenis) || /\.(jpe?g|png)$/i.test(item.berkasNama || '') ? 'Gambar' : '—')}
+                          </td>
+                          <td className="py-3.5 px-3 align-top">
+                            <button
+                              type="button"
+                              aria-label={`Lihat preview bukti ${item.berkasNama || 'logbook'}`}
+                              onClick={(e) => { e.stopPropagation(); setSelectedLogbookDetail(item); }}
+                              className="inline-flex max-w-full items-center text-left text-[#0F5132] hover:underline text-[11.5px] font-semibold"
+                            >
+                              <span className="break-words">{item.berkasNama || '—'}</span>
+                            </button>
+                          </td>
                         </tr>
                       );
                     })
@@ -2303,7 +2279,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
             </div>
 
             {/* Footer & Pagination */}
-            <div className="pt-5 mt-4 border-t border-gray-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-500">
+            <div className="px-6 py-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
               <div>
                 {loading ? (
                   'Memuat data...'
@@ -2363,10 +2339,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-2xl sm:max-w-3xl shadow-2xl border border-gray-100 overflow-hidden animate-scale-up">
             <div className="px-6 py-4 bg-[#0F5132] text-white flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-base">Catat Logbook Kegiatan Baru</h3>
-                <p className="text-xs text-emerald-200 mt-0.5">Isi data kegiatan kinerja harian untuk verifikasi BKD dan TTE.</p>
-              </div>
+              <h3 className="font-bold text-base">Catat Logbook Kegiatan</h3>
               <button onClick={() => setIsAddModalOpen(false)} className="text-emerald-100 hover:text-white text-xl font-bold p-1 cursor-pointer">✕</button>
             </div>
 
@@ -2541,10 +2514,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
           <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-2xl animate-scale-up sm:max-w-3xl">
             <div className="flex items-center justify-between bg-[#0F5132] px-6 py-4 text-white">
-              <div>
-                <h3 className="text-base font-bold">Revisi Logbook Kegiatan</h3>
-                <p className="mt-0.5 text-xs text-emerald-200">Perbaiki data logbook sesuai catatan atasan, lalu kirim kembali untuk validasi.</p>
-              </div>
+              <h3 className="text-base font-bold">Revisi Logbook Kegiatan</h3>
               <button type="button" onClick={closeRevisionModal} className="cursor-pointer p-1 text-xl font-bold text-emerald-100 hover:text-white" aria-label="Tutup form revisi">×</button>
             </div>
             <form onSubmit={handleResubmitRevision} className="max-h-[80vh] space-y-4 overflow-y-auto p-6">

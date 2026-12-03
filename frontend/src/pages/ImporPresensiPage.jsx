@@ -494,9 +494,8 @@ export default function ImporPresensiPage({ user }) {
               className="attendance-back-link"
               onClick={() => { setDetailEmployee(null); setDetailSessions([]) }}
             >
-              ← Kembali ke Rekap Presensi Pegawai
+              ← Kembali
             </button>
-            <span className="eyebrow">DETAIL PRESENSI PEGAWAI</span>
             <h1>{detailEmployee.nama_pegawai}</h1>
             <p>
               {detailEmployee.nomor_pegawai} · {detailEmployee.email} · {detailEmployee.unit}
@@ -516,10 +515,7 @@ export default function ImporPresensiPage({ user }) {
 
         <div className="data-panel attendance-table-panel">
           <div className="attendance-table-heading">
-            <div>
-              <h2>Riwayat absensi per tanggal</h2>
-              <p>Menampilkan {filteredDetailSessions.length} dari {detailSessions.length} sesi presensi untuk {detailEmployee.nama_pegawai}.</p>
-            </div>
+            <h2>Riwayat Sesi ({filteredDetailSessions.length})</h2>
             <div className="attendance-table-tools">
               <select
                 value={detailPeriod}
@@ -605,12 +601,8 @@ export default function ImporPresensiPage({ user }) {
   return (
     <section className="page-section attendance-import-page">
       <div className="page-heading">
-        <div>
-          <span className="eyebrow">MANAJEMEN PRESENSI</span>
-          <h1>Impor & Rekap Presensi Pegawai</h1>
-          <p>Unggah file Excel (.xlsx/.xls) atau CSV rekap sesi presensi ke database, saring per pegawai atau per tanggal, dan lihat detail riwayat tiap pegawai.</p>
-        </div>
-        <button type="button" className="outline-button" onClick={downloadExcelTemplate}>Unduh template Excel</button>
+        <h1>Impor &amp; Rekap Presensi</h1>
+        <button type="button" className="outline-button" onClick={downloadExcelTemplate}>Unduh Template Excel</button>
       </div>
 
       {message && <div className="page-message">{message}</div>}
@@ -619,8 +611,8 @@ export default function ImporPresensiPage({ user }) {
       <div className="attendance-upload-card">
         <div className="attendance-upload-icon"><Icon name="upload" size={24} /></div>
         <div className="attendance-upload-copy">
-          <strong>{fileName || 'Impor file Excel / CSV rekap sesi presensi'}</strong>
-          <span>Mendukung Excel (.xlsx, .xls) dan CSV (.csv) 15 kolom. Data duplikat (nomor pegawai & tanggal yang sama) otomatis dicegah saat disimpan.</span>
+          <strong>{fileName || 'Unggah Berkas Presensi'}</strong>
+          <span>Format Excel (.xlsx, .xls) atau CSV (.csv)</span>
         </div>
         <input
           ref={fileInput}
@@ -727,16 +719,7 @@ export default function ImporPresensiPage({ user }) {
       {/* SAVED ATTENDANCE TABLE GROUPED BY EMPLOYEE */}
       <div className="data-panel attendance-table-panel">
         <div className="attendance-table-heading">
-          <div>
-            <h2>Rekap Presensi Pegawai</h2>
-            <p>
-              {selectedDate
-                ? `Menampilkan kehadiran pegawai pada tanggal ${selectedDate}.`
-                : selectedPeriod
-                  ? `Menampilkan rekap periode ${selectedPeriod} (${filteredEmployees.length} pegawai).`
-                  : `Menampilkan seluruh data tersimpan di database (${filteredEmployees.length} pegawai).`}
-            </p>
-          </div>
+          <h2>Rekap Presensi ({filteredEmployees.length})</h2>
           <div className="attendance-table-tools">
             <input
               type="search"

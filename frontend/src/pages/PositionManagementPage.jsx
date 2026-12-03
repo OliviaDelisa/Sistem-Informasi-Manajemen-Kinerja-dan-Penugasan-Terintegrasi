@@ -235,11 +235,7 @@ export default function PositionManagementPage() {
   return (
     <section className="page-section organization-page">
       <div className="page-heading">
-        <div>
-          <span className="eyebrow">STRUKTUR ORGANISASI</span>
-          <h1>Jabatan, Unit Kerja & Tupoksi</h1>
-          <p>Isi berurutan dari kiri ke kanan: unit, jabatan, lalu tupoksi.</p>
-        </div>
+        <h1>Jabatan, Unit Kerja &amp; Tupoksi</h1>
       </div>
 
       {message && <div className="page-message" role="status">{message}<button type="button" onClick={() => setMessage('')}>Tutup</button></div>}
@@ -260,8 +256,8 @@ export default function PositionManagementPage() {
       {tab === 'Unit Kerja' && (
         <div className="data-panel">
           <div className="org-panel-heading">
-            <div><h2>Unit kerja</h2><p>Unit induk Fakultas Teknologi Informasi membawahi kantor dan departemen.</p></div>
-            <button type="button" className="primary-button" onClick={() => openUnitForm()}>+ Tambah unit</button>
+            <h2>Unit Kerja</h2>
+            <button type="button" className="primary-button" onClick={() => openUnitForm()}>+ Tambah Unit</button>
           </div>
           <div className="table-scroll">
             <table>
@@ -294,8 +290,8 @@ export default function PositionManagementPage() {
       {tab === 'Jabatan' && (
         <div className="data-panel">
           <div className="org-panel-heading">
-            <div><h2>Jabatan</h2><p>Atur jenis pegawai dan satu atasan langsung untuk setiap jabatan.</p></div>
-            <button type="button" className="primary-button" onClick={() => openPositionForm()}>+ Tambah jabatan</button>
+            <h2>Jabatan</h2>
+            <button type="button" className="primary-button" onClick={() => openPositionForm()}>+ Tambah Jabatan</button>
           </div>
           <div className="table-scroll">
             <table>
@@ -355,7 +351,7 @@ export default function PositionManagementPage() {
           </aside>
           <div className="org-tupoksi-list">
             <div className="org-panel-heading">
-              <div><h2>{selectedPosition?.nama_jabatan || 'Pilih jabatan'}</h2><p>Satu butir tugas per baris. Tupoksi nonaktif tidak muncul di logbook baru.</p></div>
+              <h2>{selectedPosition?.nama_jabatan || 'Pilih Jabatan'}</h2>
             </div>
             {selectedPosition?.tupoksi.length ? selectedPosition.tupoksi.map((item) => (
               <div className={`org-tupoksi-row ${item.aktif ? '' : 'inactive'}`} key={item.id_tupoksi}>
@@ -417,7 +413,6 @@ export default function PositionManagementPage() {
                 <option value="">Tidak ada (jabatan tertinggi)</option>
                 {plausibleParents.map((parent) => <option key={parent.id_jabatan} value={parent.id_jabatan}>{parent.nama_jabatan}</option>)}
               </select>
-              <small className="form-hint">Pilih atasan langsung, yaitu satu tingkat di atasnya.</small>
             </label>
             <div className="form-actions"><button type="button" className="outline-button" onClick={() => setDrawer('')}>Batal</button><button className="primary-button" disabled={busy}>{busy ? 'Menyimpan...' : 'Simpan jabatan'}</button></div>
           </form>

@@ -151,12 +151,8 @@ export default function AccountManagementPage() {
   return (
     <section className="page-section">
       <div className="page-heading">
-        <div>
-          <span className="eyebrow">MANAJEMEN AKUN</span>
-          <h1>Manajemen Akun & Hak Akses</h1>
-          <p>Kelola akun, role, unit kerja, dan jabatan pengguna.</p>
-        </div>
-        <button className="primary-button page-action" onClick={openCreateForm}>+ Tambah akun</button>
+        <h1>Manajemen Akun &amp; Hak Akses</h1>
+        <button className="primary-button page-action" onClick={openCreateForm}>+ Tambah Akun</button>
       </div>
 
       {message && <div className="page-message">{message}</div>}
@@ -231,11 +227,7 @@ export default function AccountManagementPage() {
       }}>
         <section className="org-modal account-modal" role="dialog" aria-modal="true" aria-label={editingUser ? 'Ubah akun pengguna' : 'Tambah akun pengguna'}>
           <div className="org-modal-heading">
-            <div>
-              <span className="eyebrow">MANAJEMEN AKUN</span>
-              <h2>{editingUser ? 'Edit akun pengguna' : 'Tambah akun pengguna'}</h2>
-              <small>{editingUser ? 'Perbarui data akun sesuai struktur organisasi.' : 'Buat akun dan tetapkan hak akses sesuai struktur organisasi.'}</small>
-            </div>
+            <h2>{editingUser ? 'Edit Akun Pengguna' : 'Tambah Akun Pengguna'}</h2>
             <button type="button" className="outline-button" onClick={() => { setShowForm(false); setEditingUser(null) }}>Tutup</button>
           </div>
           <AccountForm

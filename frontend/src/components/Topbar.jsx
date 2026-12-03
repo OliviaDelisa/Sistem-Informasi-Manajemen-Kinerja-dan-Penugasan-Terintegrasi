@@ -1,24 +1,46 @@
 import Icon from './Icon'
 
-export default function Topbar({ role, setCollapsed, activeMenu }) {
+export default function Topbar({ role, setCollapsed, activeMenu, onLogout }) {
   const pageTitle = activeMenu || role.title
 
   return (
-    <header className="topbar">
-      <div className="breadcrumb">
-        <span>SIM-KP</span>
-        <b>/</b>
-        <strong>{pageTitle}</strong>
+    <header className="h-14 px-5 md:px-7 flex items-center justify-between bg-white/85 backdrop-blur-xl sticky top-0 z-20 border-b border-slate-200/70">
+      <div className="flex items-center gap-2 min-w-0">
+        <button
+          type="button"
+          className="md:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+          onClick={() => setCollapsed(false)}
+          aria-label="Buka menu"
+        >
+          <Icon name="menu" size={16} />
+        </button>
+        <div className="flex items-center gap-2 text-xs min-w-0">
+          <span className="text-slate-400 font-semibold hidden sm:inline">SIM-KP</span>
+          <span className="text-slate-300 hidden sm:inline">/</span>
+          <strong className="text-slate-900 font-bold truncate">{pageTitle}</strong>
+        </div>
       </div>
-      <div className="topbar-actions">
-        <div className="topbar-user">
-          <div className={`avatar avatar-${role.color}`}>{role.initials}</div>
-          <div>
-            <strong>{role.name || role.label}</strong>
-            <span>{role.position || role.department}</span>
+
+      <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5 rounded-full bg-slate-50/90 border border-slate-200/75 py-1 pl-1.5 pr-3">
+          <div className="w-7 h-7 rounded-full bg-gradient-to-br from-[#115e36] to-[#072a16] text-white text-[10.5px] font-bold flex items-center justify-center shrink-0">
+            {role.initials || 'SA'}
+          </div>
+          <div className="hidden sm:flex flex-col leading-none">
+            <strong className="text-[11.5px] font-bold text-slate-900">{role.name || role.label}</strong>
+            <span className="text-[10px] font-medium text-slate-500 mt-0.5">{role.position || role.department}</span>
           </div>
         </div>
-        <button className="mobile-menu" onClick={() => setCollapsed(false)}><Icon name="menu" /></button>
+        {onLogout && (
+          <button
+            type="button"
+            onClick={onLogout}
+            title="Keluar"
+            className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+          >
+            <Icon name="logout" size={15} />
+          </button>
+        )}
       </div>
     </header>
   )

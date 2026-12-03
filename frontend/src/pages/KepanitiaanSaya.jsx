@@ -200,15 +200,9 @@ export default function KepanitiaanSaya({ user, onResponded }) {
 
     return (
       <div className="p-6 sm:p-8 space-y-5">
-        <button type="button" onClick={() => setSelectedId(null)} className="px-3.5 py-2 rounded-xl bg-white hover:bg-gray-50 border border-gray-200 text-xs font-bold text-gray-700">
-          ← Kembali ke daftar kepanitiaan
+        <button type="button" onClick={() => setSelectedId(null)} className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700">
+          ← Kembali
         </button>
-
-        {detail?.saya.statusRespons === 'menunggu' && (
-          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
-            Periksa detail kepanitiaan di bawah dengan teliti sebelum memutuskan untuk menerima atau menolak.
-          </div>
-        )}
         {actionError && !tolakItem && (
           <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">{actionError}</div>
         )}
@@ -245,15 +239,15 @@ export default function KepanitiaanSaya({ user, onResponded }) {
               )}
             </div>
 
-            <div className="bg-white rounded-2xl border border-gray-200 overflow-x-auto">
-              <div className="px-4 py-3 text-sm font-bold text-gray-800 border-b border-gray-100">Daftar Anggota</div>
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto">
+              <div className="px-4 py-3 text-sm font-bold text-slate-800 border-b border-slate-100">Daftar Anggota</div>
               <table className="w-full min-w-[680px] text-left text-xs">
-                <thead className="bg-[#004F28] text-white text-[11px]">
+                <thead className="bg-slate-50/80 border-b border-slate-200/70 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
                   <tr>
-                    <th className="px-3 py-3">Nama</th>
-                    <th className="px-3 py-3">Jabatan / Unit</th>
-                    <th className="px-3 py-3">Peran</th>
-                    <th className="px-3 py-3">Respons</th>
+                    <th className="px-4 py-3.5">Nama</th>
+                    <th className="px-4 py-3.5">Jabatan / Unit</th>
+                    <th className="px-4 py-3.5">Peran</th>
+                    <th className="px-4 py-3.5">Respons</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 text-gray-700">
@@ -327,10 +321,7 @@ export default function KepanitiaanSaya({ user, onResponded }) {
       {toast && <div className="fixed top-6 right-6 z-50 bg-[#0F5132] text-white px-5 py-3 rounded-xl shadow-lg text-sm font-semibold">✓ {toast}</div>}
 
       <div>
-        <h1 className="text-2xl font-bold text-[#0B1C30]">Kepanitiaan</h1>
-        <p className="text-xs sm:text-sm text-gray-500 mt-1 max-w-2xl">
-          Lihat penugasan kepanitiaan yang menunjuk Anda, periksa detailnya, lalu terima atau tolak.
-        </p>
+        <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">Kepanitiaan</h1>
       </div>
 
       {error && (

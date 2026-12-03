@@ -3,15 +3,15 @@ import { fetchRiwayatPenugasan, fetchDetailRiwayatPenugasan } from '../services/
 
 function StatusBadge({ status }) {
   const styles = {
-    Ditugaskan: 'bg-[#FFE088] text-[#574500]',
-    Diterima: 'bg-[#DCE9FF] text-[#003F87]',
-    Dikerjakan: 'bg-[#DCE9FF] text-[#003F87]',
-    Selesai: 'bg-[#C0FFD2] text-[#0F5132]',
-    Ditolak: 'bg-[#FFDAD6] text-[#93000A]',
-    Dibatalkan: 'bg-gray-200 text-gray-600'
+    Ditugaskan: 'bg-amber-50 text-amber-700 border-amber-200',
+    Diterima: 'bg-sky-50 text-sky-700 border-sky-200',
+    Dikerjakan: 'bg-sky-50 text-sky-700 border-sky-200',
+    Selesai: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    Ditolak: 'bg-rose-50 text-rose-700 border-rose-200',
+    Dibatalkan: 'bg-slate-100 text-slate-600 border-slate-200',
   };
   return (
-    <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold ${styles[status] || styles.Ditugaskan}`}>
+    <span className={`inline-flex px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${styles[status] || styles.Ditugaskan}`}>
       {status}
     </span>
   );
@@ -81,7 +81,6 @@ export default function RiwayatPenugasan({ user, initialSelectedId = null, onCle
     return matchStatus && matchSearch;
   });
 
-  // Tampilan Detail Riwayat Penugasan (Ref: Gambar 3.69 - Tanpa Kartu BSrE & Tanpa Item Timeline PDF/TTE)
   if (selectedId) {
     const task = detailData?.penugasan;
     const riwayat = detailData?.riwayat || [];
@@ -89,33 +88,31 @@ export default function RiwayatPenugasan({ user, initialSelectedId = null, onCle
     const respons = detailData?.respons || [];
 
     return (
-      <main className="flex-1 p-6 md:p-8 flex flex-col gap-6 bg-[#F8FAFC] max-w-[1440px]">
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedId(null);
-                if (onClearSelectedId) onClearSelectedId();
-              }}
-              className="text-xs font-bold text-[#0F5132] hover:underline flex items-center gap-1.5 mb-1 cursor-pointer"
-            >
-              ← Kembali ke Daftar Riwayat Penugasan
-            </button>
-            <h1 className="text-2xl font-bold text-[#0B1C30]">
-              Detail Riwayat & Lini Masa Penugasan
-            </h1>
-          </div>
+      <main className="flex-1 p-6 md:p-8 flex flex-col gap-6 max-w-7xl mx-auto w-full">
+        <div>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedId(null);
+              if (onClearSelectedId) onClearSelectedId();
+            }}
+            className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 mb-3 cursor-pointer"
+          >
+            ← Kembali
+          </button>
+          <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
+            Detail &amp; Lini Masa Penugasan
+          </h1>
         </div>
 
         {detailLoading || !task ? (
-          <div className="bg-white rounded-xl p-8 border border-gray-100 text-center text-xs text-gray-500">
+          <div className="bg-white rounded-2xl p-10 border border-slate-200/80 text-center text-xs text-slate-400">
             Memuat lini masa penugasan...
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Ringkasan Informasi Penugasan */}
-            <div className="bg-white rounded-xl p-6 border border-gray-100 shadow-2xs flex flex-col gap-4 self-start">
+            {/* Summary Card */}
+            <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-2xs flex flex-col gap-4 self-start">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-extrabold text-[#0F5132]">
                   #PN-{String(task.id_penugasan).padStart(3, '0')}
@@ -124,70 +121,68 @@ export default function RiwayatPenugasan({ user, initialSelectedId = null, onCle
               </div>
 
               <div>
-                <span className="text-[11px] font-bold text-gray-400 uppercase">Deskripsi Penugasan</span>
-                <p className="text-sm font-bold text-[#0B1C30] mt-1 leading-relaxed">
+                <span className="text-[10.5px] font-bold text-slate-400 uppercase">Deskripsi</span>
+                <p className="text-sm font-bold text-slate-900 mt-1 leading-relaxed">
                   {task.deskripsi}
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-3 border-t border-gray-100 text-xs">
+              <div className="grid grid-cols-2 gap-3 pt-3 border-t border-slate-100 text-xs">
                 <div>
-                  <span className="text-[10px] font-bold text-gray-400 uppercase">Pemberi Tugas</span>
-                  <div className="font-bold text-[#0B1C30] mt-0.5">{task.nama_pemberi}</div>
-                  <div className="text-[11px] text-gray-500">{task.jabatan_pemberi}</div>
+                  <span className="text-[10px] font-bold text-slate-400 uppercase">Pemberi</span>
+                  <div className="font-bold text-slate-900 mt-0.5">{task.nama_pemberi}</div>
+                  <div className="text-[11px] text-slate-500">{task.jabatan_pemberi}</div>
                 </div>
                 <div>
-                  <span className="text-[10px] font-bold text-gray-400 uppercase">Penerima Tugas</span>
-                  <div className="font-bold text-[#0B1C30] mt-0.5">{task.nama_penerima}</div>
-                  <div className="text-[11px] text-gray-500">{task.jabatan_penerima}</div>
+                  <span className="text-[10px] font-bold text-slate-400 uppercase">Penerima</span>
+                  <div className="font-bold text-slate-900 mt-0.5">{task.nama_penerima}</div>
+                  <div className="text-[11px] text-slate-500">{task.jabatan_penerima}</div>
                 </div>
                 <div>
-                  <span className="text-[10px] font-bold text-gray-400 uppercase">Tanggal Penugasan</span>
-                  <div className="font-semibold text-[#0B1C30] mt-0.5">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase">Ditugaskan</span>
+                  <div className="font-semibold text-slate-800 mt-0.5">
                     {task.tgl_penugasan ? String(task.tgl_penugasan).slice(0, 10) : '-'}
                   </div>
                 </div>
                 <div>
-                  <span className="text-[10px] font-bold text-gray-400 uppercase">Tenggat Waktu</span>
-                  <div className="font-semibold text-[#0B1C30] mt-0.5">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase">Tenggat</span>
+                  <div className="font-semibold text-slate-800 mt-0.5">
                     {task.tenggat ? String(task.tenggat).slice(0, 10) : '-'}
                   </div>
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-gray-100">
-                <div className="flex justify-between text-xs font-bold mb-1">
-                  <span>Progres Terkini</span>
+              <div className="pt-3 border-t border-slate-100">
+                <div className="flex justify-between text-xs font-bold mb-1.5">
+                  <span className="text-slate-600">Progres</span>
                   <span className="text-[#0F5132]">{task.persen_progres || 0}%</span>
                 </div>
-                <div className="w-full h-2 rounded-full bg-gray-200 overflow-hidden">
+                <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
                   <div
                     className="h-full rounded-full bg-[#0F5132]"
                     style={{ width: `${task.persen_progres || 0}%` }}
                   />
                 </div>
                 {task.catatan_progres && (
-                  <p className="text-xs text-gray-600 mt-2 bg-[#F8FAFC] p-2.5 rounded-lg border border-gray-100">
-                    <strong>Catatan Progres:</strong> {task.catatan_progres}
+                  <p className="text-xs text-slate-600 mt-2.5 bg-slate-50 p-3 rounded-xl border border-slate-100">
+                    {task.catatan_progres}
                   </p>
                 )}
               </div>
 
               {delegasi.length > 0 && (
-                <div className="pt-3 border-t border-gray-100 flex flex-col gap-2">
-                  <span className="text-[10px] font-bold text-gray-400 uppercase">
-                    Rantai Pendelegasian ({delegasi.length} Tingkat)
+                <div className="pt-3 border-t border-slate-100 flex flex-col gap-2">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase">
+                    Pendelegasian ({delegasi.length})
                   </span>
                   {delegasi.map((d) => (
-                    <div key={d.id_delegasi} className="p-2.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-xs">
+                    <div key={d.id_delegasi} className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200/70 text-xs">
                       <div className="font-bold text-[#0F5132]">
                         {d.nama_pemberi_delegasi} → {d.nama_penerima_delegasi}
                       </div>
-                      <div className="text-[11px] text-gray-600 mt-0.5">
-                        Instruksi: {d.alasan_delegasi}
-                      </div>
-                      <div className="text-[10px] text-gray-400 mt-0.5">
-                        Waktu: {d.waktu ? String(d.waktu).replace('T', ' ').slice(0, 19) : '-'}
+                      <div className="text-[11px] text-slate-600 mt-0.5">{d.alasan_delegasi}</div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">
+                        {d.waktu ? String(d.waktu).replace('T', ' ').slice(0, 19) : '-'}
                       </div>
                     </div>
                   ))}
@@ -195,22 +190,21 @@ export default function RiwayatPenugasan({ user, initialSelectedId = null, onCle
               )}
 
               {respons.length > 0 && (
-                <div className="pt-3 border-t border-gray-100 flex flex-col gap-2">
-                  <span className="text-[10px] font-bold text-gray-400 uppercase">
-                    Riwayat Respons Penerima
-                  </span>
+                <div className="pt-3 border-t border-slate-100 flex flex-col gap-2">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase">Respons</span>
                   {respons.map((rsp) => (
-                    <div key={rsp.id_respons} className="p-2.5 rounded-lg bg-[#F8FAFC] border border-gray-200 text-xs">
-                      <div className="font-bold text-[#0B1C30]">
-                        {rsp.nama_penerima}: <span className={rsp.keputusan === 'Terima' ? 'text-[#0F5132]' : 'text-[#BA1A1A]'}>{rsp.keputusan}</span>
+                    <div key={rsp.id_respons} className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs">
+                      <div className="font-bold text-slate-900">
+                        {rsp.nama_penerima}:{' '}
+                        <span className={rsp.keputusan === 'Terima' ? 'text-[#0F5132]' : 'text-rose-600'}>
+                          {rsp.keputusan}
+                        </span>
                       </div>
                       {rsp.alasan_penolakan && (
-                        <div className="text-[11px] text-[#93000A] mt-0.5">
-                          Alasan Penolakan: {rsp.alasan_penolakan}
-                        </div>
+                        <div className="text-[11px] text-rose-700 mt-0.5">{rsp.alasan_penolakan}</div>
                       )}
-                      <div className="text-[10px] text-gray-400 mt-0.5">
-                        Waktu Respons: {rsp.tgl_respons ? String(rsp.tgl_respons).replace('T', ' ').slice(0, 19) : '-'}
+                      <div className="text-[10px] text-slate-400 mt-0.5">
+                        {rsp.tgl_respons ? String(rsp.tgl_respons).replace('T', ' ').slice(0, 19) : '-'}
                       </div>
                     </div>
                   ))}
@@ -218,39 +212,36 @@ export default function RiwayatPenugasan({ user, initialSelectedId = null, onCle
               )}
             </div>
 
-            {/* Timeline Vertikal (Rantai Penugasan & Riwayat Progres dari RIWAYAT_PENUGASAN) */}
-            <div className="lg:col-span-2 bg-white rounded-xl p-6 border border-gray-100 shadow-2xs">
-              <h2 className="text-base font-bold text-[#0B1C30] mb-4">
-                Timeline Vertikal (Rantai Penugasan & Riwayat Progres)
-              </h2>
+            {/* Vertical Timeline */}
+            <div className="lg:col-span-2 bg-white rounded-2xl p-6 border border-slate-200/80 shadow-2xs">
+              <h2 className="text-sm font-bold text-slate-900 mb-5">Lini Masa Perubahan</h2>
 
-              <div className="relative pl-6 border-l-2 border-[#0F5132]/30 flex flex-col gap-5">
+              <div className="relative pl-6 border-l-2 border-emerald-200 flex flex-col gap-4">
                 {riwayat.map((node, index) => (
                   <div key={node.id_riwayat || index} className="relative">
-                    <span className="absolute -left-[31px] top-1 w-4 h-4 rounded-full bg-[#0F5132] border-4 border-[#DCFCE7]" />
-                    <div className="p-4 rounded-xl bg-[#F8FAFC] border border-gray-200 flex flex-col gap-1.5">
+                    <span className="absolute -left-[31px] top-1.5 w-3.5 h-3.5 rounded-full bg-[#0F5132] ring-4 ring-emerald-50" />
+                    <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 flex flex-col gap-1.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-[#0B1C30]">
-                          {node.nama_pengguna} <span className="text-gray-500 font-normal">({node.nama_jabatan})</span>
+                        <span className="text-xs font-bold text-slate-900">
+                          {node.nama_pengguna}{' '}
+                          <span className="text-slate-500 font-normal">({node.nama_jabatan})</span>
                         </span>
-                        <span className="text-[11px] font-semibold text-gray-500">
+                        <span className="text-[11px] font-medium text-slate-400">
                           {node.waktu_perubahan ? String(node.waktu_perubahan).replace('T', ' ').slice(0, 19) : '-'}
                         </span>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="px-2 py-0.5 rounded bg-white border border-gray-200 font-semibold text-gray-700">
-                          {node.status_lama ? `${node.status_lama} → ${node.status_baru}` : `Status Awal: ${node.status_baru}`}
+                        <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 font-semibold text-slate-700">
+                          {node.status_lama ? `${node.status_lama} → ${node.status_baru}` : node.status_baru}
                         </span>
-                        <span className="px-2 py-0.5 rounded bg-[#DCFCE7] text-[#0F5132] font-bold">
-                          Progres: {node.progres ?? 0}%
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-[#0F5132] font-bold">
+                          {node.progres ?? 0}%
                         </span>
                       </div>
 
                       {node.catatan && (
-                        <p className="text-xs text-gray-700 mt-1 leading-relaxed">
-                          {node.catatan}
-                        </p>
+                        <p className="text-xs text-slate-600 mt-1 leading-relaxed">{node.catatan}</p>
                       )}
                     </div>
                   </div>
@@ -263,33 +254,26 @@ export default function RiwayatPenugasan({ user, initialSelectedId = null, onCle
     );
   }
 
-  // Tampilan Daftar Kartu Riwayat Penugasan (Ref: Gambar 3.68 - Tanpa tombol Ekspor Log Audit)
   return (
-    <main className="flex-1 p-6 md:p-8 flex flex-col gap-6 bg-[#F8FAFC] max-w-[1440px]">
+    <main className="flex-1 p-6 md:p-8 flex flex-col gap-6 max-w-7xl mx-auto w-full">
       <div>
-        <span className="text-[11px] font-bold tracking-widest text-[#0F5132] uppercase">
-          UC-09 • PELACAKAN KRONOLOGIS PENUGASAN & DELEGASI
-        </span>
-        <h1 className="text-2xl font-bold text-[#0B1C30] mt-0.5">
+        <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
           Riwayat Penugasan
         </h1>
-        <p className="text-xs text-gray-600 mt-1">
-          Lacak riwayat perjalanan penugasan, rantai pendelegasian berjenjang, respons penerimaan/penolakan, serta perkembangan progres dari waktu ke waktu.
-        </p>
       </div>
 
-      {/* Filter & Pencarian */}
-      <div className="bg-white rounded-xl p-4 border border-gray-100 shadow-2xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+      {/* Filter & Search */}
+      <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-2xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
           {['Semua', 'Ditugaskan', 'Diterima', 'Dikerjakan', 'Selesai', 'Ditolak', 'Dibatalkan'].map((st) => (
             <button
               key={st}
               type="button"
               onClick={() => setFilterStatus(st)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                 filterStatus === st
-                  ? 'bg-[#0F5132] text-white'
-                  : 'bg-[#F8FAFC] text-gray-700 hover:bg-gray-100'
+                  ? 'bg-[#0F5132] text-white shadow-2xs'
+                  : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
               }`}
             >
               {st}
@@ -301,26 +285,26 @@ export default function RiwayatPenugasan({ user, initialSelectedId = null, onCle
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Cari ID atau deskripsi penugasan..."
-          className="w-full sm:w-72 px-3.5 py-2 rounded-lg bg-[#F8FAFC] border border-gray-200 text-xs text-[#0B1C30] focus:outline-none focus:border-[#0F5132]"
+          placeholder="Cari ID atau deskripsi..."
+          className="w-full sm:w-68 h-10 px-3.5 rounded-xl bg-slate-50/70 border border-slate-200 text-xs text-slate-900 focus:outline-none focus:bg-white focus:border-[#0F5132]"
         />
       </div>
 
-      {/* Daftar Kartu Penugasan */}
+      {/* Cards Grid */}
       {loading ? (
-        <div className="bg-white rounded-xl p-8 text-center text-xs text-gray-400 border border-gray-100">
-          Memuat daftar riwayat penugasan...
+        <div className="bg-white rounded-2xl p-10 text-center text-xs text-slate-400 border border-slate-200/80">
+          Memuat riwayat penugasan...
         </div>
       ) : filteredList.length === 0 ? (
-        <div className="bg-white rounded-xl p-8 text-center text-xs text-gray-400 border border-gray-100">
-          Tidak ada riwayat penugasan yang ditemukan.
+        <div className="bg-white rounded-2xl p-10 text-center text-xs text-slate-400 border border-slate-200/80">
+          Tidak ada riwayat penugasan.
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredList.map((item) => (
             <div
               key={item.id_penugasan}
-              className="bg-white rounded-xl p-5 border border-gray-100 shadow-2xs hover:border-[#0F5132]/40 transition-all flex flex-col justify-between gap-4"
+              className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:border-emerald-300 hover:shadow-sm transition-all flex flex-col justify-between gap-4"
             >
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
@@ -330,27 +314,24 @@ export default function RiwayatPenugasan({ user, initialSelectedId = null, onCle
                   <StatusBadge status={item.status} />
                 </div>
 
-                <h3 className="text-sm font-bold text-[#0B1C30] leading-snug">
-                  {item.deskripsi}
-                </h3>
+                <h3 className="text-sm font-bold text-slate-900 leading-snug">{item.deskripsi}</h3>
 
-                <div className="grid grid-cols-2 gap-2 text-[11px] text-gray-600 mt-1">
+                <div className="grid grid-cols-2 gap-2 text-xs text-slate-600 mt-1">
                   <div>
-                    <strong>Pemberi:</strong> {item.nama_pemberi}
+                    <span className="text-slate-400">Pemberi:</span> <strong className="text-slate-800">{item.nama_pemberi}</strong>
                   </div>
                   <div>
-                    <strong>Penerima:</strong> {item.nama_penerima}
+                    <span className="text-slate-400">Penerima:</span> <strong className="text-slate-800">{item.nama_penerima}</strong>
                   </div>
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-gray-100 flex items-center justify-between text-[11px]">
-                <div className="flex items-center gap-3 text-gray-500">
-                  <span className="px-2 py-0.5 rounded bg-[#F0FDF4] text-[#0F5132] font-bold">
-                    {Number(item.jumlah_delegasi || 0)} Tingkat Delegasi
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                <div className="flex items-center gap-2.5 text-slate-500">
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-[#0F5132] font-bold">
+                    {Number(item.jumlah_delegasi || 0)} Delegasi
                   </span>
                   <span>
-                    Perubahan Terakhir:{' '}
                     {item.waktu_perubahan_terakhir
                       ? String(item.waktu_perubahan_terakhir).slice(0, 10)
                       : item.tgl_penugasan
@@ -362,9 +343,9 @@ export default function RiwayatPenugasan({ user, initialSelectedId = null, onCle
                 <button
                   type="button"
                   onClick={() => setSelectedId(item.id_penugasan)}
-                  className="px-3 py-1.5 rounded-lg bg-[#0F5132] text-white text-xs font-bold hover:bg-[#14532D] cursor-pointer"
+                  className="px-3.5 py-1.5 rounded-xl bg-[#0F5132] text-white text-xs font-bold hover:bg-[#146c43] transition-colors cursor-pointer"
                 >
-                  Lihat Timeline →
+                  Lini Masa →
                 </button>
               </div>
             </div>

@@ -54,13 +54,9 @@ export default function ValidasiLogbookKepanitiaanPage({ user }) {
 
   return (
     <main className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full">
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 mb-6">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">Kepanitiaan · Validasi</p>
-          <h1 className="text-2xl font-bold text-slate-900 mt-1">Validasi Logbook Kepanitiaan</h1>
-          <p className="text-sm text-slate-500 mt-1">Logbook Ketua Panitia untuk Super Admin/SDM, dan logbook anggota untuk Ketua Panitia terkait.</p>
-        </div>
-        <button onClick={refresh} className="px-4 py-2 rounded-lg border border-gray-200 bg-white text-xs font-semibold hover:bg-gray-50">Muat ulang</button>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
+        <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">Validasi Logbook Kepanitiaan</h1>
+        <button onClick={refresh} className="h-8.5 px-3.5 rounded-xl border border-slate-200 bg-white text-[11.5px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">Segarkan</button>
       </div>
 
       {message && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{message}<button className="ml-3 font-bold" onClick={() => setMessage('')}>Tutup</button></div>}

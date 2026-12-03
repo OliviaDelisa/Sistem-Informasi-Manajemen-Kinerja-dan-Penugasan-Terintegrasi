@@ -40,10 +40,7 @@ export default function CancelAssignmentModal({
       <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-gray-100 overflow-hidden my-auto">
         <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-white">
           <div>
-            <span className="text-[10px] font-bold tracking-widest text-[#BA1A1A] uppercase">
-              UC-04 • PEMBATALAN PENUGASAN
-            </span>
-            <h2 className="text-lg font-bold text-[#0B1C30]">
+            <h2 className="text-base font-bold text-slate-900">
               Batalkan Penugasan
             </h2>
           </div>
@@ -82,7 +79,7 @@ export default function CancelAssignmentModal({
               required
               value={alasanPembatalan}
               onChange={(e) => setAlasanPembatalan(e.target.value)}
-              placeholder="Tuliskan alasan pembatalan penugasan (tugas tidak dihapus dari basis data)..."
+              placeholder="Tuliskan alasan pembatalan..."
               className="w-full p-3.5 rounded-lg bg-[#F8FAFC] border border-gray-200 text-xs text-[#0B1C30] focus:outline-none focus:border-[#BA1A1A]"
             />
           </div>

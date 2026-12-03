@@ -139,29 +139,15 @@ export default function DisiplinPage({ user }) {
 
   return (
     <div className="p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col gap-6">
-      {/* Header */}
-      <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xs flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[11px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#0F5132]">
-              UC-21 • Pencatatan Pelanggaran Disiplin
-            </span>
-            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800">
-              Khusus Kepala Kantor • Terekam di Audit Trail
-            </span>
-          </div>
-          <h1 className="text-2xl font-bold text-[#0B1C30] mt-1.5">Catatan Pelanggaran Disiplin Pegawai</h1>
-          <p className="text-sm text-gray-500 mt-0.5">
-            Pencatatan dan pembaruan pelanggaran disiplin pegawai di bawah pengawasan Anda.
-          </p>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">Catatan Disiplin Pegawai</h1>
 
         <button
           type="button"
           onClick={openCreateModal}
-          className="px-4 py-2.5 rounded-xl bg-[#0F5132] hover:bg-[#14532D] text-white text-sm font-bold shadow-2xs self-start md:self-auto cursor-pointer"
+          className="h-8.5 px-3.5 rounded-xl bg-gradient-to-b from-[#115e36] to-[#0b4627] hover:from-[#157041] hover:to-[#0e5430] text-white text-[11.5px] font-semibold shadow-xs self-start sm:self-auto cursor-pointer"
         >
-          + Catat Pelanggaran Disiplin
+          + Catat Pelanggaran
         </button>
       </div>
 
@@ -224,11 +210,8 @@ export default function DisiplinPage({ user }) {
         {loading ? (
           <div className="p-10 text-center text-sm text-gray-500">Memuat catatan pelanggaran disiplin...</div>
         ) : rows.length === 0 ? (
-          <div className="p-12 text-center">
-            <h3 className="text-base font-bold text-[#0B1C30]">Belum ada catatan pelanggaran disiplin</h3>
-            <p className="text-sm text-gray-500 mt-1">
-              Gunakan tombol <strong>+ Catat Pelanggaran Disiplin</strong> untuk menambahkan catatan baru.
-            </p>
+          <div className="p-12 text-center text-xs text-slate-400">
+            Belum ada catatan pelanggaran disiplin.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -296,14 +279,9 @@ export default function DisiplinPage({ user }) {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-xl overflow-hidden my-auto">
             <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F5132]">
-                  UC-21 • {editingItem ? `UBAH CATATAN #${editingItem.id_pelanggaran}` : 'CATATAN BARU'}
-                </span>
-                <h2 className="text-lg font-bold text-[#0B1C30]">
-                  {editingItem ? 'Perbarui Pelanggaran Disiplin' : 'Catat Pelanggaran Disiplin'}
-                </h2>
-              </div>
+              <h2 className="text-base font-bold text-slate-900">
+                {editingItem ? 'Ubah Catatan Disiplin' : 'Catat Pelanggaran Disiplin'}
+              </h2>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}

@@ -19,23 +19,79 @@ function formatDateTime(val) {
   });
 }
 
+function getInitials(name = '') {
+  return (
+    name
+      .split(' ')
+      .filter((w) => w && !w.includes('.'))
+      .slice(0, 2)
+      .map((w) => w[0]?.toUpperCase())
+      .join('') || 'PG'
+  );
+}
+
 function WorkloadBadge({ kategori, isOverload }) {
   if (isOverload || kategori === 'Overload') {
     return (
-      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-100 text-red-800 border border-red-200">
+      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
         Overload
       </span>
     );
   }
   const map = {
-    Padat: 'bg-amber-100 text-amber-800 border-amber-200',
-    Optimal: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-    Ringan: 'bg-sky-100 text-sky-800 border-sky-200',
+    Padat: 'bg-amber-50 text-amber-700 border-amber-200',
+    Optimal: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    Ringan: 'bg-sky-50 text-sky-700 border-sky-200',
   };
   return (
     <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${map[kategori] || map.Optimal}`}>
       {kategori || 'Ringan'}
     </span>
+  );
+}
+
+function DonutChart({ segments, centerValue, centerLabel }) {
+  const total = segments.reduce((sum, s) => sum + (Number(s.value) || 0), 0);
+  const radius = 50;
+  const circumference = 2 * Math.PI * radius;
+  let offsetAcc = 0;
+
+  return (
+    <div className="relative w-36 h-36 shrink-0 flex items-center justify-center">
+      <svg className="w-full h-full -rotate-90" viewBox="0 0 128 128">
+        <circle cx="64" cy="64" r={radius} fill="none" stroke="#F1F5F9" strokeWidth="14" />
+        {total > 0 &&
+          segments.map((seg) => {
+            const val = Number(seg.value) || 0;
+            if (val <= 0) return null;
+            const length = (val / total) * circumference;
+            const dashOffset = -offsetAcc;
+            offsetAcc += length;
+            return (
+              <circle
+                key={seg.label}
+                cx="64"
+                cy="64"
+                r={radius}
+                fill="none"
+                stroke={seg.color}
+                strokeWidth="14"
+                strokeDasharray={`${length} ${circumference}`}
+                strokeDashoffset={dashOffset}
+                strokeLinecap="butt"
+              />
+            );
+          })}
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+        <span className="text-2xl font-extrabold text-slate-900 leading-none">
+          {centerValue}
+        </span>
+        <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mt-1">
+          {centerLabel}
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -71,28 +127,27 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
     setDrilldownModal({ title, type, items: items || [] });
   };
 
+  const statusColorHex = (st) => {
+    if (st === 'Selesai' || st === 'Diverifikasi') return '#0F5132';
+    if (st === 'Ditolak' || st === 'Dibatalkan') return '#E11D48';
+    if (st === 'Ditugaskan') return '#F59E0B';
+    return '#0284C7';
+  };
+
   return (
     <div className="p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col gap-6">
-      {/* Header & Filter Periode */}
-      <div className="bg-white rounded-2xl border border-gray-200/80 shadow-2xs p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      {/* Clean Top Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#0F5132]">
-              UC-03 • Monitoring Kinerja
-            </span>
-            {data?.periode && (
-              <span className="text-xs text-gray-500 font-medium">Periode: {data.periode}</span>
-            )}
-          </div>
-          <h1 className="text-2xl font-bold text-[#0B1C30] mt-1.5">
-            {user?.roleKey === 'superadmin' ? 'Dashboard Monitoring Sistem' : 'Dashboard Monitoring Kinerja'}
+          <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
+            {user?.roleKey === 'superadmin' ? 'Dashboard Sistem' : 'Dashboard Kinerja'}
           </h1>
-          <p className="text-sm text-gray-500 mt-0.5">
-            {data?.scopeLabel || 'Ringkasan capaian kinerja, penugasan, logbook, dan presensi sesuai hak akses.'}
-          </p>
+          {data?.periode && (
+            <span className="text-[11.5px] font-medium text-slate-500">Periode: {data.periode}</span>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <select
             value={periode}
             onChange={(e) => {
@@ -103,10 +158,10 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
                 setCustomMonth(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`);
               }
             }}
-            className="px-3 py-2 rounded-xl border border-gray-300 bg-white text-sm text-[#0B1C30] font-medium focus:outline-none focus:ring-2 focus:ring-[#0F5132]/30"
+            className="h-8.5 px-3 rounded-xl border border-slate-200 bg-white text-[11.5px] font-semibold text-slate-700 focus:outline-none focus:border-[#0F5132]"
           >
             <option value="all">Semua Periode</option>
-            <option value="month">Pilih Bulan (YYYY-MM)</option>
+            <option value="month">Per Bulan</option>
           </select>
 
           {periode === 'month' && (
@@ -114,66 +169,64 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
               type="month"
               value={customMonth}
               onChange={(e) => setCustomMonth(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-gray-300 bg-white text-sm text-[#0B1C30] font-medium focus:outline-none focus:ring-2 focus:ring-[#0F5132]/30"
+              className="h-8.5 px-3 rounded-xl border border-slate-200 bg-white text-[11.5px] font-semibold text-slate-700 focus:outline-none focus:border-[#0F5132]"
             />
           )}
 
           <button
             type="button"
             onClick={loadDashboard}
-            className="px-4 py-2 rounded-xl bg-[#0F5132] hover:bg-[#14532D] text-white text-sm font-semibold shadow-2xs transition-colors cursor-pointer"
+            className="h-8.5 px-3.5 rounded-xl bg-gradient-to-b from-[#115e36] to-[#0b4627] hover:from-[#157041] hover:to-[#0e5430] text-white text-[11.5px] font-semibold shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
           >
-            Muat Ulang
+            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" />
+              <polyline points="21 3 21 8 16 8" />
+            </svg>
+            <span>Segarkan</span>
           </button>
         </div>
       </div>
 
-      {/* Loading State */}
+      {/* Loading Skeleton */}
       {loading && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="bg-white rounded-2xl border border-gray-200 p-5 animate-pulse">
-              <div className="h-3 w-24 bg-gray-200 rounded mb-3" />
-              <div className="h-8 w-16 bg-gray-200 rounded mb-2" />
-              <div className="h-3 w-36 bg-gray-100 rounded" />
+            <div key={i} className="bg-white rounded-2xl border border-slate-200/80 p-5 animate-pulse">
+              <div className="h-9 w-9 bg-slate-100 rounded-xl mb-4" />
+              <div className="h-3 w-24 bg-slate-100 rounded mb-2" />
+              <div className="h-7 w-16 bg-slate-200 rounded" />
             </div>
           ))}
         </div>
       )}
 
-      {/* Error State (Exception Flow UC-03) */}
+      {/* Error State */}
       {!loading && error && (
-        <div className="bg-red-50 border border-red-200 rounded-2xl p-8 text-center flex flex-col items-center gap-3">
-          <div className="w-12 h-12 rounded-full bg-red-100 text-red-700 flex items-center justify-center text-xl font-bold">
-            !
-          </div>
-          <h2 className="text-lg font-bold text-red-900">Data dashboard gagal dimuat</h2>
-          <p className="text-sm text-red-700 max-w-md">{error}</p>
+        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-8 text-center flex flex-col items-center gap-3">
+          <h2 className="text-base font-bold text-rose-900">Gagal memuat dashboard</h2>
+          <p className="text-xs text-rose-700 max-w-md">{error}</p>
           <button
             type="button"
             onClick={loadDashboard}
-            className="mt-1 px-5 py-2.5 rounded-xl bg-[#0F5132] hover:bg-[#14532D] text-white text-sm font-semibold cursor-pointer"
+            className="px-4 py-2 rounded-xl bg-[#0F5132] text-white text-xs font-bold cursor-pointer"
           >
-            Reload Dashboard
+            Coba Lagi
           </button>
         </div>
       )}
 
-      {/* Empty State (Exception Flow UC-03) */}
+      {/* Empty State */}
       {!loading && !error && data?.isEmpty && (
-        <div className="bg-white border border-gray-200 rounded-2xl p-12 text-center flex flex-col items-center gap-2">
-          <div className="w-14 h-14 rounded-2xl bg-[#DCFCE7] text-[#0F5132] flex items-center justify-center text-2xl font-bold">
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-12 text-center flex flex-col items-center gap-2">
+          <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-[#0F5132] flex items-center justify-center text-lg font-extrabold">
             0
           </div>
-          <h2 className="text-lg font-bold text-[#0B1C30]">Belum ada data</h2>
-          <p className="text-sm text-gray-500 max-w-md">
-            Belum ada catatan kinerja, penugasan, logbook, atau presensi pada periode <strong>{data.periode}</strong>.
-          </p>
+          <h2 className="text-base font-bold text-slate-900">Belum ada data pada periode {data.periode}</h2>
           {periode === 'month' && (
             <button
               type="button"
               onClick={() => setPeriode('all')}
-              className="mt-2 px-4 py-2 rounded-xl border border-[#0F5132] text-[#0F5132] hover:bg-[#DCFCE7]/50 text-xs font-semibold cursor-pointer"
+              className="mt-2 px-4 py-2 rounded-xl border border-[#0F5132] text-[#0F5132] hover:bg-emerald-50 text-xs font-semibold cursor-pointer"
             >
               Tampilkan Semua Periode
             </button>
@@ -189,79 +242,120 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <button
               type="button"
-              onClick={() => openDrilldown('Daftar Akun Aktif', 'akun', data.drilldown?.akunAktif)}
-              className="bg-white rounded-2xl border border-gray-200 hover:border-[#0F5132] p-5 text-left transition-all shadow-2xs cursor-pointer"
+              onClick={() => openDrilldown('Akun Aktif', 'akun', data.drilldown?.akunAktif)}
+              className="group bg-white rounded-2xl border border-slate-200/80 hover:border-emerald-300 hover:shadow-md p-5 text-left transition-all cursor-pointer"
             >
-              <span className="text-xs font-bold uppercase tracking-wide text-gray-500">Akun Aktif / Nonaktif</span>
-              <div className="text-3xl font-extrabold text-[#0F5132] mt-2">
-                {data.systemSummary.akunAktif}{' '}
-                <span className="text-base font-semibold text-gray-400">/ {data.systemSummary.akunNonaktif}</span>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-500">Akun Pengguna</span>
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 text-[#0F5132] flex items-center justify-center">
+                  <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                    <circle cx="9" cy="7" r="4" />
+                  </svg>
+                </div>
               </div>
-              <p className="text-xs text-gray-500 mt-1.5">
-                Total {data.systemSummary.totalAkun} akun • Klik untuk detail
+              <div className="text-3xl font-extrabold text-slate-900 mt-2.5 tabular-nums">
+                {data.systemSummary.akunAktif}
+                <span className="text-sm font-semibold text-slate-400"> / {data.systemSummary.totalAkun}</span>
+              </div>
+              <p className="text-xs text-emerald-700 font-medium mt-1.5">
+                {data.systemSummary.akunNonaktif} nonaktif
               </p>
             </button>
 
             <button
               type="button"
               onClick={() => openDrilldown('Daftar Kepanitiaan', 'kepanitiaan', data.drilldown?.kepanitiaan)}
-              className="bg-white rounded-2xl border border-gray-200 hover:border-[#0F5132] p-5 text-left transition-all shadow-2xs cursor-pointer"
+              className="group bg-white rounded-2xl border border-slate-200/80 hover:border-emerald-300 hover:shadow-md p-5 text-left transition-all cursor-pointer"
             >
-              <span className="text-xs font-bold uppercase tracking-wide text-gray-500">Kepanitiaan Aktif</span>
-              <div className="text-3xl font-extrabold text-[#0B1C30] mt-2">{data.systemSummary.kepanitiaanAktif}</div>
-              <p className="text-xs text-gray-500 mt-1.5">
-                Total {data.systemSummary.kepanitiaanTotal} kepanitiaan ({data.systemSummary.kepanitiaanSelesai} selesai)
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openDrilldown('Riwayat Impor Presensi', 'impor', data.drilldown?.imporPresensi)}
-              className="bg-white rounded-2xl border border-gray-200 hover:border-[#0F5132] p-5 text-left transition-all shadow-2xs cursor-pointer"
-            >
-              <span className="text-xs font-bold uppercase tracking-wide text-gray-500">Impor Presensi Terakhir</span>
-              <div className="text-xl font-extrabold text-[#0B1C30] mt-2 truncate">
-                {data.systemSummary.imporTerakhir ? data.systemSummary.imporTerakhir.periode : 'Belum ada'}
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-500">Kepanitiaan Aktif</span>
+                <div className="w-9 h-9 rounded-xl bg-sky-50 text-sky-700 flex items-center justify-center">
+                  <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <rect x="3" y="4" width="18" height="18" rx="2" />
+                    <line x1="16" y1="2" x2="16" y2="6" />
+                    <line x1="8" y1="2" x2="8" y2="6" />
+                    <line x1="3" y1="10" x2="21" y2="10" />
+                  </svg>
+                </div>
               </div>
-              <p className="text-xs text-gray-500 mt-1.5 truncate">
-                {data.systemSummary.imporTerakhir
-                  ? `${data.systemSummary.imporTerakhir.baris_berhasil} berhasil, ${data.systemSummary.imporTerakhir.baris_gagal} gagal`
-                  : 'Belum ada impor presensi'}
+              <div className="text-3xl font-extrabold text-slate-900 mt-2.5 tabular-nums">
+                {data.systemSummary.kepanitiaanAktif}
+              </div>
+              <p className="text-xs text-slate-500 mt-1.5">
+                {data.systemSummary.kepanitiaanSelesai} selesai dari {data.systemSummary.kepanitiaanTotal}
               </p>
             </button>
 
             <button
               type="button"
-              onClick={() => openDrilldown('Aktivitas Audit Terbaru', 'audit', data.drilldown?.auditTrail)}
-              className="bg-white rounded-2xl border border-gray-200 hover:border-[#0F5132] p-5 text-left transition-all shadow-2xs cursor-pointer"
+              onClick={() => openDrilldown('Impor Presensi', 'impor', data.drilldown?.imporPresensi)}
+              className="group bg-white rounded-2xl border border-slate-200/80 hover:border-emerald-300 hover:shadow-md p-5 text-left transition-all cursor-pointer"
             >
-              <span className="text-xs font-bold uppercase tracking-wide text-gray-500">Aktivitas Audit Trail</span>
-              <div className="text-3xl font-extrabold text-[#0F5132] mt-2">{data.recentAudit?.length || 0}</div>
-              <p className="text-xs text-gray-500 mt-1.5">Log transaksi terbaru • Klik untuk detail</p>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-500">Impor Presensi</span>
+                <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center">
+                  <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M12 16V4M7 9l5-5 5 5M4 20h16" />
+                  </svg>
+                </div>
+              </div>
+              <div className="text-2xl font-extrabold text-slate-900 mt-3 truncate font-['Manrope']">
+                {data.systemSummary.imporTerakhir ? data.systemSummary.imporTerakhir.periode : '—'}
+              </div>
+              <p className="text-xs text-slate-500 mt-1.5 truncate">
+                {data.systemSummary.imporTerakhir
+                  ? `${data.systemSummary.imporTerakhir.baris_berhasil} sesi berhasil`
+                  : 'Belum ada impor'}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openDrilldown('Audit Trail', 'audit', data.drilldown?.auditTrail)}
+              className="group bg-white rounded-2xl border border-slate-200/80 hover:border-emerald-300 hover:shadow-md p-5 text-left transition-all cursor-pointer"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-500">Log Aktivitas</span>
+                <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-700 flex items-center justify-center">
+                  <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+                  </svg>
+                </div>
+              </div>
+              <div className="text-3xl font-extrabold text-slate-900 mt-2.5 tabular-nums">
+                {data.recentAudit?.length || 0}
+              </div>
+              <p className="text-xs text-slate-500 mt-1.5">Aktivitas terbaru</p>
             </button>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Distribusi Role */}
-            <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xs">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-base font-bold text-[#0B1C30]">Distribusi Pengguna per Role</h2>
-                <span className="text-xs text-gray-500">
-                  {data.systemSummary.totalUnit} Unit • {data.systemSummary.totalJabatan} Jabatan
+            <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs">
+              <div className="flex items-center justify-between mb-5">
+                <h2 className="text-sm font-bold text-slate-900">Distribusi Pengguna</h2>
+                <span className="text-xs font-medium text-slate-400">
+                  {data.systemSummary.totalUnit} Unit · {data.systemSummary.totalJabatan} Jabatan
                 </span>
               </div>
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-3.5">
                 {(data.usersByRole || []).map((r) => {
-                  const maxVal = Math.max(1, ...(data.usersByRole || []).map((x) => x.total));
-                  const pct = Math.round((r.total / maxVal) * 100);
+                  const totalAll = Math.max(1, (data.usersByRole || []).reduce((s, x) => s + x.total, 0));
+                  const pct = Math.round((r.total / totalAll) * 100);
                   return (
-                    <div key={r.roleId} className="flex flex-col gap-1">
-                      <div className="flex justify-between text-xs font-semibold text-gray-700">
-                        <span>{r.roleName}</span>
-                        <span className="text-[#0F5132]">{r.total} akun</span>
+                    <div key={r.roleId} className="flex flex-col gap-1.5">
+                      <div className="flex justify-between text-xs">
+                        <span className="font-semibold text-slate-700">{r.roleName}</span>
+                        <span className="font-bold text-slate-900">
+                          {r.total} <span className="text-slate-400 font-normal">({pct}%)</span>
+                        </span>
                       </div>
-                      <div className="w-full h-2.5 bg-gray-100 rounded-full overflow-hidden">
-                        <div className="h-full bg-[#0F5132] rounded-full" style={{ width: `${pct}%` }} />
+                      <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-gradient-to-r from-[#0F5132] to-emerald-500 rounded-full transition-all"
+                          style={{ width: `${Math.max(4, pct)}%` }}
+                        />
                       </div>
                     </div>
                   );
@@ -270,37 +364,37 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
             </div>
 
             {/* Audit Trail Terbaru */}
-            <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xs flex flex-col">
+            <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs flex flex-col">
               <div className="flex items-center justify-between mb-4">
-                <h2 className="text-base font-bold text-[#0B1C30]">Aktivitas Terbaru (Audit Trail)</h2>
+                <h2 className="text-sm font-bold text-slate-900">Aktivitas Sistem Terbaru</h2>
                 {onNavigate && (
                   <button
                     type="button"
                     onClick={() => onNavigate('Audit Trail')}
                     className="text-xs font-bold text-[#0F5132] hover:underline cursor-pointer"
                   >
-                    Buka Audit Trail Lengkap →
+                    Lihat Semua →
                   </button>
                 )}
               </div>
-              {(!data.recentAudit || data.recentAudit.length === 0) ? (
-                <p className="text-sm text-gray-500 py-8 text-center">Belum ada aktivitas audit tercatat.</p>
+              {!data.recentAudit || data.recentAudit.length === 0 ? (
+                <p className="text-xs text-slate-400 py-10 text-center">Belum ada aktivitas tercatat.</p>
               ) : (
-                <div className="divide-y divide-gray-100 max-h-80 overflow-y-auto">
+                <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto pr-1">
                   {data.recentAudit.map((a) => (
-                    <div key={a.id_aktivitas} className="py-2.5 flex items-start justify-between gap-3">
+                    <div key={a.id_aktivitas} className="py-3 flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="px-2 py-0.5 rounded bg-emerald-50 text-[#0F5132] text-[10px] font-bold">
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200/60 text-[#0F5132] text-[10px] font-bold">
                             {a.jenis_aktivitas}
                           </span>
-                          <span className="text-xs font-semibold text-[#0B1C30] truncate">
+                          <span className="text-xs font-semibold text-slate-900 truncate">
                             {a.nama_pengguna || 'Sistem'}
                           </span>
                         </div>
-                        <p className="text-xs text-gray-500 mt-0.5 line-clamp-2">{a.keterangan || a.objek_diubah}</p>
+                        <p className="text-xs text-slate-500 mt-1 line-clamp-1">{a.keterangan || a.objek_diubah}</p>
                       </div>
-                      <span className="text-[11px] text-gray-400 shrink-0">{formatDateTime(a.waktu)}</span>
+                      <span className="text-[11px] text-slate-400 shrink-0">{formatDateTime(a.waktu)}</span>
                     </div>
                   ))}
                 </div>
@@ -315,136 +409,192 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
       {/* ============================================================ */}
       {!loading && !error && data && !data.isEmpty && data.roleKey !== 'superadmin' && (
         <>
-          {/* Summary Cards (Clickable for Drill-Down) */}
+          {/* 4 Modern KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <button
               type="button"
-              onClick={() => openDrilldown('Rincian Seluruh Penugasan', 'penugasan', data.drilldown?.penugasan)}
-              className="bg-white rounded-2xl border border-gray-200 hover:border-[#0F5132] p-5 text-left transition-all shadow-2xs cursor-pointer"
+              onClick={() => openDrilldown('Seluruh Penugasan', 'penugasan', data.drilldown?.penugasan)}
+              className="bg-white rounded-2xl border border-slate-200/80 hover:border-emerald-300 hover:shadow-md p-5 text-left transition-all cursor-pointer"
             >
-              <span className="text-xs font-bold uppercase tracking-wide text-gray-500">Total Penugasan</span>
-              <div className="text-3xl font-extrabold text-[#0B1C30] mt-2">{data.penugasanSummary.total}</div>
-              <p className="text-xs text-[#0F5132] font-semibold mt-1.5">
-                {data.penugasanSummary.selesai} selesai • Rata progres {data.penugasanSummary.rataProgres}%
-              </p>
-              <span className="text-[11px] text-gray-400 block mt-1">Klik untuk drill-down →</span>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-500">Total Penugasan</span>
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 text-[#0F5132] flex items-center justify-center">
+                  <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M9 11l3 3L22 4" />
+                    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                  </svg>
+                </div>
+              </div>
+              <div className="text-3xl font-extrabold text-slate-900 mt-2.5 tabular-nums">
+                {data.penugasanSummary.total}
+              </div>
+              <div className="mt-2 flex items-center justify-between text-xs">
+                <span className="text-emerald-700 font-semibold">{data.penugasanSummary.selesai} selesai</span>
+                <span className="text-slate-400">Progres {data.penugasanSummary.rataProgres}%</span>
+              </div>
             </button>
 
             <button
               type="button"
               onClick={() =>
                 openDrilldown(
-                  'Penugasan Aktif / Dalam Pengerjaan',
+                  'Penugasan Aktif',
                   'penugasan',
                   (data.drilldown?.penugasan || []).filter((t) =>
                     ['Ditugaskan', 'Diterima', 'Dikerjakan'].includes(t.status),
                   ),
                 )
               }
-              className="bg-white rounded-2xl border border-gray-200 hover:border-[#0F5132] p-5 text-left transition-all shadow-2xs cursor-pointer"
+              className="bg-white rounded-2xl border border-slate-200/80 hover:border-amber-300 hover:shadow-md p-5 text-left transition-all cursor-pointer"
             >
-              <span className="text-xs font-bold uppercase tracking-wide text-gray-500">Penugasan Aktif</span>
-              <div className="text-3xl font-extrabold text-amber-700 mt-2">{data.penugasanSummary.aktif}</div>
-              <p className="text-xs text-gray-500 mt-1.5">
-                {data.penugasanSummary.mendekatiTenggat} mendekati / lewat tenggat (≤ 7 hari)
-              </p>
-              <span className="text-[11px] text-gray-400 block mt-1">Klik untuk drill-down →</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openDrilldown('Rincian Logbook Kegiatan', 'logbook', data.drilldown?.logbook)}
-              className="bg-white rounded-2xl border border-gray-200 hover:border-[#0F5132] p-5 text-left transition-all shadow-2xs cursor-pointer"
-            >
-              <span className="text-xs font-bold uppercase tracking-wide text-gray-500">Logbook Tervalidasi</span>
-              <div className="text-3xl font-extrabold text-[#0F5132] mt-2">
-                {data.logbookSummary.perStatus?.Tervalidasi || 0}
-                <span className="text-base font-semibold text-gray-400"> / {data.logbookSummary.total}</span>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-500">Penugasan Aktif</span>
+                <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                  <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <circle cx="12" cy="12" r="10" />
+                    <polyline points="12 6 12 12 16 14" />
+                  </svg>
+                </div>
               </div>
-              <p className="text-xs text-gray-500 mt-1.5">
-                {data.logbookSummary.perStatus?.Diajukan || 0} diajukan •{' '}
-                {data.logbookSummary.perStatus?.['Perlu Perbaikan'] || 0} perlu perbaikan
-              </p>
-              <span className="text-[11px] text-gray-400 block mt-1">Klik untuk drill-down →</span>
+              <div className="text-3xl font-extrabold text-slate-900 mt-2.5 tabular-nums">
+                {data.penugasanSummary.aktif}
+              </div>
+              <div className="mt-2 text-xs text-amber-700 font-medium">
+                {data.penugasanSummary.mendekatiTenggat} mendekati tenggat
+              </div>
             </button>
 
             <button
               type="button"
-              onClick={() => openDrilldown('Rincian Sesi Presensi', 'presensi', data.drilldown?.presensi)}
-              className="bg-white rounded-2xl border border-gray-200 hover:border-[#0F5132] p-5 text-left transition-all shadow-2xs cursor-pointer"
+              onClick={() => openDrilldown('Logbook Kegiatan', 'logbook', data.drilldown?.logbook)}
+              className="bg-white rounded-2xl border border-slate-200/80 hover:border-emerald-300 hover:shadow-md p-5 text-left transition-all cursor-pointer"
             >
-              <span className="text-xs font-bold uppercase tracking-wide text-gray-500">Kehadiran Presensi</span>
-              <div className="text-3xl font-extrabold text-[#0B1C30] mt-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-500">Logbook Tervalidasi</span>
+                <div className="w-9 h-9 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center">
+                  <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                    <path d="m9 12 2 2 4-4" />
+                  </svg>
+                </div>
+              </div>
+              <div className="text-3xl font-extrabold text-slate-900 mt-2.5 tabular-nums">
+                {data.logbookSummary.perStatus?.Tervalidasi || 0}
+                <span className="text-sm font-semibold text-slate-400"> / {data.logbookSummary.total}</span>
+              </div>
+              <div className="mt-2 text-xs text-slate-500">
+                {data.logbookSummary.perStatus?.Diajukan || 0} menunggu ·{' '}
+                {data.logbookSummary.perStatus?.['Perlu Perbaikan'] || 0} revisi
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openDrilldown('Sesi Presensi', 'presensi', data.drilldown?.presensi)}
+              className="bg-white rounded-2xl border border-slate-200/80 hover:border-sky-300 hover:shadow-md p-5 text-left transition-all cursor-pointer"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-500">Kehadiran Presensi</span>
+                <div className="w-9 h-9 rounded-xl bg-sky-50 text-sky-700 flex items-center justify-center">
+                  <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                    <circle cx="8.5" cy="7" r="4" />
+                    <polyline points="17 11 19 13 23 9" />
+                  </svg>
+                </div>
+              </div>
+              <div className="text-3xl font-extrabold text-slate-900 mt-2.5 tabular-nums">
                 {data.presensiSummary.rataKehadiranEvent}%
               </div>
-              <p className="text-xs text-gray-500 mt-1.5">
-                {data.presensiSummary.totalSesi} sesi ({data.presensiSummary.sesiSelesai} selesai)
-              </p>
-              <span className="text-[11px] text-gray-400 block mt-1">Klik untuk drill-down →</span>
+              <div className="mt-2 text-xs text-slate-500">
+                {data.presensiSummary.sesiSelesai}/{data.presensiSummary.totalSesi} sesi lengkap
+              </div>
             </button>
           </div>
 
-          {/* Grafik Distribusi Penugasan & Status Logbook */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xs">
-              <h2 className="text-base font-bold text-[#0B1C30] mb-4">Distribusi Penugasan per Status</h2>
-              <div className="flex flex-col gap-3">
-                {Object.entries(data.penugasanSummary.perStatus || {}).map(([st, count]) => {
-                  const maxCount = Math.max(1, ...Object.values(data.penugasanSummary.perStatus || {}));
-                  const pct = Math.round((count / maxCount) * 100);
-                  const barColor =
-                    st === 'Selesai' || st === 'Diverifikasi'
-                      ? 'bg-[#0F5132]'
-                      : st === 'Ditolak' || st === 'Dibatalkan'
-                      ? 'bg-red-500'
-                      : st === 'Ditugaskan'
-                      ? 'bg-amber-500'
-                      : 'bg-sky-600';
-                  return (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() =>
-                        openDrilldown(
-                          `Penugasan Status: ${st}`,
-                          'penugasan',
-                          (data.drilldown?.penugasan || []).filter((t) => t.status === st),
-                        )
-                      }
-                      className="flex flex-col gap-1 text-left group cursor-pointer"
-                    >
-                      <div className="flex justify-between text-xs font-semibold text-gray-700 group-hover:text-[#0F5132]">
-                        <span>{st}</span>
-                        <span>{count}</span>
-                      </div>
-                      <div className="w-full h-2.5 bg-gray-100 rounded-full overflow-hidden">
-                        <div className={`h-full rounded-full transition-all ${barColor}`} style={{ width: `${pct}%` }} />
-                      </div>
-                    </button>
-                  );
-                })}
+          {/* Visual Analytics Row: Donut Distribution + Logbook & Monthly Trend */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Donut + Breakdown Penugasan */}
+            <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs flex flex-col justify-between">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-sm font-bold text-slate-900">Distribusi Status Penugasan</h2>
+                <span className="text-xs font-semibold text-slate-400">{data.penugasanSummary.total} tugas</span>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-center gap-6 my-auto py-2">
+                <DonutChart
+                  centerValue={data.penugasanSummary.total}
+                  centerLabel="Tugas"
+                  segments={Object.entries(data.penugasanSummary.perStatus || {}).map(([st, count]) => ({
+                    label: st,
+                    value: count,
+                    color: statusColorHex(st),
+                  }))}
+                />
+
+                <div className="flex-1 w-full flex flex-col gap-2.5">
+                  {Object.entries(data.penugasanSummary.perStatus || {}).map(([st, count]) => {
+                    const maxCount = Math.max(1, data.penugasanSummary.total || 1);
+                    const pct = Math.round((count / maxCount) * 100);
+                    return (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() =>
+                          openDrilldown(
+                            `Penugasan: ${st}`,
+                            'penugasan',
+                            (data.drilldown?.penugasan || []).filter((t) => t.status === st),
+                          )
+                        }
+                        className="flex flex-col gap-1 text-left group cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="flex items-center gap-2 font-medium text-slate-600 group-hover:text-slate-900">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: statusColorHex(st) }}
+                            />
+                            {st}
+                          </span>
+                          <span className="font-bold text-slate-900">{count}</span>
+                        </div>
+                        <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all"
+                            style={{ width: `${pct}%`, backgroundColor: statusColorHex(st) }}
+                          />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
-            <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xs flex flex-col justify-between gap-5">
+            {/* Logbook Summary + Monthly Trend Bar Chart */}
+            <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs flex flex-col justify-between gap-6">
               <div>
-                <h2 className="text-base font-bold text-[#0B1C30] mb-4">Status Logbook Kinerja</h2>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="flex items-center justify-between mb-3.5">
+                  <h2 className="text-sm font-bold text-slate-900">Status Logbook</h2>
+                  <span className="text-xs font-semibold text-slate-400">{data.logbookSummary.total} entri</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {Object.entries(data.logbookSummary.perStatus || {}).map(([st, count]) => (
                     <button
                       key={st}
                       type="button"
                       onClick={() =>
                         openDrilldown(
-                          `Logbook Status: ${st}`,
+                          `Logbook: ${st}`,
                           'logbook',
                           (data.drilldown?.logbook || []).filter((lb) => lb.statusLabel === st),
                         )
                       }
-                      className="p-3.5 rounded-xl border border-gray-200 hover:border-[#0F5132] bg-gray-50/70 text-left cursor-pointer"
+                      className="p-3.5 rounded-xl border border-slate-200/80 hover:border-[#0F5132] bg-slate-50/60 hover:bg-emerald-50/40 text-left transition-all cursor-pointer"
                     >
-                      <span className="text-xs font-semibold text-gray-500">{st}</span>
-                      <div className="text-2xl font-extrabold text-[#0B1C30] mt-1">{count}</div>
+                      <span className="text-[11px] font-semibold text-slate-500 block truncate">{st}</span>
+                      <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">{count}</div>
                     </button>
                   ))}
                 </div>
@@ -452,10 +602,20 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
 
               {data.trenBulanan && data.trenBulanan.length > 0 && (
                 <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wide text-gray-500 mb-3">
-                    Tren Aktivitas Bulanan (Penugasan & Logbook)
-                  </h3>
-                  <div className="grid grid-cols-6 gap-2 items-end h-28 pt-2 border-b border-gray-100">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                      Tren Bulanan
+                    </h3>
+                    <div className="flex items-center gap-4 text-[11px] font-semibold text-slate-500">
+                      <span className="flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-xs bg-[#0F5132]" /> Penugasan
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-xs bg-emerald-400" /> Logbook
+                      </span>
+                    </div>
+                  </div>
+                  <div className="relative grid grid-cols-6 gap-3 items-end h-32 pt-4 px-2 border-b border-slate-100 bg-[linear-gradient(to_bottom,#f1f5f9_1px,transparent_1px)] bg-[length:100%_32px]">
                     {data.trenBulanan.map((item) => {
                       const maxVal = Math.max(
                         1,
@@ -464,31 +624,23 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
                       const hTask = Math.max(8, Math.round((item.penugasan / maxVal) * 100));
                       const hLb = Math.max(8, Math.round((item.logbook / maxVal) * 100));
                       return (
-                        <div key={item.bulan} className="flex flex-col items-center gap-1 h-full justify-end">
-                          <div className="flex items-end gap-1 h-20">
+                        <div key={item.bulan} className="flex flex-col items-center gap-1.5 h-full justify-end">
+                          <div className="flex items-end gap-1.5 h-24">
                             <div
                               title={`Penugasan: ${item.penugasan}`}
-                              className="w-3 bg-[#0F5132] rounded-t"
+                              className="w-3.5 bg-gradient-to-t from-[#0F5132] to-emerald-700 rounded-t-md transition-all"
                               style={{ height: `${hTask}%` }}
                             />
                             <div
                               title={`Logbook: ${item.logbook}`}
-                              className="w-3 bg-emerald-400 rounded-t"
+                              className="w-3.5 bg-gradient-to-t from-emerald-400 to-teal-300 rounded-t-md transition-all"
                               style={{ height: `${hLb}%` }}
                             />
                           </div>
-                          <span className="text-[10px] font-semibold text-gray-500">{item.bulan.slice(5)}</span>
+                          <span className="text-[11px] font-semibold text-slate-500 pb-1">{item.bulan.slice(5)}</span>
                         </div>
                       );
                     })}
-                  </div>
-                  <div className="flex items-center gap-4 mt-2 text-[11px] text-gray-500">
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-xs bg-[#0F5132]" /> Penugasan
-                    </span>
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-xs bg-emerald-400" /> Logbook
-                    </span>
                   </div>
                 </div>
               )}
@@ -497,52 +649,64 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
 
           {/* Tabel Ringkas Kinerja Pegawai (untuk pimpinan) */}
           {['dekan', 'kepalaKantor', 'kasi'].includes(data.roleKey) && data.distribusiPegawai?.length > 0 && (
-            <div className="bg-white rounded-2xl border border-gray-200 shadow-2xs overflow-hidden">
-              <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-                <div>
-                  <h2 className="text-base font-bold text-[#0B1C30]">Ringkasan Kinerja & Beban Kerja Pegawai</h2>
-                  <p className="text-xs text-gray-500">
-                    Menampilkan {data.distribusiPegawai.length} pegawai dalam lingkup wewenang Anda.
-                  </p>
-                </div>
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                <h2 className="text-sm font-bold text-slate-900">
+                  Kinerja &amp; Beban Kerja Pegawai ({data.distribusiPegawai.length})
+                </h2>
                 {onNavigate && (
                   <button
                     type="button"
                     onClick={() => onNavigate('rekap')}
-                    className="px-3.5 py-2 rounded-xl bg-[#DCFCE7] text-[#0F5132] hover:bg-[#BBF7D0] text-xs font-bold cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-xl bg-emerald-50 text-[#0F5132] hover:bg-emerald-100 text-xs font-bold transition-colors cursor-pointer"
                   >
-                    Buka Rekap Lengkap →
+                    Rekap Lengkap →
                   </button>
                 )}
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead className="bg-gray-50 text-left text-xs font-bold text-gray-500 uppercase">
+                  <thead className="bg-slate-50/80 text-left text-[11px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200/70">
                     <tr>
-                      <th className="px-5 py-3">Pegawai</th>
-                      <th className="px-4 py-3">Unit / Jabatan</th>
-                      <th className="px-4 py-3 text-center">Tugas Aktif</th>
-                      <th className="px-4 py-3 text-center">Progres</th>
-                      <th className="px-4 py-3 text-center">Logbook Valid</th>
-                      <th className="px-4 py-3 text-center">Beban Kerja</th>
+                      <th className="px-6 py-3.5">Pegawai</th>
+                      <th className="px-4 py-3.5">Jabatan &amp; Unit</th>
+                      <th className="px-4 py-3.5 text-center">Tugas Aktif</th>
+                      <th className="px-4 py-3.5">Progres</th>
+                      <th className="px-4 py-3.5 text-center">Logbook Valid</th>
+                      <th className="px-6 py-3.5 text-right">Beban Kerja</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100">
+                  <tbody className="divide-y divide-slate-100 text-xs">
                     {data.distribusiPegawai.map((emp) => (
-                      <tr key={emp.id_pengguna} className="hover:bg-gray-50/70">
-                        <td className="px-5 py-3 font-semibold text-[#0B1C30]">{emp.nama}</td>
-                        <td className="px-4 py-3 text-xs text-gray-600">
-                          <div>{emp.jabatan}</div>
-                          <div className="text-gray-400">{emp.unit}</div>
+                      <tr key={emp.id_pengguna} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="px-6 py-3.5">
+                          <div className="flex items-center gap-3">
+                            <div className="w-8 h-8 rounded-full bg-emerald-50 text-[#0F5132] font-bold text-[11px] flex items-center justify-center shrink-0">
+                              {getInitials(emp.nama)}
+                            </div>
+                            <span className="font-bold text-slate-900 text-[13px]">{emp.nama}</span>
+                          </div>
                         </td>
-                        <td className="px-4 py-3 text-center font-semibold">{emp.tugas_aktif}</td>
-                        <td className="px-4 py-3 text-center">
-                          <span className="font-semibold text-[#0F5132]">{emp.rata_progres}%</span>
+                        <td className="px-4 py-3.5 text-slate-600">
+                          <div className="font-medium text-slate-800">{emp.jabatan}</div>
+                          <div className="text-[11px] text-slate-400">{emp.unit}</div>
                         </td>
-                        <td className="px-4 py-3 text-center">
+                        <td className="px-4 py-3.5 text-center font-bold text-slate-800">{emp.tugas_aktif}</td>
+                        <td className="px-4 py-3.5 w-40">
+                          <div className="flex items-center gap-2">
+                            <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-[#0F5132] rounded-full"
+                                style={{ width: `${emp.rata_progres || 0}%` }}
+                              />
+                            </div>
+                            <span className="font-bold text-[#0F5132] w-9 text-right">{emp.rata_progres}%</span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 text-center font-semibold text-slate-700">
                           {emp.logbook_tervalidasi} / {emp.total_logbook}
                         </td>
-                        <td className="px-4 py-3 text-center">
+                        <td className="px-6 py-3.5 text-right">
                           <WorkloadBadge kategori={emp.kategori_beban} isOverload={emp.is_overload} />
                         </td>
                       </tr>
@@ -557,21 +721,16 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
 
       {/* Drill-down Modal */}
       {drilldownModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4">
-          <div className="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden">
-            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F5132]">
-                  DRILL-DOWN DASHBOARD
-                </span>
-                <h3 className="text-lg font-bold text-[#0B1C30]">
-                  {drilldownModal.title} ({drilldownModal.items.length})
-                </h3>
-              </div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">
+                {drilldownModal.title} ({drilldownModal.items.length})
+              </h3>
               <button
                 type="button"
                 onClick={() => setDrilldownModal(null)}
-                className="w-8 h-8 rounded-lg hover:bg-gray-100 text-gray-500 font-bold cursor-pointer"
+                className="w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-500 font-bold cursor-pointer"
               >
                 ✕
               </button>
@@ -579,47 +738,46 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
 
             <div className="p-6 overflow-y-auto flex-1">
               {drilldownModal.items.length === 0 ? (
-                <p className="text-center text-sm text-gray-500 py-8">Belum ada data pada kategori ini.</p>
+                <p className="text-center text-xs text-slate-400 py-8">Belum ada data pada kategori ini.</p>
               ) : drilldownModal.type === 'penugasan' ? (
-                <div className="flex flex-col gap-3">
+                <div className="flex flex-col gap-2.5">
                   {drilldownModal.items.map((t) => (
-                    <div key={t.id_penugasan} className="p-4 rounded-xl border border-gray-200 bg-gray-50/50">
+                    <div key={t.id_penugasan} className="p-4 rounded-xl border border-slate-200/80 bg-slate-50/50">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <span className="text-xs font-bold text-[#0F5132]">
-                          #PN-{String(t.id_penugasan).padStart(3, '0')} • {t.nama_penerima} ({t.unit_penerima})
+                          #PN-{String(t.id_penugasan).padStart(3, '0')} · {t.nama_penerima} ({t.unit_penerima})
                         </span>
-                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-900">
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
                           {t.status} ({t.persen_progres || 0}%)
                         </span>
                       </div>
-                      <p className="text-sm text-[#0B1C30] font-medium mt-1">{t.deskripsi}</p>
-                      <p className="text-xs text-gray-500 mt-1">
-                        Prioritas: <strong>{t.prioritas}</strong> • Tenggat: <strong>{formatDate(t.tenggat)}</strong> •
-                        Pemberi: {t.nama_pemberi}
+                      <p className="text-sm text-slate-900 font-semibold mt-1">{t.deskripsi}</p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Prioritas {t.prioritas} · Tenggat {formatDate(t.tenggat)} · Pemberi: {t.nama_pemberi}
                       </p>
                     </div>
                   ))}
                 </div>
               ) : drilldownModal.type === 'logbook' ? (
-                <div className="flex flex-col gap-3">
+                <div className="flex flex-col gap-2.5">
                   {drilldownModal.items.map((lb) => (
-                    <div key={lb.id_logbook} className="p-4 rounded-xl border border-gray-200 bg-gray-50/50">
+                    <div key={lb.id_logbook} className="p-4 rounded-xl border border-slate-200/80 bg-slate-50/50">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <span className="text-xs font-bold text-[#0F5132]">
-                          {formatDate(lb.tgl_kegiatan)} • {lb.nama_pegawai}
+                          {formatDate(lb.tgl_kegiatan)} · {lb.nama_pegawai}
                         </span>
-                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-900">
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-800 border border-sky-200">
                           {lb.statusLabel || lb.status}
                         </span>
                       </div>
-                      <p className="text-sm font-semibold text-[#0B1C30] mt-1">{lb.judul || lb.kategori}</p>
-                      <p className="text-xs text-gray-600 mt-0.5">{lb.uraian}</p>
+                      <p className="text-sm font-semibold text-slate-900 mt-1">{lb.judul || lb.kategori}</p>
+                      <p className="text-xs text-slate-600 mt-0.5">{lb.uraian}</p>
                     </div>
                   ))}
                 </div>
               ) : drilldownModal.type === 'presensi' ? (
                 <table className="w-full text-xs">
-                  <thead className="bg-gray-50 text-left font-bold text-gray-600">
+                  <thead className="bg-slate-50 text-left font-bold text-slate-500 uppercase">
                     <tr>
                       <th className="p-2.5">Tanggal</th>
                       <th className="p-2.5">Pegawai</th>
@@ -629,11 +787,11 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
                       <th className="p-2.5">Event</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100">
+                  <tbody className="divide-y divide-slate-100">
                     {drilldownModal.items.map((pr) => (
                       <tr key={pr.id_presensi}>
                         <td className="p-2.5">{formatDate(pr.tgl_sesi)}</td>
-                        <td className="p-2.5 font-semibold">{pr.nama_pegawai}</td>
+                        <td className="p-2.5 font-semibold text-slate-900">{pr.nama_pegawai}</td>
                         <td className="p-2.5">{pr.unit}</td>
                         <td className="p-2.5">{pr.mode_kerja}</td>
                         <td className="p-2.5">{pr.status_sesi}</td>
@@ -646,7 +804,7 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
                 </table>
               ) : drilldownModal.type === 'akun' ? (
                 <table className="w-full text-xs">
-                  <thead className="bg-gray-50 text-left font-bold text-gray-600">
+                  <thead className="bg-slate-50 text-left font-bold text-slate-500 uppercase">
                     <tr>
                       <th className="p-2.5">Nama</th>
                       <th className="p-2.5">Username</th>
@@ -655,10 +813,10 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
                       <th className="p-2.5">Unit</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100">
+                  <tbody className="divide-y divide-slate-100">
                     {drilldownModal.items.map((a) => (
                       <tr key={a.id_pengguna}>
-                        <td className="p-2.5 font-semibold">{a.nama}</td>
+                        <td className="p-2.5 font-semibold text-slate-900">{a.nama}</td>
                         <td className="p-2.5">{a.username}</td>
                         <td className="p-2.5">{a.nama_role}</td>
                         <td className="p-2.5">{a.nama_jabatan}</td>
@@ -670,16 +828,15 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
               ) : drilldownModal.type === 'kepanitiaan' ? (
                 <div className="flex flex-col gap-2.5">
                   {drilldownModal.items.map((k) => (
-                    <div key={k.id_kepanitiaan} className="p-3.5 rounded-xl border border-gray-200">
+                    <div key={k.id_kepanitiaan} className="p-3.5 rounded-xl border border-slate-200">
                       <div className="flex justify-between">
-                        <span className="font-bold text-sm text-[#0B1C30]">{k.nama_kegiatan}</span>
-                        <span className="text-xs font-bold px-2 py-0.5 rounded bg-emerald-100 text-[#0F5132]">
+                        <span className="font-bold text-sm text-slate-900">{k.nama_kegiatan}</span>
+                        <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-[#0F5132]">
                           {k.status_kepanitiaan}
                         </span>
                       </div>
-                      <p className="text-xs text-gray-500 mt-1">
-                        Periode: {formatDate(k.periode_mulai)} s.d. {formatDate(k.periode_selesai)} • {k.jumlah_anggota}{' '}
-                        anggota
+                      <p className="text-xs text-slate-500 mt-1">
+                        {formatDate(k.periode_mulai)} – {formatDate(k.periode_selesai)} · {k.jumlah_anggota} anggota
                       </p>
                     </div>
                   ))}
@@ -687,10 +844,10 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
               ) : drilldownModal.type === 'impor' ? (
                 <div className="flex flex-col gap-2.5">
                   {drilldownModal.items.map((im) => (
-                    <div key={im.id_impor} className="p-3.5 rounded-xl border border-gray-200">
-                      <div className="font-bold text-sm text-[#0B1C30]">{im.nama_berkas}</div>
-                      <p className="text-xs text-gray-500 mt-1">
-                        Periode: {im.periode} • Berhasil: {im.baris_berhasil} • Gagal: {im.baris_gagal} •{' '}
+                    <div key={im.id_impor} className="p-3.5 rounded-xl border border-slate-200">
+                      <div className="font-bold text-sm text-slate-900">{im.nama_berkas}</div>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Periode {im.periode} · Berhasil {im.baris_berhasil} · Gagal {im.baris_gagal} ·{' '}
                         {formatDateTime(im.waktu_impor)}
                       </p>
                     </div>
@@ -699,12 +856,12 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
               ) : (
                 <div className="flex flex-col gap-2.5">
                   {drilldownModal.items.map((a) => (
-                    <div key={a.id_aktivitas} className="p-3.5 rounded-xl border border-gray-200">
+                    <div key={a.id_aktivitas} className="p-3.5 rounded-xl border border-slate-200">
                       <div className="flex justify-between">
                         <span className="font-bold text-xs text-[#0F5132]">{a.jenis_aktivitas}</span>
-                        <span className="text-xs text-gray-400">{formatDateTime(a.waktu)}</span>
+                        <span className="text-xs text-slate-400">{formatDateTime(a.waktu)}</span>
                       </div>
-                      <p className="text-xs text-[#0B1C30] mt-1">{a.keterangan || a.objek_diubah}</p>
+                      <p className="text-xs text-slate-900 mt-1">{a.keterangan || a.objek_diubah}</p>
                     </div>
                   ))}
                 </div>

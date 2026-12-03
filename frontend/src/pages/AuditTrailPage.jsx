@@ -103,24 +103,12 @@ export default function AuditTrailPage({ user }) {
   return (
     <div className="p-4 md:p-6 max-w-7xl mx-auto w-full flex flex-col gap-5">
       {/* Header */}
-      <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xs flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[11px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#0F5132]">
-              UC-25 • Audit Trail Sistem
-            </span>
-            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-              🔒 Read-Only / Immutable
-            </span>
-          </div>
-          <h1 className="text-2xl font-bold text-[#0B1C30] mt-1.5">Jurnal Audit Trail Aktivitas Sistem</h1>
-          <p className="text-sm text-gray-500 mt-0.5">
-            Catatan transaksi sistem bersifat <strong>immutable</strong> (hanya baca, tidak dapat diubah atau dihapus).
-          </p>
-        </div>
-        <div className="text-right">
-          <div className="text-xs text-gray-500">Total Catatan Tercatat</div>
-          <div className="text-2xl font-extrabold text-[#0F5132]">{pagination.total}</div>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">Audit Trail</h1>
+          <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/70 text-[#0F5132] text-[11px] font-bold">
+            {pagination.total} entri
+          </span>
         </div>
       </div>
 
@@ -240,11 +228,8 @@ export default function AuditTrailPage({ user }) {
         {loading ? (
           <div className="p-10 text-center text-sm text-gray-500">Memuat jurnal Audit Trail...</div>
         ) : rows.length === 0 ? (
-          <div className="p-12 text-center">
-            <h3 className="text-base font-bold text-[#0B1C30]">Belum ada catatan audit</h3>
-            <p className="text-sm text-gray-500 mt-1">
-              Tidak ditemukan aktivitas sistem yang cocok dengan filter terpilih.
-            </p>
+          <div className="p-12 text-center text-xs text-slate-400">
+            Belum ada catatan audit pada filter ini.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -333,9 +318,9 @@ export default function AuditTrailPage({ user }) {
             <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F5132]">
-                  DETAIL AUDIT TRAIL #{selectedDetail.id_aktivitas} • READ-ONLY
+                  AUDIT #{selectedDetail.id_aktivitas}
                 </span>
-                <h3 className="text-lg font-bold text-[#0B1C30]">{selectedDetail.jenis_aktivitas}</h3>
+                <h3 className="text-base font-bold text-slate-900">{selectedDetail.jenis_aktivitas}</h3>
               </div>
               <button
                 type="button"

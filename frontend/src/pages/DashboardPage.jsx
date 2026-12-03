@@ -10,7 +10,6 @@ export default function DashboardPage({ role, activeMenu, setActiveMenu, onLogou
   const [collapsed, setCollapsed] = useState(false)
   const [summary, setSummary] = useState(emptySummary)
   const [error, setError] = useState('')
-  const [period, setPeriod] = useState('30 hari')
 
   useEffect(() => {
     getDashboardSummary()
@@ -20,35 +19,22 @@ export default function DashboardPage({ role, activeMenu, setActiveMenu, onLogou
 
   const roleUsers = summary.usersByRole.find((item) => item.roleName === role.label)?.total || 0
   const metrics = [
-    { label: 'Pengguna terdaftar', value: role.roleKey === 'superadmin' ? summary.totalUsers : roleUsers, note: 'Data dari database', icon: 'users' },
-    { label: 'Unit kerja', value: summary.totalUnits, note: 'Unit aktif', icon: 'briefcase' },
+    { label: 'Pengguna Terdaftar', value: role.roleKey === 'superadmin' ? summary.totalUsers : roleUsers, note: 'Akun aktif', icon: 'users' },
+    { label: 'Unit Kerja', value: summary.totalUnits, note: 'Struktur aktif', icon: 'briefcase' },
     { label: 'Jabatan', value: summary.totalPositions, note: 'Jabatan terdaftar', icon: 'activity' },
-    { label: 'Role sistem', value: summary.totalRoles, note: 'Role tersedia', icon: 'shield' },
+    { label: 'Role Sistem', value: summary.totalRoles, note: 'Hak akses', icon: 'shield' },
   ]
 
   return (
     <div className={`app-shell ${collapsed ? 'sidebar-collapsed' : ''}`}>
       <Sidebar role={role} collapsed={collapsed} setCollapsed={setCollapsed} activeMenu={activeMenu} setActiveMenu={setActiveMenu} onLogout={onLogout} />
       <div className="main-area">
-        <Topbar role={role} setCollapsed={setCollapsed} activeMenu={activeMenu} />
+        <Topbar role={role} setCollapsed={setCollapsed} activeMenu={activeMenu} onLogout={onLogout} />
         <main className="dashboard-content">
           {page || (
             <section className="page-section">
               <div className="page-heading">
-                <div>
-                  <h1>Dashboard</h1>
-                  <p>Ringkasan data sistem dan pengguna yang tersimpan.</p>
-                </div>
-                <div className="toolbar-inline">
-                  <label className="field-inline">
-                    <span>Filter</span>
-                    <select value={period} onChange={(event) => setPeriod(event.target.value)}>
-                      <option value="7 hari">7 hari</option>
-                      <option value="30 hari">30 hari</option>
-                      <option value="90 hari">90 hari</option>
-                    </select>
-                  </label>
-                </div>
+                <h1>Dashboard</h1>
               </div>
 
               {error && <div className="page-message error-message">{error}</div>}
@@ -58,25 +44,7 @@ export default function DashboardPage({ role, activeMenu, setActiveMenu, onLogou
               <div className="panel-grid">
                 <div className="data-panel">
                   <div className="panel-header">
-                    <h3>Performa sistem</h3>
-                    <span>7 hari terakhir</span>
-                  </div>
-                  <div className="chart-placeholder">
-                    <div className="chart-bars">
-                      <span style={{ height: '42%' }} />
-                      <span style={{ height: '58%' }} />
-                      <span style={{ height: '51%' }} />
-                      <span style={{ height: '68%' }} />
-                      <span style={{ height: '80%' }} />
-                      <span style={{ height: '74%' }} />
-                      <span style={{ height: '92%' }} />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="data-panel">
-                  <div className="panel-header">
-                    <h3>Distribusi role</h3>
+                    <h3>Distribusi Pengguna per Role</h3>
                     <span>Aktif</span>
                   </div>
                   <ul className="role-list">

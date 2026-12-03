@@ -95,13 +95,8 @@ export default function PantauTugasKepanitiaan({ idKepanitiaan, userId, anggota 
 
   return (
     <section className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-base font-bold text-[#0B1C30]">Progres Tugas Kepanitiaan</h2>
-          <p className="text-xs text-gray-500">
-            Tugas yang diberikan Ketua kepada anggota beserta progresnya (hanya baca).
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-base font-bold text-slate-900">Progres Tugas Kepanitiaan</h2>
         {canClose && !selesai && (
           <div className="flex flex-col items-end gap-1">
             <button
@@ -155,16 +150,16 @@ export default function PantauTugasKepanitiaan({ idKepanitiaan, userId, anggota 
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-gray-200 overflow-x-auto">
-        <div className="px-4 py-3 text-sm font-bold text-gray-800 border-b border-gray-100">Progres per Anggota</div>
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto">
+        <div className="px-4 py-3 text-sm font-bold text-slate-800 border-b border-slate-100">Progres per Anggota</div>
         <table className="w-full min-w-[640px] text-left text-xs">
-          <thead className="bg-[#004F28] text-white text-[11px]">
+          <thead className="bg-slate-50/80 border-b border-slate-200/70 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
             <tr>
-              <th className="px-3 py-3">Anggota</th>
-              <th className="px-3 py-3">Peran</th>
-              <th className="px-3 py-3 text-center">Tugas</th>
-              <th className="px-3 py-3 text-center">Selesai</th>
-              <th className="px-3 py-3 w-56">Rata-rata progres</th>
+              <th className="px-4 py-3.5">Anggota</th>
+              <th className="px-4 py-3.5">Peran</th>
+              <th className="px-4 py-3.5 text-center">Tugas</th>
+              <th className="px-4 py-3.5 text-center">Selesai</th>
+              <th className="px-4 py-3.5 w-56">Rata-rata progres</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100 text-gray-700">
@@ -186,17 +181,17 @@ export default function PantauTugasKepanitiaan({ idKepanitiaan, userId, anggota 
         </table>
       </div>
 
-      <div className="bg-white rounded-2xl border border-gray-200 overflow-x-auto">
-        <div className="px-4 py-3 text-sm font-bold text-gray-800 border-b border-gray-100">Daftar Tugas ({tugas.length})</div>
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto">
+        <div className="px-4 py-3 text-sm font-bold text-slate-800 border-b border-slate-100">Daftar Tugas ({tugas.length})</div>
         <table className="w-full min-w-[900px] text-left text-xs">
-          <thead className="bg-[#004F28] text-white text-[11px]">
+          <thead className="bg-slate-50/80 border-b border-slate-200/70 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
             <tr>
-              <th className="px-3 py-3">Penerima</th>
-              <th className="px-3 py-3">Tugas</th>
-              <th className="px-3 py-3">Diberikan oleh</th>
-              <th className="px-3 py-3">Prioritas / Tenggat</th>
-              <th className="px-3 py-3">Status</th>
-              <th className="px-3 py-3 w-48">Progres</th>
+              <th className="px-4 py-3.5">Penerima</th>
+              <th className="px-4 py-3.5">Tugas</th>
+              <th className="px-4 py-3.5">Diberikan oleh</th>
+              <th className="px-4 py-3.5">Prioritas / Tenggat</th>
+              <th className="px-4 py-3.5">Status</th>
+              <th className="px-4 py-3.5 w-48">Progres</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100 text-gray-700">

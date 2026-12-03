@@ -1,47 +1,45 @@
-.attendance-import-page .page-heading {
-  align-items: flex-end;
-}
-
 .attendance-upload-card {
   display: flex;
   align-items: center;
   gap: 16px;
   margin-bottom: 18px;
-  border: 1px dashed #b9d1c0;
-  border-radius: 12px;
-  background: #fbfdfb;
-  padding: 20px;
+  border: 1.5px dashed #A7F3D0;
+  border-radius: 18px;
+  background: #fff;
+  padding: 18px 20px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
 }
 
 .attendance-upload-icon {
   display: grid;
-  width: 48px;
-  height: 48px;
-  flex: 0 0 48px;
+  width: 46px;
+  height: 46px;
+  flex: 0 0 46px;
   place-items: center;
-  border-radius: 12px;
-  background: #eaf5ed;
-  color: #17613a;
+  border-radius: 13px;
+  background: #ECFDF5;
+  color: #0F5132;
 }
 
 .attendance-upload-copy {
   display: grid;
   flex: 1;
-  gap: 5px;
+  gap: 3px;
   min-width: 0;
 }
 
 .attendance-upload-copy strong {
   overflow: hidden;
-  color: #20372a;
-  font-size: 13px;
+  color: #0F172A;
+  font-size: 13.5px;
+  font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .attendance-upload-copy span {
-  color: #76847a;
-  font-size: 11px;
+  color: #64748B;
+  font-size: 12px;
 }
 
 .attendance-summary {
@@ -53,33 +51,35 @@
 
 .attendance-summary > div {
   display: grid;
-  gap: 8px;
-  border: 1px solid #e5eee7;
-  border-radius: 10px;
+  gap: 6px;
+  border: 1px solid #E2E8F0;
+  border-radius: 16px;
   background: #fff;
   padding: 16px 18px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
 }
 
 .attendance-summary span {
-  color: #718078;
-  font-size: 11px;
+  color: #64748B;
+  font-size: 11.5px;
+  font-weight: 600;
 }
 
 .attendance-summary strong {
-  color: #20372a;
-  font: 700 22px Manrope, sans-serif;
+  color: #0F172A;
+  font: 800 22px var(--font-sans);
 }
 
 .attendance-summary .attendance-valid-number {
-  color: #197244;
+  color: #0F5132;
 }
 
 .attendance-summary .attendance-warning-number {
-  color: #b4690e;
+  color: #D97706;
 }
 
 .attendance-summary .attendance-invalid-number {
-  color: #b44940;
+  color: #BE123C;
 }
 
 .attendance-table-panel {
@@ -91,41 +91,45 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 18px 20px;
+  padding: 16px 20px;
+  border-bottom: 1px solid #F1F5F9;
 }
 
 .attendance-table-heading h2 {
   margin: 0;
-  color: #20372a;
+  color: #0F172A;
   font-size: 15px;
+  font-weight: 700;
 }
 
 .attendance-table-heading p {
-  margin: 6px 0 0;
-  color: #76847a;
-  font-size: 11px;
+  margin: 3px 0 0;
+  color: #64748B;
+  font-size: 11.5px;
 }
 
 .attendance-table-tools {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .attendance-table-tools input,
 .attendance-table-tools select {
   height: 38px;
-  border: 1px solid #dfe9e2;
-  border-radius: 7px;
-  background: #fff;
-  padding: 0 10px;
-  color: #31483a;
-  font-size: 11px;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  background: #F8FAFC;
+  padding: 0 12px;
+  color: #0F172A;
+  font-size: 12px;
 }
 
-.attendance-table-tools input:disabled,
-.attendance-table-tools select:disabled {
-  background: #f7f9f7;
-  cursor: not-allowed;
+.attendance-table-tools input:focus,
+.attendance-table-tools select:focus {
+  outline: none;
+  background: #fff;
+  border-color: #0F5132;
 }
 
 .attendance-table-panel .table-scroll th,
@@ -143,46 +147,42 @@
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
-  padding: 5px 8px;
-  font-size: 10px;
+  padding: 4px 9px;
+  font-size: 10.5px;
   font-weight: 700;
 }
 
 .attendance-chip {
-  background: #eef4f0;
-  color: #355443;
+  background: #F1F5F9;
+  color: #334155;
 }
 
 .attendance-status.closed,
 .attendance-status.hadir,
 .attendance-validation.valid {
-  background: #e9f6ed;
-  color: #1f603e;
+  background: #ECFDF5;
+  border: 1px solid #A7F3D0;
+  color: #065F46;
 }
 
 .attendance-status.open,
 .attendance-validation.incomplete {
-  background: #fff5df;
-  color: #896116;
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  color: #B45309;
 }
 
 .attendance-status.unknown,
 .attendance-status.terlambat,
 .attendance-validation.invalid {
-  background: #fff0ef;
-  color: #a53d36;
-}
-
-.attendance-import-note {
-  border-top: 1px solid #edf2ee;
-  padding: 12px 18px;
-  color: #78867d;
-  font-size: 10px;
+  background: #FFF1F2;
+  border: 1px solid #FECDD3;
+  color: #BE123C;
 }
 
 .attendance-preview-box {
   margin-bottom: 18px;
-  border-color: #b7d7c2;
+  border-color: #A7F3D0;
 }
 
 .attendance-preview-scroll {
@@ -208,31 +208,23 @@
   right: 28px;
   border: 0;
   background: transparent;
-  color: #7d8e84;
+  color: #64748B;
   font-size: 14px;
   font-weight: 700;
   padding: 2px 5px;
-}
-
-.attendance-clear-date:hover {
-  color: #a53d36;
 }
 
 .attendance-back-link {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
   border: 0;
   background: transparent;
   padding: 0;
-  color: #196b3d;
+  color: #0F5132;
   font-size: 12px;
   font-weight: 700;
-}
-
-.attendance-back-link:hover {
-  text-decoration: underline;
 }
 
 @media (max-width: 760px) {
@@ -241,30 +233,8 @@
     align-items: stretch;
     flex-direction: column;
   }
-
-  .attendance-upload-card {
-    display: grid;
-    grid-template-columns: 48px 1fr;
-  }
-
-  .attendance-upload-card > button {
-    grid-column: 1 / -1;
-  }
-
   .attendance-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .attendance-summary > div {
-    padding: 12px;
-  }
-
-  .attendance-summary strong {
-    font-size: 18px;
-  }
-
-  .attendance-table-tools {
-    flex-direction: column;
+    gap: 10px;
   }
 }

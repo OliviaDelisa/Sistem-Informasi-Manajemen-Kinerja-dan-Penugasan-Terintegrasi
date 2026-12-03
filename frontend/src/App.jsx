@@ -174,7 +174,7 @@ function App() {
     const showKepanitiaanDekan = activeMenu === 'kepanitiaan' && user.roleKey === 'dekan'
     const showKepanitiaanSaya = activeMenu === 'kepanitiaan' && user.roleKey !== 'dekan'
     return (
-      <div className="flex min-h-screen bg-[#F8FAFC]">
+      <div className="flex min-h-screen bg-[#F4F7F5]">
         <PenugasanSidebar
           roleKey={user.roleKey}
           userPosition={user.position || role.label}
@@ -193,7 +193,7 @@ function App() {
             activeMenu={activeMenu}
             userName={user.name}
             userRole={user.position || role.label}
-            notificationCount={2}
+            userEmail={user.username}
             onLogout={handleLogout}
           />
           {activeMenu === 'dashboard' && (
@@ -243,16 +243,11 @@ function App() {
           {activeMenu === 'laporan' && (
             <LaporanPage user={user} />
           )}
-          {!['dashboard', 'penugasan', 'penugasan-masuk', 'riwayat', 'logbook', 'validasi-kepanitiaan', 'rekap', 'spk', 'disiplin', 'laporan'].includes(activeMenu) && !showKepanitiaanDekan && !showKepanitiaanSaya && (            <div className="p-12 flex flex-col items-center justify-center min-h-[400px] text-center">
-              <div className="w-16 h-16 rounded-2xl bg-[#DCFCE7] text-[#0F5132] flex items-center justify-center text-2xl mb-4 shadow-xs">
-                📁
-              </div>
-              <h2 className="text-xl font-bold text-[#0B1C30]">
-                Modul {activeMenu.charAt(0).toUpperCase() + activeMenu.slice(1)}
+          {!['dashboard', 'penugasan', 'penugasan-masuk', 'riwayat', 'logbook', 'validasi-kepanitiaan', 'rekap', 'spk', 'disiplin', 'laporan'].includes(activeMenu) && !showKepanitiaanDekan && !showKepanitiaanSaya && (
+            <div className="p-12 flex flex-col items-center justify-center min-h-[360px] text-center">
+              <h2 className="text-lg font-bold text-slate-900">
+                {activeMenu.charAt(0).toUpperCase() + activeMenu.slice(1)}
               </h2>
-              <p className="text-sm text-gray-500 mt-1 max-w-sm">
-                Silakan pilih menu <strong>Penugasan</strong> atau <strong>Riwayat Penugasan</strong> pada sidebar kiri.
-              </p>
               <button
                 onClick={() =>
                   setActiveMenu(
@@ -263,9 +258,9 @@ function App() {
                       : 'penugasan-masuk'
                   )
                 }
-                className="mt-4 px-4 py-2 rounded-lg bg-[#0F5132] text-white text-xs font-semibold hover:bg-[#14532D] shadow-xs cursor-pointer"
+                className="mt-4 px-4 py-2 rounded-xl bg-[#0F5132] text-white text-xs font-semibold hover:bg-[#14532D] shadow-xs cursor-pointer"
               >
-                Buka Modul Penugasan
+                Buka Modul Utama
               </button>
             </div>
           )}

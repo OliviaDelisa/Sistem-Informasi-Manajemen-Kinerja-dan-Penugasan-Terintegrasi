@@ -199,8 +199,8 @@ function TambahKepanitiaanModal({ userId, onClose, onSaved }) {
             )}
           </div>
 
-          <div className="border-t border-gray-200 pt-4 space-y-3">
-            <div className="font-bold text-gray-800">Struktur Kepanitiaan * <span className="font-normal text-gray-500">(masing-masing satu Ketua, Wakil Ketua, Sekretaris, Bendahara; minimal satu Anggota)</span></div>
+          <div className="border-t border-slate-100 pt-4 space-y-3">
+            <div className="font-bold text-slate-800">Struktur Kepanitiaan *</div>
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
               <select value={pickId} onChange={(e) => setPickId(e.target.value)} disabled={loadingCandidates} className={`${inputClass} bg-white sm:col-span-6`}>
                 <option value="">{loadingCandidates ? 'Memuat pengguna...' : 'Pilih anggota'}</option>
@@ -294,9 +294,6 @@ function TambahAnggotaModal({ userId, detail, onClose, onSaved }) {
           <button type="button" onClick={onClose} disabled={saving} className="text-xl font-bold px-1 disabled:opacity-60" aria-label="Tutup">×</button>
         </div>
         <div className="p-6 space-y-4 text-xs">
-          <p className="text-gray-600">
-            Undangan baru berstatus Menunggu. Ketua pengganti hanya dapat ditambahkan jika Ketua sebelumnya menolak.
-          </p>
           {error && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700">{error}</div>}
           <div>
             <label htmlFor="anggota-baru" className="block font-bold text-gray-700 mb-1">Anggota *</label>
@@ -426,10 +423,7 @@ export default function KepanitiaanPage({ user }) {
     }
   }
 
-  const title = canCreate ? 'Mengelola Kepanitiaan' : 'Pantau Kepanitiaan'
-  const subtitle = canCreate
-    ? 'Buat kepanitiaan, tentukan ketua dan anggotanya, lalu pantau responsnya.'
-    : 'Pantau kepanitiaan dan status respons anggota di lingkungan fakultas.'
+  const title = canCreate ? 'Manajemen Kepanitiaan' : 'Pantau Kepanitiaan'
 
   if (!userId) return <div className="p-8 text-sm text-gray-500">Sesi login tidak ditemukan.</div>
 
@@ -484,15 +478,15 @@ export default function KepanitiaanPage({ user }) {
                 </div>
               ))}
             </div>
-            <div className="bg-white rounded-2xl border border-gray-200 overflow-x-auto">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto">
               <table className="w-full min-w-[720px] text-left text-xs">
-                <thead className="bg-[#004F28] text-white text-[11px]">
+                <thead className="bg-slate-50/80 border-b border-slate-200/70 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
                   <tr>
-                    <th className="px-3 py-3">Nama</th>
-                    <th className="px-3 py-3">Jabatan / Unit</th>
-                    <th className="px-3 py-3">Peran</th>
-                    <th className="px-3 py-3">Respons</th>
-                    <th className="px-3 py-3">Keterangan</th>
+                    <th className="px-4 py-3.5">Nama</th>
+                    <th className="px-4 py-3.5">Jabatan / Unit</th>
+                    <th className="px-4 py-3.5">Peran</th>
+                    <th className="px-4 py-3.5">Respons</th>
+                    <th className="px-4 py-3.5">Keterangan</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 text-gray-700">
@@ -540,12 +534,9 @@ export default function KepanitiaanPage({ user }) {
     <div className="p-6 sm:p-8 space-y-5">
       {toast && <div className="fixed top-6 right-6 z-50 bg-[#0F5132] text-white px-5 py-3 rounded-xl shadow-lg text-sm font-semibold">✓ {toast}</div>}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-[#0B1C30]">{title}</h1>
-          <p className="text-xs sm:text-sm text-gray-500 mt-1 max-w-2xl">{subtitle}</p>
-        </div>
+        <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">{title}</h1>
         {canCreate && (
-          <button type="button" onClick={() => setShowForm(true)} className="px-4 py-2 rounded-xl bg-[#0F5132] hover:bg-[#14532D] text-white text-xs font-semibold self-start">
+          <button type="button" onClick={() => setShowForm(true)} className="h-8.5 px-3.5 rounded-xl bg-gradient-to-b from-[#115e36] to-[#0b4627] hover:from-[#157041] hover:to-[#0e5430] text-white text-[11.5px] font-semibold shadow-xs self-start cursor-pointer">
             + Tambah Kepanitiaan
           </button>
         )}
@@ -565,16 +556,16 @@ export default function KepanitiaanPage({ user }) {
         </div>
       )}
 
-      <div className="bg-white rounded-2xl border border-gray-200 overflow-x-auto">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto">
         <table className="w-full min-w-[900px] text-left text-xs">
-          <thead className="bg-[#004F28] text-white text-[11px]">
+          <thead className="bg-slate-50/80 border-b border-slate-200/70 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
             <tr>
-              <th className="px-3 py-3">Nama Kepanitiaan</th>
-              <th className="px-3 py-3">Periode</th>
-              <th className="px-3 py-3">Ketua</th>
-              <th className="px-3 py-3 text-center">Anggota</th>
-              <th className="px-3 py-3">Respons</th>
-              <th className="px-3 py-3">Status</th>
+              <th className="px-4 py-3.5">Nama Kepanitiaan</th>
+              <th className="px-4 py-3.5">Periode</th>
+              <th className="px-4 py-3.5">Ketua</th>
+              <th className="px-4 py-3.5 text-center">Anggota</th>
+              <th className="px-4 py-3.5">Respons</th>
+              <th className="px-4 py-3.5">Status</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100 text-gray-700">

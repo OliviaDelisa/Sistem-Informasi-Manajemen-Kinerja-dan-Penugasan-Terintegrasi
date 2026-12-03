@@ -88,62 +88,36 @@ export default function LaporanPage({ user }) {
   };
 
   return (
-    <div className="p-6 md:p-8 max-w-5xl mx-auto w-full flex flex-col gap-6">
-      {/* Header */}
-      <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xs">
-        <span className="text-[11px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#0F5132]">
-          UC-20 • Unduh Laporan Kinerja &amp; Logbook
-        </span>
-        <h1 className="text-2xl font-bold text-[#0B1C30] mt-1.5">Unduh Laporan Kinerja &amp; Logbook</h1>
-        <p className="text-sm text-gray-500 mt-0.5">
-          Ekspor dokumen resmi laporan kinerja, penugasan, presensi, dan logbook dalam format PDF atau Excel (.xlsx)
-          sesuai lingkup hak akses Anda.
-        </p>
+    <div className="p-6 md:p-8 max-w-4xl mx-auto w-full flex flex-col gap-6">
+      <div>
+        <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
+          Laporan Kinerja &amp; Logbook
+        </h1>
       </div>
 
-      {/* Info TTE */}
-      <div className="p-4 rounded-2xl bg-[#F0FDF4] border border-[#BBF7D0] flex items-start gap-3">
-        <div className="w-9 h-9 rounded-xl bg-[#0F5132] text-white flex items-center justify-center font-bold text-sm shrink-0">
-          TTE
-        </div>
-        <div className="text-xs text-[#0F5132] leading-relaxed">
-          <div className="font-bold text-sm">Verifikasi Tanda Tangan Elektronik (TTE)</div>
-          <p className="mt-0.5">
-            Untuk setiap entri logbook berstatus <strong>Tervalidasi</strong>, laporan PDF dan Excel otomatis
-            menyertakan informasi TTE lengkap meliputi <strong>nama validator</strong>, <strong>waktu validasi</strong>,
-            <strong> status tanda tangan</strong>, dan <strong>nilai hash SHA-256</strong> dari tabel{' '}
-            <code>VALIDASI_LOGBOOK</code>.
-          </p>
-        </div>
-      </div>
-
-      {/* Form Card */}
       <form
         onSubmit={handleDownload}
-        className="bg-white rounded-2xl border border-gray-200 p-6 shadow-2xs flex flex-col gap-5"
+        className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs flex flex-col gap-5"
       >
         {loadingOpsi ? (
-          <div className="py-8 text-center text-sm text-gray-500">Memuat konfigurasi lingkup RBAC...</div>
+          <div className="py-10 text-center text-xs text-slate-400">Memuat opsi laporan...</div>
         ) : (
           <>
             {error && (
-              <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm font-medium">
+              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
                 {error}
               </div>
             )}
 
             {successMsg && (
-              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-[#0F5132] text-sm font-semibold">
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[#0F5132] text-xs font-semibold">
                 ✓ {successMsg}
               </div>
             )}
 
-            {/* Lingkup Data */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-bold text-[#0B1C30]">
-                  Lingkup Laporan <span className="text-red-600">*</span>
-                </label>
+                <label className="text-xs font-semibold text-slate-700">Lingkup Laporan</label>
                 <select
                   value={lingkup}
                   onChange={(e) => {
@@ -151,7 +125,7 @@ export default function LaporanPage({ user }) {
                     setSelectedUnit('');
                     setSelectedPegawai('');
                   }}
-                  className="px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm bg-white"
+                  className="h-11 px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-900 focus:bg-white focus:border-[#0F5132] focus:outline-none"
                 >
                   {opsi.lingkupOptions.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -159,35 +133,30 @@ export default function LaporanPage({ user }) {
                     </option>
                   ))}
                 </select>
-                <span className="text-[11px] text-gray-400">
-                  Dibatasi otomatis oleh RBAC backend sesuai peran Anda ({user?.position || user?.roleName}).
-                </span>
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-bold text-[#0B1C30]">
-                  Periode Laporan <span className="text-red-600">*</span>
-                </label>
+                <label className="text-xs font-semibold text-slate-700">Periode</label>
                 <select
                   value={periodMode}
                   onChange={(e) => setPeriodMode(e.target.value)}
-                  className="px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm bg-white"
+                  className="h-11 px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-900 focus:bg-white focus:border-[#0F5132] focus:outline-none"
                 >
                   <option value="all">Semua Periode</option>
-                  <option value="month">Per Bulan (YYYY-MM)</option>
-                  <option value="range">Rentang Tanggal Tertentu</option>
+                  <option value="month">Per Bulan</option>
+                  <option value="range">Rentang Tanggal</option>
                 </select>
               </div>
             </div>
 
             {periodMode === 'month' && (
               <div className="flex flex-col gap-1.5 max-w-xs">
-                <label className="text-xs font-bold text-[#0B1C30]">Pilih Bulan</label>
+                <label className="text-xs font-semibold text-slate-700">Bulan</label>
                 <input
                   type="month"
                   value={periodeMonth}
                   onChange={(e) => setPeriodeMonth(e.target.value)}
-                  className="px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm bg-white"
+                  className="h-11 px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-900 focus:bg-white focus:border-[#0F5132] focus:outline-none"
                 />
               </div>
             )}
@@ -195,41 +164,40 @@ export default function LaporanPage({ user }) {
             {periodMode === 'range' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-lg">
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-bold text-[#0B1C30]">Tanggal Awal</label>
+                  <label className="text-xs font-semibold text-slate-700">Tanggal Awal</label>
                   <input
                     type="date"
                     value={startDate}
                     onChange={(e) => setStartDate(e.target.value)}
-                    className="px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm bg-white"
+                    className="h-11 px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-900 focus:bg-white focus:border-[#0F5132] focus:outline-none"
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-bold text-[#0B1C30]">Tanggal Akhir</label>
+                  <label className="text-xs font-semibold text-slate-700">Tanggal Akhir</label>
                   <input
                     type="date"
                     value={endDate}
                     onChange={(e) => setEndDate(e.target.value)}
-                    className="px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm bg-white"
+                    className="h-11 px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-900 focus:bg-white focus:border-[#0F5132] focus:outline-none"
                   />
                 </div>
               </div>
             )}
 
-            {/* Filter opsional Unit / Pegawai jika bukan pribadi */}
             {lingkup !== 'pribadi' && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {opsi.units.length > 1 && (
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-xs font-bold text-[#0B1C30]">Filter Unit Kerja (Opsional)</label>
+                    <label className="text-xs font-semibold text-slate-700">Unit Kerja</label>
                     <select
                       value={selectedUnit}
                       onChange={(e) => {
                         setSelectedUnit(e.target.value);
                         setSelectedPegawai('');
                       }}
-                      className="px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm bg-white"
+                      className="h-11 px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-900 focus:bg-white focus:border-[#0F5132] focus:outline-none"
                     >
-                      <option value="">Semua Unit dalam Lingkup</option>
+                      <option value="">Semua Unit</option>
                       {opsi.units.map((u) => (
                         <option key={u.id_unit} value={u.id_unit}>
                           {u.nama_unit}
@@ -241,13 +209,13 @@ export default function LaporanPage({ user }) {
 
                 {opsi.pegawai.length > 1 && (
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-xs font-bold text-[#0B1C30]">Filter Pegawai Tertentu (Opsional)</label>
+                    <label className="text-xs font-semibold text-slate-700">Pegawai</label>
                     <select
                       value={selectedPegawai}
                       onChange={(e) => setSelectedPegawai(e.target.value)}
-                      className="px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm bg-white"
+                      className="h-11 px-3.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-900 focus:bg-white focus:border-[#0F5132] focus:outline-none"
                     >
-                      <option value="">Semua Pegawai dalam Lingkup</option>
+                      <option value="">Semua Pegawai</option>
                       {opsi.pegawai.map((p) => (
                         <option key={p.id_pengguna} value={p.id_pengguna}>
                           {p.nama} ({p.nama_jabatan})
@@ -259,51 +227,63 @@ export default function LaporanPage({ user }) {
               </div>
             )}
 
-            {/* Format Berkas */}
             <div className="flex flex-col gap-2">
-              <label className="text-xs font-bold text-[#0B1C30]">Format Dokumen</label>
+              <label className="text-xs font-semibold text-slate-700">Format Dokumen</label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
                   onClick={() => setFormat('pdf')}
-                  className={`p-4 rounded-xl border-2 text-left transition-all cursor-pointer ${
+                  className={`p-4 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-3 ${
                     format === 'pdf'
-                      ? 'border-[#0F5132] bg-[#F0FDF4]'
-                      : 'border-gray-200 hover:border-gray-300 bg-white'
+                      ? 'border-[#0F5132] bg-emerald-50/60 ring-2 ring-[#0F5132]/15'
+                      : 'border-slate-200 hover:border-slate-300 bg-white'
                   }`}
                 >
-                  <div className="font-bold text-sm text-[#0B1C30]">Dokumen PDF (.pdf)</div>
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    Siap cetak dengan kop FTI UNAND, ringkasan kinerja, dan blok TTE + SHA-256.
-                  </p>
+                  <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-700 font-extrabold text-xs flex items-center justify-center shrink-0">
+                    PDF
+                  </div>
+                  <div>
+                    <div className="font-bold text-sm text-slate-900">Dokumen PDF (.pdf)</div>
+                    <span className="text-xs text-slate-500">Siap cetak beserta pengesahan TTE</span>
+                  </div>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setFormat('xlsx')}
-                  className={`p-4 rounded-xl border-2 text-left transition-all cursor-pointer ${
+                  className={`p-4 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-3 ${
                     format === 'xlsx'
-                      ? 'border-[#0F5132] bg-[#F0FDF4]'
-                      : 'border-gray-200 hover:border-gray-300 bg-white'
+                      ? 'border-[#0F5132] bg-emerald-50/60 ring-2 ring-[#0F5132]/15'
+                      : 'border-slate-200 hover:border-slate-300 bg-white'
                   }`}
                 >
-                  <div className="font-bold text-sm text-[#0B1C30]">Spreadsheet Excel (.xlsx)</div>
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    Multi-sheet (Ringkasan, Penugasan, Logbook &amp; TTE, Presensi) untuk olah data lanjutan.
-                  </p>
+                  <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#0F5132] font-extrabold text-xs flex items-center justify-center shrink-0">
+                    XLSX
+                  </div>
+                  <div>
+                    <div className="font-bold text-sm text-slate-900">Excel (.xlsx)</div>
+                    <span className="text-xs text-slate-500">Multi-sheet ringkasan &amp; logbook</span>
+                  </div>
                 </button>
               </div>
             </div>
 
-            <div className="pt-2 flex justify-end">
+            <div className="pt-2 border-t border-slate-100 flex justify-end">
               <button
                 type="submit"
                 disabled={downloading}
-                className="px-6 py-3 rounded-xl bg-[#0F5132] hover:bg-[#14532D] disabled:opacity-60 text-white text-sm font-bold shadow-xs cursor-pointer"
+                className="h-9 px-5 rounded-xl bg-gradient-to-b from-[#115e36] to-[#0b4627] hover:from-[#157041] hover:to-[#0e5430] disabled:opacity-60 text-white text-[11.5px] font-semibold shadow-xs cursor-pointer flex items-center gap-2 transition-all"
               >
-                {downloading
-                  ? 'Menyiapkan Berkas Laporan...'
-                  : `⬇ Unduh Laporan (${format === 'xlsx' ? 'Excel .xlsx' : 'PDF .pdf'})`}
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span>
+                  {downloading
+                    ? 'Menyiapkan Laporan...'
+                    : `Unduh ${format === 'xlsx' ? 'Excel (.xlsx)' : 'PDF (.pdf)'}`}
+                </span>
               </button>
             </div>
           </>

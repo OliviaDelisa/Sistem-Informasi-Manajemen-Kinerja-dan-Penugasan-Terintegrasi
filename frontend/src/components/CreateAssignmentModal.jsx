@@ -75,11 +75,8 @@ export default function CreateAssignmentModal({
         {/* Header */}
         <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-white">
           <div>
-            <span className="text-[10px] font-bold tracking-widest text-[#0F5132] uppercase">
-              {isEditMode ? `UBAH PENUGASAN • #PN-${String(editData.id_penugasan).padStart(3, '0')}` : 'UC-04 • FORMULIR PENUGASAN'}
-            </span>
-            <h2 className="text-lg font-bold text-[#0B1C30]">
-              {isEditMode ? 'Ubah Penugasan' : 'Buat Penugasan Baru'}
+            <h2 className="text-base font-bold text-slate-900">
+              {isEditMode ? `Ubah Penugasan #PN-${String(editData.id_penugasan).padStart(3, '0')}` : 'Buat Penugasan Baru'}
             </h2>
           </div>
           <button
@@ -132,9 +129,9 @@ export default function CreateAssignmentModal({
             <div className="p-3.5 rounded-xl bg-[#F0FDF4] border border-[#BBF7D0] flex flex-col gap-2">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold text-[#0F5132]">
-                  Rekomendasi Penerima Tugas (UC-19 • Berdasarkan Beban Kerja & Riwayat)
+                  Rekomendasi Penerima Tugas (SPK)
                 </span>
-                <span className="text-[10px] text-gray-500">Klik untuk memilih</span>
+                <span className="text-[10px] text-gray-500">Pilih kandidat</span>
               </div>
               <div className="grid grid-cols-1 gap-1.5 max-h-36 overflow-y-auto">
                 {subordinates.map((sub, idx) => (

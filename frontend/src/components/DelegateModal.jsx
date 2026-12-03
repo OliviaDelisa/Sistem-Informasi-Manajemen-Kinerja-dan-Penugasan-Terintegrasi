@@ -58,11 +58,8 @@ export default function DelegateModal({
         {/* Header */}
         <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-white">
           <div>
-            <span className="text-[10px] font-bold tracking-widest text-[#0F5132] uppercase">
-              UC-05 • DELEGASI PENUGASAN BERJENJANG
-            </span>
-            <h2 className="text-lg font-bold text-[#0B1C30]">
-              Delegasikan Penugasan ke Bawahan
+            <h2 className="text-base font-bold text-slate-900">
+              Delegasikan Penugasan
             </h2>
           </div>
           <button
