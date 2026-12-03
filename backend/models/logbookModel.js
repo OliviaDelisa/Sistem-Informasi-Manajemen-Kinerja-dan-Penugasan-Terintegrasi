@@ -345,6 +345,11 @@ async function findByUserId(idPengguna, filters = {}) {
         SELECT 
             l.id_logbook AS id,
             l.id_pengguna,
+            l.id_kepanitiaan,
+            committeeMember.peran AS jabatanKepanitiaan,
+            committee.nama_kegiatan AS namaKepanitiaan,
+            DATE_FORMAT(committee.periode_mulai, '%Y-%m-%d') AS periodeMulaiKepanitiaan,
+            DATE_FORMAT(committee.periode_selesai, '%Y-%m-%d') AS periodeSelesaiKepanitiaan,
             pemilik.nama AS namaBawahan,
             DATE_FORMAT(l.tgl_kegiatan, '%d %b %Y') AS tanggal,
             DATE_FORMAT(l.tgl_kegiatan, '%Y-%m-%d') AS tglRaw,
@@ -366,11 +371,13 @@ async function findByUserId(idPengguna, filters = {}) {
             CASE 
                 WHEN l.status = 'divalidasi' THEN 'sah'
                 WHEN l.status = 'perlu_revisi' THEN 'revisi'
+                WHEN l.status = 'dikembalikan' THEN 'dikembalikan'
                 ELSE 'review'
             END AS statusKey,
             CASE 
                 WHEN l.status = 'divalidasi' THEN 'Tervalidasi'
                 WHEN l.status = 'perlu_revisi' THEN 'Revisi'
+                WHEN l.status = 'dikembalikan' THEN 'Ditolak'
                 ELSE 'Menunggu Validasi'
             END AS statusLabel,
             b.id_bukti AS berkasId,
@@ -388,6 +395,8 @@ async function findByUserId(idPengguna, filters = {}) {
             activeReviewer.nama AS namaPeninjauAktif
         FROM logbook l
         JOIN pengguna pemilik ON pemilik.id_pengguna = l.id_pengguna
+        LEFT JOIN anggota_kepanitiaan committeeMember ON committeeMember.id_kepanitiaan = l.id_kepanitiaan AND committeeMember.id_pengguna = l.id_pengguna
+        LEFT JOIN kepanitiaan committee ON committee.id_kepanitiaan = l.id_kepanitiaan
         LEFT JOIN (
             SELECT id_logbook, id_bukti, nama_berkas, jenis_berkas, ukuran_berkas, keterangan,
                    ROW_NUMBER() OVER (PARTITION BY id_logbook ORDER BY id_bukti DESC) as rn
@@ -553,6 +562,75 @@ async function resolveLogbookReviewer(connection, userId) {
     return reviewer;
 }
 
+async function getCompletedAssignments(userId) {
+    const [rows] = await db.execute(
+        `SELECT pg.id_penugasan AS id, pg.deskripsi, pg.id_pemberi,
+                pg.id_kepanitiaan, pg.id_penugasan_asal, pg.persen_progres, pg.status,
+                pemberi.nama AS nama_pemberi, k.nama_kegiatan
+         FROM penugasan pg
+         JOIN pengguna pemberi ON pemberi.id_pengguna = pg.id_pemberi
+         LEFT JOIN kepanitiaan k ON k.id_kepanitiaan = pg.id_kepanitiaan
+         WHERE pg.id_penerima = ? AND pg.id_kepanitiaan IS NULL
+           AND (pg.persen_progres >= 100 OR LOWER(pg.status) = 'selesai')
+         ORDER BY pg.id_penugasan DESC`, [Number(userId)]);
+    return rows.map((row) => ({
+        ...row,
+        kategori: row.id_kepanitiaan ? "Kepanitiaan" : row.id_penugasan_asal ? "Penugasan Tambahan" : "Penugasan Tupoksi",
+    }));
+}
+
+async function getLogbookAssignments(userId) {
+    const assignments = await getCompletedAssignments(userId);
+    const [committees] = await db.execute(
+        `SELECT k.id_kepanitiaan AS id, k.id_kepanitiaan, k.nama_kegiatan AS nama_kegiatan,
+                k.nama_kegiatan AS deskripsi, k.periode_mulai, k.periode_selesai, ak.peran,
+                chair.id_pengguna AS id_ketua, chairUser.nama AS nama_pemberi
+         FROM anggota_kepanitiaan ak JOIN kepanitiaan k ON k.id_kepanitiaan = ak.id_kepanitiaan
+         LEFT JOIN anggota_kepanitiaan chair ON chair.id_kepanitiaan = k.id_kepanitiaan AND chair.peran = 'Ketua'
+         LEFT JOIN pengguna chairUser ON chairUser.id_pengguna = chair.id_pengguna
+         WHERE ak.id_pengguna = ? AND (ak.status_respons = 'diterima' OR ak.peran = 'Ketua')
+         ORDER BY k.periode_mulai DESC, k.id_kepanitiaan DESC`, [Number(userId)]);
+    const committeeOptions = committees.map((item) => ({ ...item, kategori: "Kepanitiaan" }));
+    const [[user]] = await db.execute("SELECT r.nama_role FROM pengguna p JOIN `role` r ON r.id_role = p.id_role WHERE p.id_pengguna = ?", [Number(userId)]);
+    return user?.nama_role === "Dosen"
+        ? committeeOptions
+        : [...assignments, ...committeeOptions];
+}
+
+async function getCommitteeReviewQueue(reviewerId) {
+    const reviewer = await getUserRole(db, reviewerId);
+    if (!reviewer || reviewer.status_akun !== 'aktif') {
+        const error = new Error("Pengguna aktif tidak ditemukan."); error.statusCode = 403; throw error;
+    }
+    const isSuperadmin = reviewer.nama_role === 'Superadmin';
+    const [rows] = await db.execute(
+        `SELECT l.id_logbook AS id, l.id_pengguna, l.id_kepanitiaan, l.id_peninjau_aktif, l.tgl_kegiatan,
+                DATE_FORMAT(l.tgl_kegiatan, '%Y-%m-%d') AS tglRaw,
+                DATE_FORMAT(l.tgl_kegiatan, '%d %b %Y') AS tanggal,
+                l.periode, l.status, l.judul, l.uraian, l.target, l.hasil,
+                pemilik.nama AS namaPegawai, k.nama_kegiatan AS namaKepanitiaan,
+                k.periode_mulai, k.periode_selesai, member.peran AS jabatanKepanitiaan,
+                bukti.id_bukti AS berkasId, bukti.nama_berkas AS berkasNama,
+                bukti.jenis_berkas AS berkasJenis
+         FROM logbook l
+         JOIN anggota_kepanitiaan member ON member.id_kepanitiaan = l.id_kepanitiaan AND member.id_pengguna = l.id_pengguna
+         JOIN anggota_kepanitiaan chair ON chair.id_kepanitiaan = l.id_kepanitiaan AND chair.peran = 'Ketua'
+         JOIN pengguna pemilik ON pemilik.id_pengguna = l.id_pengguna
+         JOIN kepanitiaan k ON k.id_kepanitiaan = l.id_kepanitiaan
+         LEFT JOIN (SELECT id_logbook, id_bukti, nama_berkas, jenis_berkas,
+                    ROW_NUMBER() OVER (PARTITION BY id_logbook ORDER BY id_bukti DESC) AS rn
+                    FROM bukti_logbook) bukti ON bukti.id_logbook = l.id_logbook AND bukti.rn = 1
+         WHERE l.kategori = 'Kepanitiaan'
+           AND ((l.id_peninjau_aktif = ? AND l.status IN ('diajukan', 'direview'))
+                OR EXISTS (SELECT 1 FROM validasi_logbook history
+                           WHERE history.id_logbook = l.id_logbook AND history.id_validator = ?))
+           AND (? = 0 OR member.peran = 'Ketua')
+           AND (? = 1 OR chair.id_pengguna = ?)
+         ORDER BY l.tgl_kegiatan DESC, l.id_logbook DESC`,
+        [Number(reviewerId), Number(reviewerId), isSuperadmin ? 1 : 0, isSuperadmin ? 1 : 0, Number(reviewerId)]);
+    return rows;
+}
+
 async function createLogbook(data) {
     const connection = await db.getConnection();
     let savedImagePath = null;
@@ -561,16 +639,93 @@ async function createLogbook(data) {
 
         const imageBuffer = decodeLogbookImage(data.berkasDataBase64, data.jenisBerkas);
 
-        const reviewer = await resolveLogbookReviewer(connection, data.idPengguna);
+        const owner = await getUserRole(connection, data.idPengguna);
+        if (!owner || owner.status_akun !== 'aktif') {
+            const error = new Error("Pengguna aktif untuk pengisian logbook tidak ditemukan.");
+            error.statusCode = 400;
+            throw error;
+        }
+        let assignment = null;
+        let reviewer = null;
+        if (data.kategori === "Kepanitiaan") {
+            const [[member]] = await connection.execute(
+                `SELECT ak.peran, ak.status_respons, k.id_kepanitiaan,
+                        chair.id_pengguna AS id_ketua, chairUser.nama AS nama_ketua,
+                        chairRole.nama_role AS role_ketua
+                 FROM anggota_kepanitiaan ak
+                 JOIN kepanitiaan k ON k.id_kepanitiaan = ak.id_kepanitiaan
+                 LEFT JOIN anggota_kepanitiaan chair ON chair.id_kepanitiaan = k.id_kepanitiaan AND chair.peran = 'Ketua'
+                 LEFT JOIN pengguna chairUser ON chairUser.id_pengguna = chair.id_pengguna
+                 LEFT JOIN \`role\` chairRole ON chairRole.id_role = chairUser.id_role
+                 WHERE ak.id_kepanitiaan = ? AND ak.id_pengguna = ?
+                   AND (ak.status_respons = 'diterima' OR ak.peran = 'Ketua')
+                 LIMIT 1 FOR UPDATE`, [Number(data.idPenugasan), Number(data.idPengguna)]);
+            if (!member) {
+                const error = new Error("Kepanitiaan tidak ditemukan atau Anda bukan anggota yang ditetapkan.");
+                error.statusCode = 400;
+                throw error;
+            }
+            if (owner?.nama_role === "Dosen" && member.peran !== "Ketua" && member.status_respons !== "diterima") {
+                const error = new Error("Terima penetapan kepanitiaan sebelum mengirim logbook.");
+                error.statusCode = 400;
+                throw error;
+            }
+            if (member.peran === "Ketua") {
+                const [[admin]] = await connection.execute(
+                    `SELECT p.id_pengguna, p.nama, r.nama_role
+                     FROM pengguna p JOIN \`role\` r ON r.id_role = p.id_role
+                     WHERE p.status_akun = 'aktif' AND r.nama_role = 'Superadmin'
+                     ORDER BY p.id_pengguna LIMIT 1`);
+                if (!admin) {
+                    const error = new Error("Super Admin/SDM aktif belum tersedia untuk validasi logbook Ketua.");
+                    error.statusCode = 409;
+                    throw error;
+                }
+                reviewer = { id_pengguna: admin.id_pengguna, nama: admin.nama, nama_role: admin.nama_role };
+            } else {
+                reviewer = { id_pengguna: member.id_ketua, nama: member.nama_ketua, nama_role: member.role_ketua };
+            }
+            assignment = { id_penugasan: null, id_kepanitiaan: member.id_kepanitiaan };
+        } else {
+            const [[selected]] = await connection.execute(
+                `SELECT pg.id_penugasan, pg.id_pemberi, pg.id_penugasan_asal,
+                        pg.persen_progres, pg.status, pemberi.nama, r.nama_role
+                 FROM penugasan pg
+                 JOIN pengguna pemberi ON pemberi.id_pengguna = pg.id_pemberi
+                 JOIN \`role\` r ON r.id_role = pemberi.id_role
+                 WHERE pg.id_penugasan = ? AND pg.id_penerima = ? AND pg.id_kepanitiaan IS NULL
+                   AND (pg.persen_progres >= 100 OR LOWER(pg.status) = 'selesai')
+                 LIMIT 1 FOR UPDATE`, [Number(data.idPenugasan), Number(data.idPengguna)]);
+            if (!selected) {
+                const error = new Error("Penugasan tidak ditemukan, bukan milik Anda, atau belum selesai.");
+                error.statusCode = 400;
+                throw error;
+            }
+            const assignmentCategory = selected.id_penugasan_asal ? "Penugasan Tambahan" : "Penugasan Tupoksi";
+            if (assignmentCategory !== data.kategori || owner?.nama_role === "Dosen") {
+                const error = new Error("Kategori logbook tidak sesuai dengan penugasan yang dipilih.");
+                error.statusCode = 400;
+                throw error;
+            }
+            assignment = { id_penugasan: selected.id_penugasan, id_kepanitiaan: null };
+            reviewer = { id_pengguna: selected.id_pemberi, nama: selected.nama, nama_role: selected.nama_role };
+        }
+        if (!reviewer?.id_pengguna) {
+            const error = new Error("Kategori logbook tidak sesuai dengan penugasan yang dipilih.");
+            error.statusCode = 400;
+            throw error;
+        }
         const initialStatus = reviewer ? "diajukan" : "divalidasi";
 
         const [result] = await connection.execute(
             `INSERT INTO logbook
-                (id_pengguna, tgl_kegiatan, waktu, kategori, judul, nomor_sk,
+                (id_pengguna, id_penugasan, id_kepanitiaan, tgl_kegiatan, waktu, kategori, judul, nomor_sk,
                  uraian, target, hasil, status, id_peninjau_aktif, tgl_pengajuan)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
             [
                 Number(data.idPengguna),
+                assignment.id_penugasan,
+                assignment.id_kepanitiaan || null,
                 data.tglKegiatan,
                 data.waktu || "08:00 - 11:00",
                 data.kategori || "Pengajaran",
@@ -646,8 +801,10 @@ async function resubmitRevision(idLogbook, idPengguna, data = {}) {
         await connection.beginTransaction();
 
         const [[currentEntry]] = await connection.execute(
-            `SELECT status, id_peninjau_aktif, waktu FROM logbook
-             WHERE id_logbook = ? AND id_pengguna = ? FOR UPDATE`,
+            `SELECT l.status, l.id_peninjau_aktif, l.waktu, p.nama, r.nama_role
+             FROM logbook l LEFT JOIN pengguna p ON p.id_pengguna = l.id_peninjau_aktif
+             LEFT JOIN \`role\` r ON r.id_role = p.id_role
+             WHERE l.id_logbook = ? AND l.id_pengguna = ? FOR UPDATE`,
             [Number(idLogbook), Number(idPengguna)],
         );
         if (!currentEntry || currentEntry.status !== "perlu_revisi") {
@@ -676,10 +833,9 @@ async function resubmitRevision(idLogbook, idPengguna, data = {}) {
             }
         }
 
-        let reviewer;
-        // Re-evaluasi penerima dengan resolver yang sama seperti pengajuan awal.
-        // Ini memastikan logbook Tendik selalu kembali ke Kasi aktif pada unit yang sama.
-        reviewer = await resolveLogbookReviewer(connection, idPengguna);
+        let reviewer = currentEntry.id_peninjau_aktif
+            ? { id_pengguna: currentEntry.id_peninjau_aktif, nama: currentEntry.nama, nama_role: currentEntry.nama_role }
+            : await resolveLogbookReviewer(connection, idPengguna);
         if (!reviewer) {
             const error = new Error("Atasan yang meminta revisi tidak ditemukan. Hubungi administrator sebelum mengirim ulang.");
             error.statusCode = 409;
@@ -1136,11 +1292,18 @@ async function reviewAndValidateLogbook(idLogbook, idSupervisor, action, payload
 
         // 1. Verifikasi kepemilikan dan kewenangan atasan di database
         const [ownerRows] = await connection.execute(
-            `SELECT l.id_logbook, l.id_pengguna, l.status, l.id_peninjau_aktif,
-                    p.nama AS nama_bawahan, ownerRole.nama_role AS role_pemilik
+            `SELECT l.id_logbook, l.id_pengguna, l.id_penugasan, l.id_kepanitiaan, l.status, l.id_peninjau_aktif,
+                    p.nama AS nama_bawahan, ownerRole.nama_role AS role_pemilik,
+                    member.peran AS peran_kepanitiaan, chair.id_pengguna AS id_ketua,
+                    assignment.id_pemberi AS id_pemberi_penugasan
              FROM logbook l
              JOIN pengguna p ON p.id_pengguna = l.id_pengguna
              JOIN \`role\` ownerRole ON ownerRole.id_role = p.id_role
+             LEFT JOIN anggota_kepanitiaan member
+               ON member.id_kepanitiaan = l.id_kepanitiaan AND member.id_pengguna = l.id_pengguna
+             LEFT JOIN anggota_kepanitiaan chair
+               ON chair.id_kepanitiaan = l.id_kepanitiaan AND chair.peran = 'Ketua'
+             LEFT JOIN penugasan assignment ON assignment.id_penugasan = l.id_penugasan
              WHERE l.id_logbook = ?
              FOR UPDATE`,
             [Number(idLogbook)]
@@ -1161,8 +1324,14 @@ async function reviewAndValidateLogbook(idLogbook, idSupervisor, action, payload
         }
         const reviewer = await getUserRole(connection, idSupervisor);
         const owner = await getUserRole(connection, logbookData.id_pengguna);
-        if (reviewer?.status_akun !== 'aktif' ||
-            reviewerRoleByOwnerRole[logbookData.role_pemilik] !== reviewer?.nama_role) {
+        const authorizedCommitteeReviewer = logbookData.id_kepanitiaan
+            ? (logbookData.peran_kepanitiaan === 'Ketua'
+                ? reviewer?.nama_role === 'Superadmin'
+                : Number(logbookData.id_ketua) === Number(idSupervisor))
+            : logbookData.id_penugasan
+                ? Number(logbookData.id_pemberi_penugasan) === Number(idSupervisor)
+                : reviewerRoleByOwnerRole[logbookData.role_pemilik] === reviewer?.nama_role;
+        if (reviewer?.status_akun !== 'aktif' || !authorizedCommitteeReviewer) {
             const error = new Error("Role Anda tidak sesuai dengan tingkat jabatan pemilik logbook.");
             error.statusCode = 403;
             throw error;
@@ -1264,6 +1433,11 @@ async function reviewAndValidateLogbook(idLogbook, idSupervisor, action, payload
                 ]
             );
         } else if (action === 'tolak' || action === 'kembalikan') {
+            if (!noteText) {
+                const error = new Error("Alasan penolakan wajib diisi.");
+                error.statusCode = 400;
+                throw error;
+            }
             await connection.execute(
                 `UPDATE logbook SET status = 'dikembalikan', id_peninjau_aktif = NULL WHERE id_logbook = ?`,
                 [Number(idLogbook)]
@@ -1312,6 +1486,8 @@ async function getLogbookDetail(idLogbook, idSupervisor = null) {
         `SELECT 
             l.id_logbook AS id,
             l.id_pengguna,
+            l.id_penugasan,
+            l.id_kepanitiaan,
             l.id_peninjau_aktif,
             EXISTS (
                 SELECT 1 FROM validasi_logbook previous_review
@@ -1343,17 +1519,25 @@ async function getLogbookDetail(idLogbook, idSupervisor = null) {
             CASE 
                 WHEN l.status = 'divalidasi' THEN 'sah'
                 WHEN l.status = 'perlu_revisi' THEN 'revisi'
+                WHEN l.status = 'dikembalikan' THEN 'dikembalikan'
                 ELSE 'review'
             END AS statusKey,
             CASE 
                 WHEN l.status = 'divalidasi' THEN 'Tervalidasi'
                 WHEN l.status = 'perlu_revisi' THEN 'Revisi'
+                WHEN l.status = 'dikembalikan' THEN 'Ditolak'
                 ELSE 'Menunggu Validasi'
             END AS statusLabel,
             DATE_FORMAT(l.tgl_pengajuan, '%d %b %Y %H:%i') AS tglPengajuanFormatted,
             p.nama AS nama_pegawai,
             p.username AS email_pegawai,
             ownerRole.nama_role AS role_pemilik,
+            member.peran AS jabatan_kepanitiaan,
+            k.nama_kegiatan AS nama_kepanitiaan,
+            DATE_FORMAT(k.periode_mulai, '%Y-%m-%d') AS periode_mulai_kepanitiaan,
+            DATE_FORMAT(k.periode_selesai, '%Y-%m-%d') AS periode_selesai_kepanitiaan,
+            chair.id_pengguna AS id_ketua_kepanitiaan,
+            assignment.id_pemberi AS id_pemberi_penugasan,
             p.nidn,
             COALESCE(j.nama_jabatan, 'Pegawai') AS nama_jabatan,
             COALESCE(u.nama_unit, 'FTI Universitas Andalas') AS nama_unit,
@@ -1365,6 +1549,10 @@ async function getLogbookDetail(idLogbook, idSupervisor = null) {
          JOIN \`role\` ownerRole ON ownerRole.id_role = p.id_role
          LEFT JOIN jabatan j ON j.id_jabatan = p.id_jabatan
          LEFT JOIN unit_kerja u ON u.id_unit = p.id_unit
+         LEFT JOIN anggota_kepanitiaan member ON member.id_kepanitiaan = l.id_kepanitiaan AND member.id_pengguna = l.id_pengguna
+         LEFT JOIN kepanitiaan k ON k.id_kepanitiaan = l.id_kepanitiaan
+         LEFT JOIN anggota_kepanitiaan chair ON chair.id_kepanitiaan = l.id_kepanitiaan AND chair.peran = 'Ketua'
+         LEFT JOIN penugasan assignment ON assignment.id_penugasan = l.id_penugasan
          LEFT JOIN pengguna atasan ON atasan.id_pengguna = p.id_atasan
          LEFT JOIN jabatan atasan_j ON atasan_j.id_jabatan = atasan.id_jabatan
          LEFT JOIN pengguna activeReviewer ON activeReviewer.id_pengguna = l.id_peninjau_aktif
@@ -1389,7 +1577,13 @@ async function getLogbookDetail(idLogbook, idSupervisor = null) {
         const supervisor = ownerId !== supId ? await getUserRole(db, supId) : null;
         if (ownerId !== supId &&
             (!supervisor || supervisor.status_akun !== 'aktif' ||
-             reviewerRoleByOwnerRole[logbook.role_pemilik] !== supervisor.nama_role)) {
+             (logbook.id_kepanitiaan
+                ? (logbook.jabatan_kepanitiaan === 'Ketua'
+                    ? supervisor.nama_role !== 'Superadmin'
+                    : Number(logbook.id_ketua_kepanitiaan) !== supId)
+                : logbook.id_penugasan
+                    ? Number(logbook.id_pemberi_penugasan) !== supId
+                : reviewerRoleByOwnerRole[logbook.role_pemilik] !== supervisor.nama_role))) {
             const error = new Error("Akses ditolak: jabatan Anda tidak berwenang memeriksa logbook ini.");
             error.statusCode = 403;
             throw error;
@@ -1485,6 +1679,9 @@ module.exports = {
     findByUserId,
     getSummary,
     createLogbook,
+    getCompletedAssignments,
+    getLogbookAssignments,
+    getCommitteeReviewQueue,
     resolveLogbookReviewer,
     resubmitRevision,
     seedSampleLogbooks,

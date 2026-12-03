@@ -7,6 +7,7 @@ const MENU_BY_ROLE = {
     { id: 'riwayat', label: 'Riwayat Penugasan', icon: 'history' },
     { id: 'logbook', label: 'Review & Validasi Logbook', icon: 'book', badgeStyle: 'bg-amber-100 text-amber-800' },
     { id: 'kepanitiaan', label: 'Pantau Kepanitiaan', icon: 'users' },
+    { id: 'validasi-kepanitiaan', label: 'Validasi Logbook Kepanitiaan', icon: 'book' },
     { id: 'rekap', label: 'Rekap Kinerja & Presensi', icon: 'bar-chart' },
     { id: 'spk', label: 'Rekomendasi Tugas (SPK)', icon: 'search-user' },
     { id: 'laporan', label: 'Laporan', icon: 'file-text' }
@@ -17,6 +18,7 @@ const MENU_BY_ROLE = {
     { id: 'penugasan', label: 'Kelola Penugasan Bawahan', icon: 'clipboard' },
     { id: 'riwayat', label: 'Riwayat Penugasan', icon: 'history' },
     { id: 'kepanitiaan', label: 'Kepanitiaan', icon: 'users' },
+    { id: 'validasi-kepanitiaan', label: 'Validasi Logbook Kepanitiaan', icon: 'book' },
     { id: 'logbook', label: 'Logbook Kegiatan', icon: 'book' },
     { id: 'rekap', label: 'Rekap Kinerja & Presensi', icon: 'bar-chart' },
     { id: 'spk', label: 'Rekomendasi Penerima (SPK)', icon: 'users' },
@@ -29,6 +31,7 @@ const MENU_BY_ROLE = {
     { id: 'penugasan', label: 'Penugasan ke Tendik', icon: 'send' },
     { id: 'riwayat', label: 'Riwayat Penugasan', icon: 'history' },
     { id: 'kepanitiaan', label: 'Kepanitiaan', icon: 'users' },
+    { id: 'validasi-kepanitiaan', label: 'Validasi Logbook Kepanitiaan', icon: 'book' },
     { id: 'logbook', label: 'Logbook Kegiatan', icon: 'book' },
     { id: 'rekap', label: 'Rekap Kinerja', icon: 'bar-chart' },
     { id: 'spk', label: 'Rekomendasi Penerima (SPK)', icon: 'users' },
@@ -39,6 +42,7 @@ const MENU_BY_ROLE = {
     { id: 'penugasan-masuk', label: 'Penugasan Masuk & Progres', icon: 'inbox' },
     { id: 'riwayat', label: 'Riwayat Penugasan', icon: 'history' },
     { id: 'kepanitiaan', label: 'Kepanitiaan', icon: 'users' },
+    { id: 'validasi-kepanitiaan', label: 'Validasi Logbook Kepanitiaan', icon: 'book' },
     { id: 'logbook', label: 'Logbook Kegiatan', icon: 'book' },
     { id: 'rekap', label: 'Rekap Kinerja & Presensi', icon: 'bar-chart' },
     { id: 'laporan', label: 'Laporan Saya', icon: 'file-text' }
@@ -46,6 +50,7 @@ const MENU_BY_ROLE = {
   dosen: [
     { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
     { id: 'kepanitiaan', label: 'Kepanitiaan', icon: 'users' },
+    { id: 'validasi-kepanitiaan', label: 'Validasi Logbook Kepanitiaan', icon: 'book' },
     { id: 'logbook', label: 'Logbook', icon: 'book' },
     { id: 'riwayat', label: 'Riwayat Penugasan', icon: 'history' },
     { id: 'laporan', label: 'Laporan Saya', icon: 'file-text' }

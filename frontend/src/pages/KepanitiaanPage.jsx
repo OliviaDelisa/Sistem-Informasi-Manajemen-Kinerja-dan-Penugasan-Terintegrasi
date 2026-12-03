@@ -81,9 +81,8 @@ function TambahKepanitiaanModal({ userId, onClose, onSaved }) {
     return () => { active = false }
   }, [userId])
 
-  const hasKetua = members.some((m) => m.peran === 'Ketua')
   const available = candidates.filter((c) => !members.some((m) => m.idPengguna === c.id))
-  const peranOptions = PERAN_LIST.filter((p) => p !== 'Ketua' || !hasKetua)
+  const peranOptions = PERAN_LIST.filter((p) => p === 'Anggota' || !members.some((member) => member.peran === p))
   const setField = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }))
 
   function addMember() {
@@ -112,6 +111,9 @@ function TambahKepanitiaanModal({ userId, onClose, onSaved }) {
       setError('Kepanitiaan harus memiliki tepat satu Ketua.')
       return
     }
+    const missingRoles = ['Wakil Ketua', 'Sekretaris', 'Bendahara'].filter((role) => members.filter((m) => m.peran === role).length !== 1)
+    if (missingRoles.length) { setError(`Tetapkan tepat satu ${missingRoles.join(', ')}.`); return }
+    if (!members.some((member) => member.peran === 'Anggota')) { setError('Tambahkan minimal satu Anggota.'); return }
     if (form.periodeSelesai < form.periodeMulai) {
       setError('Periode selesai tidak boleh lebih awal dari periode mulai.')
       return
@@ -198,7 +200,7 @@ function TambahKepanitiaanModal({ userId, onClose, onSaved }) {
           </div>
 
           <div className="border-t border-gray-200 pt-4 space-y-3">
-            <div className="font-bold text-gray-800">Anggota Kepanitiaan * <span className="font-normal text-gray-500">(tepat satu Ketua)</span></div>
+            <div className="font-bold text-gray-800">Struktur Kepanitiaan * <span className="font-normal text-gray-500">(masing-masing satu Ketua, Wakil Ketua, Sekretaris, Bendahara; minimal satu Anggota)</span></div>
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
               <select value={pickId} onChange={(e) => setPickId(e.target.value)} disabled={loadingCandidates} className={`${inputClass} bg-white sm:col-span-6`}>
                 <option value="">{loadingCandidates ? 'Memuat pengguna...' : 'Pilih anggota'}</option>

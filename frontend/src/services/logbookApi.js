@@ -19,6 +19,20 @@ export async function fetchLogbooks(userId, filters = {}) {
   return res.json(); // { success, data, summary }
 }
 
+export async function fetchLogbookAssignments(userId) {
+  const res = await fetch(`${API_BASE_URL}/logbook/assignments?userId=${encodeURIComponent(userId || '')}`);
+  const json = await res.json();
+  if (!res.ok || !json.success) throw new Error(json.message || `HTTP ${res.status}`);
+  return json.data || [];
+}
+
+export async function fetchCommitteeReviewQueue(reviewerId) {
+  const res = await fetch(`${API_BASE_URL}/logbook/committee-review?reviewerId=${encodeURIComponent(reviewerId || '')}`);
+  const json = await res.json();
+  if (!res.ok || !json.success) throw new Error(json.message || `HTTP ${res.status}`);
+  return json.data || [];
+}
+
 /**
  * Ambil hanya ringkasan statistik (tanpa daftar baris).
  */

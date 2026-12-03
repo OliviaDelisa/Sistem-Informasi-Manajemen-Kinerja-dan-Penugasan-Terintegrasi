@@ -265,6 +265,12 @@ async function migrateLegacySchema(connection) {
     }
 
     if (await tableExists(connection, "logbook")) {
+        if (!(await exists(connection, "logbook", "id_penugasan"))) {
+            await connection.query("ALTER TABLE logbook ADD COLUMN id_penugasan INT UNSIGNED NULL AFTER id_tupoksi");
+        }
+        if (!(await exists(connection, "logbook", "id_kepanitiaan"))) {
+            await connection.query("ALTER TABLE logbook ADD COLUMN id_kepanitiaan INT UNSIGNED NULL AFTER id_penugasan");
+        }
         if (!(await exists(connection, "logbook", "id_peninjau_aktif"))) {
             await connection.query(
                 "ALTER TABLE logbook ADD COLUMN id_peninjau_aktif INT UNSIGNED NULL, ADD KEY idx_logbook_peninjau_aktif (id_peninjau_aktif), ADD CONSTRAINT fk_logbook_peninjau_aktif FOREIGN KEY (id_peninjau_aktif) REFERENCES pengguna (id_pengguna)",

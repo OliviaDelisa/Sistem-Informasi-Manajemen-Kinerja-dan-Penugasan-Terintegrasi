@@ -23,6 +23,7 @@ import RekomendasiSpkPage from './pages/RekomendasiSpkPage'
 import DisiplinPage from './pages/DisiplinPage'
 import LaporanPage from './pages/LaporanPage'
 import AuditTrailPage from './pages/AuditTrailPage'
+import ValidasiLogbookKepanitiaanPage from './pages/ValidasiLogbookKepanitiaanPage'
 import { fetchJumlahMenunggu } from './services/kepanitiaanApi'
 import { fetchSubordinates, fetchDekanAssignedLogbooks } from './services/logbookApi'
 
@@ -222,6 +223,7 @@ function App() {
               onQueueCountChange={handleQueueCountChange}
             />
           )}
+          {activeMenu === 'validasi-kepanitiaan' && <ValidasiLogbookKepanitiaanPage user={user} />}
           {showKepanitiaanDekan && <KepanitiaanPage user={user} />}
           {showKepanitiaanSaya && (
             <KepanitiaanSaya user={user} onResponded={refreshKepanitiaanPending} />
@@ -241,7 +243,7 @@ function App() {
           {activeMenu === 'laporan' && (
             <LaporanPage user={user} />
           )}
-          {!['dashboard', 'penugasan', 'penugasan-masuk', 'riwayat', 'logbook', 'rekap', 'spk', 'disiplin', 'laporan'].includes(activeMenu) && !showKepanitiaanDekan && !showKepanitiaanSaya && (            <div className="p-12 flex flex-col items-center justify-center min-h-[400px] text-center">
+          {!['dashboard', 'penugasan', 'penugasan-masuk', 'riwayat', 'logbook', 'validasi-kepanitiaan', 'rekap', 'spk', 'disiplin', 'laporan'].includes(activeMenu) && !showKepanitiaanDekan && !showKepanitiaanSaya && (            <div className="p-12 flex flex-col items-center justify-center min-h-[400px] text-center">
               <div className="w-16 h-16 rounded-2xl bg-[#DCFCE7] text-[#0F5132] flex items-center justify-center text-2xl mb-4 shadow-xs">
                 📁
               </div>
@@ -278,6 +280,7 @@ function App() {
   if (activeMenu === 'Jabatan, Unit Kerja & Tupoksi') page = <PositionManagementPage />
   if (activeMenu === 'Impor Presensi') page = <ImporPresensiPage user={user} />
   if (activeMenu === 'Kepanitiaan') page = <KepanitiaanPage user={user} />
+  if (activeMenu === 'Validasi Logbook Kepanitiaan') page = <ValidasiLogbookKepanitiaanPage user={user} />
   if (activeMenu === 'Audit Trail') page = <AuditTrailPage user={user} />
   if (activeMenu === 'Penugasan' || activeMenu === 'Penugasan Saya') page = <PenugasanPimpinan user={user} />
   if (activeMenu === 'Penugasan Masuk') page = <PenugasanMasuk user={user} />

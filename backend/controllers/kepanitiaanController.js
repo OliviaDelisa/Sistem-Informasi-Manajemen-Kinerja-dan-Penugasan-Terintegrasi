@@ -180,6 +180,14 @@ async function create(req, res) {
         if (anggota.filter((member) => member.peran === "Ketua").length !== 1) {
             throw httpError(400, "Kepanitiaan harus memiliki tepat satu Ketua.");
         }
+        for (const peran of ["Wakil Ketua", "Sekretaris", "Bendahara"]) {
+            if (anggota.filter((member) => member.peran === peran).length !== 1) {
+                throw httpError(400, `Kepanitiaan harus memiliki tepat satu ${peran}.`);
+            }
+        }
+        if (!anggota.some((member) => member.peran === "Anggota")) {
+            throw httpError(400, "Kepanitiaan harus memiliki minimal satu Anggota.");
+        }
 
         const eligible = await kepanitiaanModel.findEligibleUserIds([...seen]);
         if (eligible.length !== seen.size) {

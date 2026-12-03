@@ -45,6 +45,30 @@ async function getSummary(req, res) {
     }
 }
 
+async function getLogbookAssignments(req, res) {
+    try {
+        const userId = req.query.userId || req.query.idPengguna;
+        if (!userId) return res.status(400).json({ success: false, message: "ID Pengguna wajib disertakan." });
+        const data = await logbookModel.getLogbookAssignments(userId);
+        return res.json({ success: true, data });
+    } catch (error) {
+        console.error("Gagal mengambil penugasan logbook:", error);
+        return res.status(500).json({ success: false, message: "Gagal mengambil daftar penugasan logbook." });
+    }
+}
+
+async function getCommitteeReviewQueue(req, res) {
+    try {
+        const reviewerId = req.query.reviewerId || req.query.userId;
+        if (!reviewerId) return res.status(400).json({ success: false, message: "ID pemeriksa wajib disertakan." });
+        const data = await logbookModel.getCommitteeReviewQueue(reviewerId);
+        return res.json({ success: true, data });
+    } catch (error) {
+        console.error("Gagal mengambil antrean logbook kepanitiaan:", error);
+        return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    }
+}
+
 async function createLogbook(req, res) {
     try {
         const { idPengguna, tglKegiatan, waktu, kategori, judul, nomorSk, uraian, target,
@@ -62,6 +86,7 @@ async function createLogbook(req, res) {
             tglKegiatan,
             waktu,
             kategori,
+            idPenugasan: req.body.idPenugasan,
             judul,
             nomorSk,
             uraian,
@@ -279,6 +304,8 @@ module.exports = {
     listLogbooks,
     getSummary,
     createLogbook,
+    getLogbookAssignments,
+    getCommitteeReviewQueue,
     submitRevision,
     getSubordinates,
     getDekanAssignedLogbooks,
