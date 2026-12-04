@@ -275,7 +275,7 @@ function App() {
   if (activeMenu === 'Jabatan, Unit Kerja & Tupoksi') page = <PositionManagementPage />
   if (activeMenu === 'Impor Presensi') page = <ImporPresensiPage user={user} />
   if (activeMenu === 'Kepanitiaan') page = <KepanitiaanPage user={user} />
-  if (activeMenu === 'Validasi Logbook Kepanitiaan') page = <ValidasiLogbookKepanitiaanPage user={user} />
+  if (activeMenu === 'Validasi Logbook Kepanitiaan' && user?.roleKey !== 'superadmin') page = <ValidasiLogbookKepanitiaanPage user={user} />
   if (activeMenu === 'Audit Trail') page = <AuditTrailPage user={user} />
   if (activeMenu === 'Penugasan' || activeMenu === 'Penugasan Saya') page = <PenugasanPimpinan user={user} />
   if (activeMenu === 'Penugasan Masuk') page = <PenugasanMasuk user={user} />

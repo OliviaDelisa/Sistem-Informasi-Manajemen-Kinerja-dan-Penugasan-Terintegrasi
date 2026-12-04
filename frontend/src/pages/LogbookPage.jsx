@@ -342,6 +342,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
   const isKasi = roleSlug === 'kasi';
   const isKepalaKantor = roleSlug === 'kepalakantor';
   const isDekan = roleSlug === 'dekan';
+  const isManualSourceRole = isDekan || isKepalaKantor || isKasi || isTendik;
   const isSupervisorRole = isKasi || isKepalaKantor || isDekan;
 
   
@@ -458,9 +459,10 @@ export default function LogbookPage({ user, onQueueCountChange }) {
 
   // ─── FORM STATE (Tambah Logbook) ────────────────────────────────────────────
   const [formTanggal, setFormTanggal] = useState(() => new Date().toISOString().slice(0, 10));
-  const [formJamMulai, setFormJamMulai] = useState('08:00');
-  const [formJamSelesai, setFormJamSelesai] = useState('11:00');
+  const [formDurasi, setFormDurasi] = useState('3');
   const [formKategori, setFormKategori] = useState(isDosen ? 'Kepanitiaan' : 'Penugasan Tupoksi');
+  const [formSumberKepanitiaan, setFormSumberKepanitiaan] = useState('');
+  const [formSumberPenugasanTambahan, setFormSumberPenugasanTambahan] = useState('');
   const [logbookAssignments, setLogbookAssignments] = useState([]);
   const [assignmentsLoading, setAssignmentsLoading] = useState(false);
   const [assignmentError, setAssignmentError] = useState('');
@@ -1034,34 +1036,37 @@ export default function LogbookPage({ user, onQueueCountChange }) {
       alert('Judul butir tugas dan uraian kegiatan wajib diisi.');
       return;
     }
-    if (!evidenFile) {
-      alert('Unggah bukti kegiatan berupa JPG, JPEG, PNG, atau PDF sebelum menyimpan logbook.');
-      return;
-    }
-    if (!formIdPenugasan) {
-      alert('Pilih penugasan terkait yang sudah selesai.');
+    const needsManualSource = isDosen || (isManualSourceRole && formKategori !== 'Penugasan Tupoksi');
+    const manualSource = formKategori === 'Penugasan Tambahan' ? formSumberPenugasanTambahan : formSumberKepanitiaan;
+    if (needsManualSource ? !manualSource.trim() : !formIdPenugasan) {
+      alert(formKategori === 'Penugasan Tambahan'
+        ? 'Isi nama atau uraian penugasan tambahan.'
+        : 'Isi atau pilih sumber penugasan yang sesuai.');
       return;
     }
     setIsSaving(true);
     try {
-      const imageMime = getEvidenceMimeType(evidenFile);
-      const berkasDataBase64 = await fileToBase64(evidenFile);
+      const imageMime = evidenFile ? getEvidenceMimeType(evidenFile) : '';
+      const berkasDataBase64 = evidenFile ? await fileToBase64(evidenFile) : '';
 
       const payload = {
-        idPengguna: user.id,
+        idPengguna: currentUserId,
         tglKegiatan: formTanggal,
-        waktu: `${formJamMulai} - ${formJamSelesai}`,
+        waktu: `${formDurasi} jam`,
+        durasiJam: Number(formDurasi),
         kategori: formKategori,
-        idPenugasan: Number(formIdPenugasan),
+        ...(formKategori === 'Penugasan Tupoksi'
+          ? { idTupoksi: Number(formIdPenugasan) }
+          : needsManualSource
+            ? formKategori === 'Penugasan Tambahan'
+              ? { sumberPenugasanTambahan: manualSource.trim() }
+              : { sumberKepanitiaan: manualSource.trim() }
+            : { idPenugasan: Number(formIdPenugasan) }),
         judul: formJudul,
         nomorSk: formNomorSk || 'Mandiri / Tupoksi',
         uraian: formUraian,
         target: formTarget || 'Terlaksana',
-        berkasNama: evidenFile.name,
-        berkasUkuran: `${(evidenFile.size / (1024 * 1024)).toFixed(2)} MB`,
-        jenisBerkas: imageMime,
-        berkasDataBase64,
-        keteranganEviden: evidenTitle || evidenFile.name,
+        ...(evidenFile ? { berkasNama: evidenFile.name, berkasUkuran: `${(evidenFile.size / (1024 * 1024)).toFixed(2)} MB`, jenisBerkas: imageMime, berkasDataBase64, keteranganEviden: evidenTitle || evidenFile.name } : {}),
       };
 
       const result = await saveLogbook(payload);
@@ -1072,6 +1077,8 @@ export default function LogbookPage({ user, onQueueCountChange }) {
       setFormUraian('');
       setFormTarget('');
       setFormIdPenugasan('');
+      setFormSumberKepanitiaan('');
+      setFormSumberPenugasanTambahan('');
       setEvidenFile(null);
       setEvidenTitle('');
       setEvidenPreviewUrl('');
@@ -1092,6 +1099,14 @@ export default function LogbookPage({ user, onQueueCountChange }) {
 
   useEffect(() => {
     if (!isAddModalOpen) return;
+    if (isDosen) {
+      setFormKategori('Kepanitiaan');
+      setLogbookAssignments([]);
+      setFormIdPenugasan('');
+      setAssignmentsLoading(false);
+      setAssignmentError('');
+      return undefined;
+    }
     let cancelled = false;
     setAssignmentsLoading(true);
     setAssignmentError('');
@@ -1105,7 +1120,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
       .catch((error) => { if (!cancelled) { setLogbookAssignments([]); setAssignmentError(error.message); } })
       .finally(() => { if (!cancelled) setAssignmentsLoading(false); });
     return () => { cancelled = true; };
-  }, [isAddModalOpen, currentUserId]);
+  }, [isAddModalOpen, currentUserId, isDosen]);
 
   const availableLogbookAssignments = logbookAssignments.filter((row) => row.kategori === formKategori);
 
@@ -2353,39 +2368,56 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                 <span className="text-emerald-700 font-medium">{user?.position || user?.roleName || 'Pegawai'} ({user?.username})</span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1">Tanggal Kegiatan</label>
                   <input type="date" required value={formTanggal} onChange={(e) => setFormTanggal(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs" />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">Jam Mulai</label>
-                  <input type="time" required value={formJamMulai} onChange={(e) => setFormJamMulai(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs" />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">Jam Selesai</label>
-                  <input type="time" required value={formJamSelesai} onChange={(e) => setFormJamSelesai(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs" />
+                  <label className="block text-xs font-bold text-gray-700 mb-1">Durasi Pengerjaan (jam)</label>
+                  <input type="number" min="0.25" step="0.25" required value={formDurasi} onChange={(e) => setFormDurasi(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs" />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">Kategori Kegiatan</label>
-                <select value={formKategori} onChange={(e) => setFormKategori(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs">
-                  {!isDosen && <><option value="Penugasan Tupoksi">Penugasan Tupoksi</option><option value="Penugasan Tambahan">Penugasan Tambahan</option></>}
-                  <option value="Kepanitiaan">Kepanitiaan</option>
-                </select>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Kategori Penugasan</label>
+                {isDosen ? (
+                  <div className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-xs font-semibold text-gray-700">Kepanitiaan</div>
+                ) : (
+                  <select value={formKategori} onChange={(e) => setFormKategori(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs">
+                    <option value="Penugasan Tupoksi">Penugasan Tupoksi</option>
+                    <option value="Penugasan Tambahan">Penugasan Tambahan</option>
+                    <option value="Kepanitiaan">Kepanitiaan</option>
+                  </select>
+                )}
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1">
                   {formKategori === 'Penugasan Tupoksi' ? 'Penugasan Tupoksi' : formKategori === 'Penugasan Tambahan' ? 'Penugasan Terkait' : 'Penugasan Kepanitiaan Terkait'}
                 </label>
-                <select required value={formIdPenugasan} onChange={(e) => setFormIdPenugasan(e.target.value)} disabled={assignmentsLoading || availableLogbookAssignments.length === 0} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs disabled:bg-gray-100">
-                  <option value="">{assignmentsLoading ? 'Memuat penugasan...' : 'Pilih penugasan selesai'}</option>
-                  {availableLogbookAssignments.map((item) => <option key={`${item.kategori}-${item.id}`} value={item.id}>{item.kategori === 'Kepanitiaan' ? `${item.nama_kegiatan} · Jabatan: ${item.peran}` : `${item.deskripsi} · Pemberi: ${item.nama_pemberi}`}</option>)}
-                </select>
-                {assignmentError && <p className="mt-1 text-[11px] text-red-600">{assignmentError}</p>}
-                {!assignmentsLoading && !assignmentError && availableLogbookAssignments.length === 0 && <p className="mt-1 text-[11px] text-amber-700">Belum ada penugasan kategori ini yang selesai.</p>}
+                {isDosen || (isManualSourceRole && formKategori !== 'Penugasan Tupoksi') ? (
+                  <>
+                    <input
+                      type="text"
+                      required
+                      maxLength={200}
+                      value={formKategori === 'Penugasan Tambahan' ? formSumberPenugasanTambahan : formSumberKepanitiaan}
+                      onChange={(e) => formKategori === 'Penugasan Tambahan' ? setFormSumberPenugasanTambahan(e.target.value) : setFormSumberKepanitiaan(e.target.value)}
+                      placeholder={formKategori === 'Penugasan Tambahan' ? 'Ketik nama atau uraian penugasan tambahan' : 'Ketik nama kepanitiaan atau jabatan yang diikuti'}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs"
+                    />
+                    {formKategori === 'Kepanitiaan' && <p className="mt-1 text-[11px] text-gray-500">Jika jabatan Anda ada di beberapa kepanitiaan, masukkan nama kepanitiaannya.</p>}
+                    {formKategori === 'Penugasan Tambahan' && <p className="mt-1 text-[11px] text-gray-500">Masukkan nama atau uraian sesuai penugasan yang Anda terima.</p>}
+                  </>
+                ) : <>
+                  <select required value={formIdPenugasan} onChange={(e) => setFormIdPenugasan(e.target.value)} disabled={assignmentsLoading || availableLogbookAssignments.length === 0} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs disabled:bg-gray-100">
+                    <option value="">{assignmentsLoading ? 'Memuat penugasan...' : 'Pilih sumber penugasan'}</option>
+                    {availableLogbookAssignments.map((item) => <option key={`${item.kategori}-${item.id}`} value={item.id}>{item.kategori === 'Kepanitiaan' ? `${item.nama_kegiatan} · Jabatan: ${item.peran}` : item.kategori === 'Penugasan Tupoksi' ? item.deskripsi : `${item.deskripsi} · Pemberi: ${item.nama_pemberi}`}</option>)}
+                  </select>
+                  {assignmentError && <p className="mt-1 text-[11px] text-red-600">{assignmentError}</p>}
+                  {!assignmentsLoading && !assignmentError && availableLogbookAssignments.length === 0 && <p className="mt-1 text-[11px] text-amber-700">Belum ada sumber penugasan terdaftar untuk kategori ini.</p>}
+                </>}
               </div>
 
               <div>
@@ -2411,7 +2443,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
               {/* Unggah Bukti Pendukung Kinerja (Eviden) */}
               <div>
                 <label className="block text-xs font-bold text-gray-800 mb-2">
-                  Unggah Bukti Pendukung Kinerja (Eviden) <span className="text-red-500">*</span>
+                  Unggah Bukti Pendukung Kinerja (Opsional)
                 </label>
 
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
@@ -2531,8 +2563,10 @@ export default function LogbookPage({ user, onQueueCountChange }) {
               </div>
 
               <div><label className="mb-1 block text-xs font-bold text-gray-700">Kategori Kegiatan</label><select required value={revisionDraft?.kategori || ''} onChange={(event) => setRevisionDraft((draft) => ({ ...draft, kategori: event.target.value }))} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-xs">
-                {revisionDraft?.kategori && !['Pengajaran', 'Penelitian', 'Pengabdian', 'Kepanitiaan SK', 'Administrasi', 'Tugas Tambahan'].includes(revisionDraft.kategori) && <option value={revisionDraft.kategori}>{revisionDraft.kategori}</option>}
-                <option value="Pengajaran">Pengajaran (Perkuliahan/Praktikum/Bimbingan)</option><option value="Penelitian">Penelitian (Riset/Publikasi/Jurnal)</option><option value="Pengabdian">Pengabdian Kepada Masyarakat</option><option value="Kepanitiaan SK">Kepanitiaan SK Fakultas / Universitas</option><option value="Administrasi">Administrasi / Operasional Layanan</option><option value="Tugas Tambahan">Tugas Tambahan Struktural / Non-Struktural</option>
+                {isDosen ? <option value="Kepanitiaan">Kepanitiaan</option> : <>
+                  {revisionDraft?.kategori && !['Pengajaran', 'Penelitian', 'Pengabdian', 'Kepanitiaan SK', 'Administrasi', 'Tugas Tambahan'].includes(revisionDraft.kategori) && <option value={revisionDraft.kategori}>{revisionDraft.kategori}</option>}
+                  <option value="Pengajaran">Pengajaran (Perkuliahan/Praktikum/Bimbingan)</option><option value="Penelitian">Penelitian (Riset/Publikasi/Jurnal)</option><option value="Pengabdian">Pengabdian Kepada Masyarakat</option><option value="Kepanitiaan SK">Kepanitiaan SK Fakultas / Universitas</option><option value="Administrasi">Administrasi / Operasional Layanan</option><option value="Tugas Tambahan">Tugas Tambahan Struktural / Non-Struktural</option>
+                </>}
               </select></div>
               <div><label className="mb-1 block text-xs font-bold text-gray-700">Judul Butir Tugas / Kegiatan</label><input type="text" required maxLength={255} value={revisionDraft?.judul || ''} onChange={(event) => setRevisionDraft((draft) => ({ ...draft, judul: event.target.value }))} placeholder="Misal: Perkuliahan IF3102 Sistem Terdistribusi Pertemuan 12" className="w-full rounded-lg border border-gray-300 px-3 py-2 text-xs" /></div>
               <div><label className="mb-1 block text-xs font-bold text-gray-700">Dasar Penugasan / Nomor SK (Opsional)</label><input type="text" maxLength={255} value={revisionDraft?.nomorSk || ''} onChange={(event) => setRevisionDraft((draft) => ({ ...draft, nomorSk: event.target.value }))} placeholder="Misal: SK Dekan No. 142/UN16.08/KP/2024 atau Jadwal Kuliah" className="w-full rounded-lg border border-gray-300 px-3 py-2 text-xs" /></div>
@@ -2758,7 +2792,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                         onChange={(e) => setRevisionDraft((draft) => ({ ...draft, kategori: e.target.value }))}
                         className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs"
                       >
-                        {['Pengajaran', 'Penelitian', 'Pengabdian', 'Kepanitiaan SK', 'Administrasi', 'Tugas Tambahan'].map((option) => (
+                        {(isDosen ? ['Kepanitiaan'] : ['Pengajaran', 'Penelitian', 'Pengabdian', 'Kepanitiaan SK', 'Administrasi', 'Tugas Tambahan']).map((option) => (
                           <option key={option} value={option}>{option}</option>
                         ))}
                       </select>

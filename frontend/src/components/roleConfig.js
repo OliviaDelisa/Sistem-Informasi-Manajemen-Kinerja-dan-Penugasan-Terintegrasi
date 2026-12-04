@@ -7,7 +7,7 @@ export const roleConfig = {
     color: 'green',
     title: 'Dashboard',
     description: 'Pantau aktivitas dan kinerja sistem secara menyeluruh.',
-    menu: [['Dashboard', 'grid'], ['Manajemen Akun & Hak Akses', 'users'], ['Jabatan, Unit Kerja & Tupoksi', 'briefcase'], ['Penugasan', 'briefcase'], ['Penugasan Masuk', 'briefcase'], ['Kepanitiaan', 'calendar'], ['Validasi Logbook Kepanitiaan', 'file'], ['Impor Presensi', 'upload'], ['Audit Trail', 'shield']],
+    menu: [['Dashboard', 'grid'], ['Manajemen Akun & Hak Akses', 'users'], ['Jabatan, Unit Kerja & Tupoksi', 'briefcase'], ['Penugasan', 'briefcase'], ['Penugasan Masuk', 'briefcase'], ['Kepanitiaan', 'calendar'], ['Impor Presensi', 'upload'], ['Audit Trail', 'shield']],
   },
   dekan: {
     roleKey: 'dekan',

@@ -20,14 +20,14 @@ export async function fetchLogbooks(userId, filters = {}) {
 }
 
 export async function fetchLogbookAssignments(userId) {
-  const res = await fetch(`${API_BASE_URL}/logbook/assignments?userId=${encodeURIComponent(userId || '')}`);
+  const res = await fetch(`${API_BASE_URL}/logbook/assignments`, { headers: { 'x-user-id': String(userId || '') } });
   const json = await res.json();
   if (!res.ok || !json.success) throw new Error(json.message || `HTTP ${res.status}`);
   return json.data || [];
 }
 
 export async function fetchCommitteeReviewQueue(reviewerId) {
-  const res = await fetch(`${API_BASE_URL}/logbook/committee-review?reviewerId=${encodeURIComponent(reviewerId || '')}`);
+  const res = await fetch(`${API_BASE_URL}/logbook/committee-review`, { headers: { 'x-user-id': String(reviewerId || '') } });
   const json = await res.json();
   if (!res.ok || !json.success) throw new Error(json.message || `HTTP ${res.status}`);
   return json.data || [];
@@ -51,7 +51,7 @@ export async function fetchLogbookSummary(userId, periode) {
 export async function saveLogbook(payload) {
   const res = await fetch(`${API_BASE_URL}/logbook`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'x-user-id': String(payload.idPengguna || '') },
     body: JSON.stringify(payload),
   });
   const json = await res.json();
@@ -124,7 +124,7 @@ export async function fetchSubordinateLogbooks(supervisorId, subordinateId, filt
 export async function reviewSubordinateLogbook(idLogbook, payload) {
   const res = await fetch(`${API_BASE_URL}/logbook/${idLogbook}/review`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'x-user-id': String(payload.idSupervisor || '') },
     body: JSON.stringify(payload),
   });
   const json = await res.json();

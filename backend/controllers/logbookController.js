@@ -47,7 +47,7 @@ async function getSummary(req, res) {
 
 async function getLogbookAssignments(req, res) {
     try {
-        const userId = req.query.userId || req.query.idPengguna;
+        const userId = req.user?.id_pengguna || req.query.userId || req.query.idPengguna;
         if (!userId) return res.status(400).json({ success: false, message: "ID Pengguna wajib disertakan." });
         const data = await logbookModel.getLogbookAssignments(userId);
         return res.json({ success: true, data });
@@ -59,7 +59,7 @@ async function getLogbookAssignments(req, res) {
 
 async function getCommitteeReviewQueue(req, res) {
     try {
-        const reviewerId = req.query.reviewerId || req.query.userId;
+        const reviewerId = req.user?.id_pengguna || req.query.reviewerId || req.query.userId;
         if (!reviewerId) return res.status(400).json({ success: false, message: "ID pemeriksa wajib disertakan." });
         const data = await logbookModel.getCommitteeReviewQueue(reviewerId);
         return res.json({ success: true, data });
@@ -74,19 +74,43 @@ async function createLogbook(req, res) {
         const { idPengguna, tglKegiatan, waktu, kategori, judul, nomorSk, uraian, target,
             berkasNama, berkasUkuran, jenisBerkas, berkasDataBase64, keteranganEviden } = req.body;
 
-        if (!idPengguna || !tglKegiatan || !judul || !uraian || !berkasNama || !jenisBerkas || !berkasDataBase64) {
+        const ownerId = req.user?.id_pengguna || idPengguna;
+        if (req.user?.nama_role === "Dosen" && kategori !== "Kepanitiaan") {
+            return res.status(403).json({ success: false, message: "Dosen hanya dapat mencatat logbook dengan kategori Kepanitiaan." });
+        }
+        const manualSourceRoles = ["Dekan / Wakil Dekan", "Kepala Kantor", "Kasi", "Tendik"];
+        const isManualSourceRole = manualSourceRoles.includes(req.user?.nama_role);
+        const sourceText = kategori === "Penugasan Tambahan"
+            ? req.body.sumberPenugasanTambahan : req.body.sumberKepanitiaan;
+        const hasValidSourceText = typeof sourceText === "string" && Boolean(sourceText.trim()) && sourceText.trim().length <= 200;
+        const validAssignmentSource = req.user?.nama_role === "Dosen"
+            ? kategori === "Kepanitiaan" && hasValidSourceText
+            : isManualSourceRole && kategori === "Penugasan Tambahan"
+                ? hasValidSourceText
+                : isManualSourceRole && kategori === "Kepanitiaan"
+                    ? hasValidSourceText
+                    : kategori === "Penugasan Tupoksi"
+                        ? Boolean(req.body.idTupoksi)
+                        : Boolean(req.body.idPenugasan);
+        if (!ownerId || !tglKegiatan || !judul?.trim() || !uraian?.trim() ||
+            !["Penugasan Tupoksi", "Penugasan Tambahan", "Kepanitiaan"].includes(kategori) ||
+            !validAssignmentSource ||
+            !Number.isFinite(Number(req.body.durasiJam)) || Number(req.body.durasiJam) <= 0) {
             return res.status(400).json({
                 success: false,
-                message: "Tanggal, judul, uraian, dan bukti kegiatan JPG, JPEG, PNG, atau PDF wajib diisi."
+                message: "Kategori, sumber penugasan, tanggal, judul, uraian, dan durasi positif wajib diisi."
             });
         }
 
         const result = await logbookModel.createLogbook({
-            idPengguna,
+            idPengguna: ownerId,
             tglKegiatan,
             waktu,
             kategori,
             idPenugasan: req.body.idPenugasan,
+            idTupoksi: req.body.idTupoksi,
+            sumberKepanitiaan: req.body.sumberKepanitiaan,
+            sumberPenugasanTambahan: req.body.sumberPenugasanTambahan,
             judul,
             nomorSk,
             uraian,
@@ -214,15 +238,16 @@ async function reviewSubordinateLogbook(req, res) {
             offsetRight,
             offsetBottom,
         } = req.body;
+        const reviewerId = req.user?.id_pengguna || idSupervisor;
 
-        if (!idLogbook || !idSupervisor || !action) {
+        if (!idLogbook || !reviewerId || !action) {
             return res.status(400).json({
                 success: false,
                 message: "ID Logbook, ID Supervisor, dan aksi review wajib disertakan."
             });
         }
 
-        const result = await logbookModel.reviewAndValidateLogbook(idLogbook, idSupervisor, action, {
+        const result = await logbookModel.reviewAndValidateLogbook(idLogbook, reviewerId, action, {
             catatanRevisi,
             komentar,
             aspekRevisi,
