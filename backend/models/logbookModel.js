@@ -1,4 +1,5 @@
 const db = require("../config/database");
+const { catatAudit } = require("../services/auditService");
 const fs = require("fs/promises");
 const path = require("path");
 const crypto = require("crypto");
@@ -585,7 +586,7 @@ async function getLogbookAssignments(userId) {
         `SELECT t.id_tupoksi AS id, t.id_tupoksi, t.uraian_tupoksi AS deskripsi,
                 t.uraian_tupoksi AS nama_kegiatan
          FROM tupoksi t JOIN pengguna p ON p.id_jabatan = t.id_jabatan
-         WHERE p.id_pengguna = ? AND t.aktif = TRUE
+         WHERE p.id_pengguna = ? AND p.jenis_pengguna = 'tendik' AND t.aktif = TRUE
          ORDER BY t.id_tupoksi`, [Number(userId)]);
     const [assignments] = await db.execute(
         `SELECT pg.id_penugasan AS id, pg.deskripsi, pg.id_pemberi,
@@ -650,6 +651,15 @@ async function getCommitteeReviewQueue(reviewerId) {
     return rows;
 }
 
+async function logbookAuditData(connection, idLogbook) {
+    const [[row]] = await connection.execute(
+        `SELECT judul, kategori, tgl_kegiatan, waktu, nomor_sk, uraian, target, hasil, status, id_peninjau_aktif
+         FROM logbook WHERE id_logbook = ?`,
+        [Number(idLogbook)],
+    );
+    return row;
+}
+
 async function createLogbook(data) {
     const connection = await db.getConnection();
     let savedImagePath = null;
@@ -677,7 +687,7 @@ async function createLogbook(data) {
         if (data.kategori === "Penugasan Tupoksi") {
             const [[selected]] = await connection.execute(
                 `SELECT t.id_tupoksi FROM tupoksi t JOIN pengguna p ON p.id_jabatan = t.id_jabatan
-                 WHERE t.id_tupoksi = ? AND p.id_pengguna = ? AND t.aktif = TRUE LIMIT 1 FOR UPDATE`,
+                 WHERE t.id_tupoksi = ? AND p.id_pengguna = ? AND p.jenis_pengguna = 'tendik' AND t.aktif = TRUE LIMIT 1 FOR UPDATE`,
                 [Number(data.idTupoksi || data.idPenugasan), Number(data.idPengguna)]);
             if (!selected) {
                 const error = new Error("Tupoksi tidak ditemukan atau tidak terhubung dengan jabatan Anda.");
@@ -795,9 +805,9 @@ async function createLogbook(data) {
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
             [
                 Number(data.idPengguna),
-                assignment.id_tupoksi,
-                assignment.id_penugasan,
-                assignment.id_kepanitiaan || null,
+                assignment.id_tupoksi ?? null,
+                assignment.id_penugasan ?? null,
+                assignment.id_kepanitiaan ?? null,
                 data.tglKegiatan,
                 data.waktu || "08:00 - 11:00",
                 data.kategori || "Pengajaran",
@@ -839,6 +849,12 @@ async function createLogbook(data) {
         );
         }
 
+        await catatAudit({
+            id_pengguna: data.idPengguna, jenis_aktivitas: "TAMBAH_LOGBOOK",
+            objek_diubah: "logbook", id_objek: idLogbook,
+            data_sesudah: await logbookAuditData(connection, idLogbook),
+            keterangan: `Mencatat logbook #${idLogbook}: ${data.judul}.`,
+        }, connection);
         await connection.commit();
         return { idLogbook, reviewer };
     } catch (err) {
@@ -900,6 +916,7 @@ async function resubmitRevision(idLogbook, idPengguna, data = {}) {
             error.statusCode = 400;
             throw error;
         }
+        const before = await logbookAuditData(connection, idLogbook);
         const evidenceAction = data.evidenceAction || (data.berkasDataBase64 ? "add" : "keep");
         if (!new Set(["keep", "add", "replace", "remove"]).has(evidenceAction)) {
             const error = new Error("Tindakan bukti logbook tidak valid.");
@@ -996,6 +1013,15 @@ async function resubmitRevision(idLogbook, idPengguna, data = {}) {
             );
         }
 
+        const after = await logbookAuditData(connection, idLogbook);
+        const evidenceChanges = { add: "Ditambahkan", replace: "Diganti", remove: "Dihapus" };
+        await catatAudit({
+            id_pengguna: idPengguna, jenis_aktivitas: data.submit === false ? "UBAH_LOGBOOK" : "KIRIM_ULANG_LOGBOOK",
+            objek_diubah: "logbook", id_objek: idLogbook,
+            data_sebelum: before,
+            data_sesudah: { ...after, ...(evidenceChanges[evidenceAction] ? { perubahan_bukti: evidenceChanges[evidenceAction] } : {}) },
+            keterangan: `${data.submit === false ? "Menyimpan revisi" : "Mengirim ulang revisi"} logbook #${idLogbook}: ${after.judul}.`,
+        }, connection);
         await connection.commit();
         await Promise.all(oldEvidenceDiskPaths.map((filePath) => fs.unlink(filePath).catch(() => {})));
         return { reviewer, status: data.submit === false ? 'perlu_revisi' : 'diajukan' };
@@ -1370,6 +1396,7 @@ async function getSubordinateLogbookData(idSupervisor, subordinateId, filters = 
  */
 async function reviewAndValidateLogbook(idLogbook, idSupervisor, action, payload = {}) {
     const connection = await db.getConnection();
+    let approvedCopyPath = null;
     try {
         await connection.beginTransaction();
 
@@ -1466,7 +1493,7 @@ async function reviewAndValidateLogbook(idLogbook, idSupervisor, action, payload
                 );
             }
 
-            await createApprovedCopy(connection, Number(idLogbook), Number(idSupervisor), {
+            approvedCopyPath = await createApprovedCopy(connection, Number(idLogbook), Number(idSupervisor), {
                 offsetRight: payload.offsetRight,
                 offsetBottom: payload.offsetBottom,
             });
@@ -1537,13 +1564,29 @@ async function reviewAndValidateLogbook(idLogbook, idSupervisor, action, payload
             throw error;
         }
         
-        await connection.commit();
         const [[updatedLogbook]] = await connection.execute(
             `SELECT l.id_peninjau_aktif, l.status, p.nama AS nama_peninjau
              FROM logbook l LEFT JOIN pengguna p ON p.id_pengguna = l.id_peninjau_aktif
              WHERE l.id_logbook = ?`,
             [Number(idLogbook)],
         );
+        const auditActions = {
+            simpan_catatan: ["CATAT_EVALUASI_LOGBOOK", "Mencatat evaluasi pada"],
+            catatan: ["CATAT_EVALUASI_LOGBOOK", "Mencatat evaluasi pada"],
+            validasi: ["VALIDASI_LOGBOOK", "Memvalidasi"],
+            sah: ["VALIDASI_LOGBOOK", "Memvalidasi"],
+            revisi: ["MINTA_REVISI_LOGBOOK", "Meminta revisi pada"],
+            tolak: ["KEMBALIKAN_LOGBOOK", "Mengembalikan"],
+            kembalikan: ["KEMBALIKAN_LOGBOOK", "Mengembalikan"],
+        };
+        const [auditType, description] = auditActions[action];
+        await catatAudit({
+            id_pengguna: idSupervisor, jenis_aktivitas: auditType, objek_diubah: "logbook", id_objek: idLogbook,
+            data_sebelum: { status: logbookData.status, id_peninjau_aktif: logbookData.id_peninjau_aktif },
+            data_sesudah: { status: updatedLogbook.status, id_peninjau_aktif: updatedLogbook.id_peninjau_aktif, catatan: noteText },
+            keterangan: `${description} logbook #${idLogbook} milik ${logbookData.nama_bawahan}.`,
+        }, connection);
+        await connection.commit();
         return {
             success: true,
             idLogbook: Number(idLogbook),
@@ -1554,6 +1597,7 @@ async function reviewAndValidateLogbook(idLogbook, idSupervisor, action, payload
         };
     } catch (err) {
         await connection.rollback();
+        if (approvedCopyPath) await fs.unlink(approvedCopyPath).catch(() => {});
         throw err;
     } finally {
         connection.release();

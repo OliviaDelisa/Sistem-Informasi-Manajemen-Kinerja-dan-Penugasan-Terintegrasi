@@ -171,6 +171,10 @@ async function migrateLegacySchema(connection) {
         }
     }
 
+    if (await tableExists(connection, "unit_kerja") && !(await exists(connection, "unit_kerja", "kode_unit"))) {
+        await connection.query("ALTER TABLE unit_kerja ADD COLUMN kode_unit VARCHAR(32) NULL, ADD UNIQUE KEY uq_unit_kode (kode_unit)");
+    }
+
     if (await tableExists(connection, "unit_kerja") && !(await exists(connection, "unit_kerja", "id_induk"))) {
         await connection.query("ALTER TABLE unit_kerja ADD COLUMN id_induk INT UNSIGNED NULL");
     }

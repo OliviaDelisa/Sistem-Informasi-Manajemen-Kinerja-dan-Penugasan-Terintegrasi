@@ -5,6 +5,25 @@
   background: #F3F6F4;
 }
 
+.mobile-navigation {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(280px, calc(100% - 40px));
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mobile-navigation::backdrop {
+  background: rgb(15 23 42 / 55%);
+}
+
+html:has(.mobile-navigation[open]) {
+  overflow: hidden;
+}
+
 .main-area {
   flex: 1;
   min-width: 0;
@@ -465,12 +484,49 @@
 }
 
 @media (max-width: 640px) {
+  .app-shell .dashboard-content {
+    padding: 16px 12px 28px;
+  }
+
+  .app-shell .admin-page-spacing {
+    padding: 0;
+  }
+
   .page-heading {
     flex-direction: column;
     align-items: flex-start;
   }
   .metric-grid,
   .form-two-columns {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .toolbar-panel input[type="search"],
+  .toolbar-panel input[type="text"],
+  .toolbar-panel select {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    flex: 1 1 100%;
+  }
+
+  .app-shell .primary-button,
+  .app-shell .outline-button,
+  .app-shell .table-action {
+    min-height: 44px;
+  }
+
+  .app-shell .table-scroll :is(th, td) {
+    padding-inline: 12px;
+  }
+
+  .app-shell .form-actions {
+    flex-wrap: wrap;
+  }
+
+  .app-shell main :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea) {
+    min-width: 0;
+    max-width: 100%;
+    font-size: 16px;
   }
 }

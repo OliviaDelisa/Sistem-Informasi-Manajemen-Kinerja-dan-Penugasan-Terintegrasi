@@ -98,7 +98,7 @@ async function tambahAnggota(req, res) {
             throw httpError(400, "Pengguna tidak aktif atau perannya tidak dapat menjadi anggota kepanitiaan.");
         }
 
-        await kepanitiaanModel.addMember({ idKepanitiaan, idPengguna: idAnggota, peran });
+        await kepanitiaanModel.addMember({ idKepanitiaan, idPengguna: idAnggota, peran, idPengundang: admin.id_pengguna });
         res.status(201).json({
             success: true,
             message: "Anggota berhasil diundang. Menunggu respons anggota.",
@@ -442,13 +442,11 @@ async function tugasPantau(req, res) {
 
 async function selesaikan(req, res) {
     try {
-        const user = await requireRole(req.body?.idPengguna, [ROLE_SUPERADMIN, ...ROLE_ANGGOTA]);
+        const user = await requireRole(req.body?.idPengguna, ROLE_ANGGOTA);
         const id = parseId(req.params.id);
-        if (user.nama_role !== ROLE_SUPERADMIN) {
-            const saya = await kepanitiaanModel.findMember(id, user.id_pengguna);
-            if (!saya || saya.statusRespons !== "diterima" || saya.peran !== "Ketua") {
-                throw httpError(403, "Hanya Ketua kepanitiaan atau Superadmin yang dapat menyelesaikan kepanitiaan.");
-            }
+        const saya = await kepanitiaanModel.findMember(id, user.id_pengguna);
+        if (!saya || saya.statusRespons !== "diterima" || saya.peran !== "Ketua") {
+            throw httpError(403, "Hanya Ketua Panitia yang dapat menyelesaikan kepanitiaan.");
         }
         await kepanitiaanModel.tutup({ idKepanitiaan: id, idPengguna: user.id_pengguna, namaPenutup: user.nama });
         res.json({ success: true, message: "Kepanitiaan berhasil diselesaikan." });

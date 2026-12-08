@@ -2,10 +2,12 @@ module.exports = [
     `CREATE TABLE IF NOT EXISTS unit_kerja (
         id_unit INT UNSIGNED NOT NULL AUTO_INCREMENT,
         nama_unit VARCHAR(100) NOT NULL,
+        kode_unit VARCHAR(32) NULL,
         id_induk INT UNSIGNED NULL,
         aktif BOOLEAN NOT NULL DEFAULT TRUE,
         PRIMARY KEY (id_unit),
         UNIQUE KEY uq_unit_nama (nama_unit),
+        UNIQUE KEY uq_unit_kode (kode_unit),
         CONSTRAINT fk_unit_induk FOREIGN KEY (id_induk) REFERENCES unit_kerja (id_unit)
     ) ENGINE=InnoDB`,
     `CREATE TABLE IF NOT EXISTS \`role\` (

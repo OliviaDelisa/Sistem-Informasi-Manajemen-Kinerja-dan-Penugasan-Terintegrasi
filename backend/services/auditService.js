@@ -53,6 +53,7 @@ async function catatAudit(
         );
         return result.insertId;
     } catch (error) {
+        if (connection) throw error;
         console.error("[auditService] Gagal mencatat audit trail:", error.message);
         return null;
     }

@@ -9,13 +9,89 @@ const presensiModel = require("../models/presensiModel");
 const imporPresensiModel = require("../models/imporPresensiModel");
 const db = require("../config/database");
 const crypto = require("node:crypto");
+const { catatAudit } = require("../services/auditService");
 
-async function validateAccountReferences(data) {
-    const [unit, position, role, supervisor] = await Promise.all([
-        unitKerjaModel.findById(Number(data.idUnit)),
-        jabatanModel.findById(Number(data.idJabatan)),
-        roleModel.findById(Number(data.idRole)),
-        data.idAtasan ? penggunaModel.findById(Number(data.idAtasan)) : Promise.resolve(true),
+async function withManagementTransaction(work) {
+    const connection = await db.getConnection();
+    try {
+        await connection.beginTransaction();
+        const result = await work(connection);
+        await connection.commit();
+        return result;
+    } catch (error) {
+        await connection.rollback();
+        throw error;
+    } finally {
+        connection.release();
+    }
+}
+
+function auditManagement(req, connection, { type, object, id, description, before, after }) {
+    return catatAudit({
+        id_pengguna: req.user.id_pengguna,
+        jenis_aktivitas: type,
+        objek_diubah: object,
+        id_objek: id,
+        keterangan: description,
+        data_sebelum: before,
+        data_sesudah: after,
+    }, connection);
+}
+
+function accountAuditData(user) {
+    const { nama, username, jenis_pengguna, id_unit, id_jabatan, id_atasan, id_role, status_akun } = user;
+    return { nama, username, jenis_pengguna, id_unit, id_jabatan, id_atasan, id_role, status_akun };
+}
+
+const positionRoles = new Map([
+    ["dekan", "Dekan / Wakil Dekan"],
+    ["wakil dekan i", "Dekan / Wakil Dekan"],
+    ["wakil dekan ii", "Dekan / Wakil Dekan"],
+    ["kepala kantor", "Kepala Kantor"],
+    ["kasi keuangan dan aset", "Kasi"],
+    ["kasi administrasi dan umum", "Kasi"],
+]);
+const departmentPositions = new Set(["kepala departemen", "dosen"]);
+const preferredSupervisorJobs = new Map([
+    ["kasi keuangan dan aset", "Kepala Kantor"],
+    ["kasi administrasi dan umum", "Kepala Kantor"],
+    ["kepala kantor", "Dekan"],
+    ["kepala departemen", "Dekan"],
+    ["dosen", "Kepala Departemen"],
+]);
+
+function positionRole(position) {
+    return positionRoles.get(position.nama_jabatan.toLowerCase()) ||
+        (position.untuk_jenis === "dosen" ? "Dosen" : "Tendik");
+}
+
+function hasSamePlacement(data, current) {
+    return Boolean(current &&
+        Number(data.idUnit) === Number(current.id_unit) &&
+        Number(data.idJabatan) === Number(current.id_jabatan));
+}
+
+async function getAccountSupervisors(data, position, current, connection = db) {
+    const supervisors = await jabatanModel.findEligibleSupervisors({
+        idJabatan: Number(data.idJabatan),
+        idUnit: Number(data.idUnit),
+        excludeUserId: current?.id_pengguna,
+    }, connection);
+    const existing = hasSamePlacement(data, current)
+        ? supervisors.find((candidate) => Number(candidate.id_pengguna) === Number(current.id_atasan))
+        : null;
+    const preferredJob = preferredSupervisorJobs.get(position.nama_jabatan.toLowerCase());
+    const preferred = supervisors.filter((candidate) => candidate.nama_jabatan === preferredJob);
+    const candidates = preferred.length ? preferred : supervisors;
+    const automaticSupervisor = existing || (candidates.length === 1 ? candidates[0] : null);
+    return { supervisors, automaticSupervisor, ambiguous: !automaticSupervisor && candidates.length > 1 };
+}
+
+async function resolveAccountPlacement(data, current = null, connection = db) {
+    const [unit, position, roles] = await Promise.all([
+        unitKerjaModel.findById(Number(data.idUnit), connection),
+        jabatanModel.findById(Number(data.idJabatan), connection),
+        roleModel.findAll(connection),
     ]);
     if (!unit) throw new Error("Unit kerja tidak valid.");
     if (!unit.aktif) throw new Error("Pilih unit kerja yang masih aktif.");
@@ -24,24 +100,40 @@ async function validateAccountReferences(data) {
     if (position.untuk_jenis !== data.jenisPengguna) {
         throw new Error("Jenis pengguna tidak sesuai dengan jabatan.");
     }
-    if (!role) throw new Error("Role tidak valid.");
-    if (!supervisor) throw new Error("Atasan tidak valid.");
-    if (data.idAtasan) {
-        const eligible = await jabatanModel.findEligibleSupervisors({
-            idJabatan: Number(data.idJabatan),
-            idUnit: Number(data.idUnit),
-            excludeUserId: data.excludeUserId,
-        });
-        if (!eligible.some((candidate) => Number(candidate.id_pengguna) === Number(data.idAtasan))) {
-            throw new Error("Pilih atasan aktif yang sesuai aturan hierarki dan unit kerja.");
+    if (!hasSamePlacement(data, current) || data.jenisPengguna !== current?.jenis_pengguna) {
+        if (data.jenisPengguna === "tendik" && unit.kode_unit !== "kantor_fti") {
+            throw new Error("Unit kerja Tendik harus Kantor FTI.");
+        }
+        if (data.jenisPengguna === "dosen" && (unit.kode_unit?.startsWith("departemen_") || /^Departemen\b/i.test(unit.nama_unit)) &&
+            !departmentPositions.has(position.nama_jabatan.toLowerCase())) {
+            throw new Error("Jabatan di Departemen harus Kepala Departemen atau Dosen.");
+        }
+        if (data.jenisPengguna === "dosen" && unit.kode_unit === "kantor_fti" &&
+            positionRole(position) !== "Dekan / Wakil Dekan") {
+            throw new Error("Jabatan untuk jenis pengguna Dosen di Kantor FTI harus Dekan atau Wakil Dekan.");
         }
     }
+    const existingRole = roles.find((role) => Number(role.id_role) === Number(current?.id_role));
+    const roleName = existingRole?.nama_role === "Superadmin" && Number(current.id_jabatan) === Number(data.idJabatan)
+        ? existingRole.nama_role
+        : positionRole(position);
+    const role = roles.find((candidate) => candidate.nama_role === roleName);
+    if (!role) throw new Error("Hak akses untuk jabatan ini belum tersedia.");
+
+    const { automaticSupervisor, ambiguous } = await getAccountSupervisors(data, position, current, connection);
+    if (ambiguous) {
+        throw new Error("Ada beberapa calon atasan langsung. Periksa aturan jabatan sebelum menyimpan akun.");
+    }
+    if (!current && !automaticSupervisor && (await jabatanModel.findParentJobs(position.id_jabatan, connection)).length) {
+        throw new Error("Belum ada akun atasan langsung yang aktif untuk jabatan ini.");
+    }
+    return { idRole: role.id_role, idAtasan: automaticSupervisor?.id_pengguna ?? null };
 }
 
 function friendlyDatabaseError(error) {
     const messages = {
         "Pindahkan akunnya dulu": "Pindahkan akun aktif dari unit atau jabatan ini dulu.",
-        "Pindahkan bawahan dulu": "Pindahkan bawahan aktif ke atasan lain sebelum menonaktifkan akun ini.",
+        "Pindahkan bawahan dulu": "Akun yang masih memiliki bawahan aktif belum dapat dinonaktifkan.",
         "Jenis pengguna tidak sesuai dengan jabatan": "Jenis pengguna tidak sesuai dengan jabatan yang dipilih.",
         "Akun atasan sudah tidak aktif": "Atasan yang dipilih sudah tidak aktif. Pilih atasan aktif.",
         "Jabatan atasan tidak sesuai aturan hierarki jabatan": "Atasan yang dipilih tidak sesuai aturan hierarki jabatan.",
@@ -77,17 +169,25 @@ async function createUser(req, res) {
         if (typeof username !== "string" || !username.trim()) {
             return res.status(400).json({ message: "Username wajib diisi." });
         }
-        if (!Number.isInteger(Number(data.idUnit)) || !Number.isInteger(Number(data.idJabatan)) || !Number.isInteger(Number(data.idRole))) {
-            return res.status(400).json({ message: "Unit kerja, jabatan, dan role wajib dipilih." });
+        if (!Number(data.idUnit) || !Number(data.idJabatan)) {
+            return res.status(400).json({ message: "Unit kerja dan jabatan wajib dipilih." });
         }
         if (normalizedPassword.length < 12) {
             return res.status(400).json({ message: "Buat password sementara minimal 12 karakter." });
         }
 
-        await validateAccountReferences(data);
         data.username = username;
         data.passwordHash = await bcrypt.hash(normalizedPassword, 10);
-        const user = await penggunaModel.create(data);
+        const user = await withManagementTransaction(async (connection) => {
+            Object.assign(data, await resolveAccountPlacement(data, null, connection));
+            const created = await penggunaModel.create(data, connection);
+            await auditManagement(req, connection, {
+                type: "TAMBAH_AKUN", object: "pengguna", id: created.id_pengguna,
+                description: `Menambahkan akun ${created.nama} (${created.username}).`,
+                after: accountAuditData(created),
+            });
+            return created;
+        });
         return res.status(201).json({ user });
     } catch (error) {
         console.error("Gagal membuat akun:", error);
@@ -114,17 +214,31 @@ async function updateUser(req, res) {
             payload.passwordHash = await bcrypt.hash(password, 10);
         }
 
-        const current = await penggunaModel.findById(id);
-        if (!current) return res.status(404).json({ message: 'Akun tidak ditemukan.' });
-        await validateAccountReferences({
-            jenisPengguna: payload.jenisPengguna || current.jenis_pengguna,
-            idUnit: payload.idUnit || current.id_unit,
-            idJabatan: payload.idJabatan || current.id_jabatan,
-            idRole: payload.idRole || current.id_role,
-            idAtasan: payload.idAtasan === undefined ? current.id_atasan : payload.idAtasan,
-            excludeUserId: id,
+        const user = await withManagementTransaction(async (connection) => {
+            const current = await penggunaModel.findById(id, connection, true);
+            if (!current) return null;
+            Object.assign(payload, await resolveAccountPlacement({
+                jenisPengguna: payload.jenisPengguna || current.jenis_pengguna,
+                idUnit: payload.idUnit || current.id_unit,
+                idJabatan: payload.idJabatan || current.id_jabatan,
+            }, current, connection));
+            const updated = await penggunaModel.updateById(id, payload, connection);
+            const changedStatus = updated.status_akun !== current.status_akun;
+            const action = changedStatus
+                ? (updated.status_akun === "aktif" ? "Mengaktifkan" : "Menonaktifkan")
+                : "Mengubah data";
+            await auditManagement(req, connection, {
+                type: changedStatus ? "UBAH_STATUS_AKUN" : "UBAH_AKUN", object: "pengguna", id,
+                description: `${action} akun ${updated.nama} (${updated.username}).`,
+                before: accountAuditData(current),
+                after: {
+                    ...accountAuditData(updated),
+                    ...(updated.nidn !== current.nidn ? { nidn_diubah: true } : {}),
+                    ...(payload.passwordHash ? { password_diubah: true } : {}),
+                },
+            });
+            return updated;
         });
-        const user = await penggunaModel.updateById(id, payload);
         if (!user) return res.status(404).json({ message: 'Akun tidak ditemukan.' });
         return res.json({ message: 'Akun berhasil diperbarui.', user });
     } catch (error) {
@@ -138,7 +252,19 @@ async function resetUserPassword(req, res) {
         const id = Number(req.params.id);
         if (!Number.isInteger(id)) return res.status(400).json({ message: "ID akun tidak valid." });
         const temporaryPassword = crypto.randomBytes(12).toString("base64url");
-        const user = await penggunaModel.updatePassword(id, await bcrypt.hash(temporaryPassword, 10));
+        const passwordHash = await bcrypt.hash(temporaryPassword, 10);
+        const user = await withManagementTransaction(async (connection) => {
+            const current = await penggunaModel.findById(id, connection, true);
+            if (!current) return null;
+            const updated = await penggunaModel.updatePassword(id, passwordHash, connection);
+            await auditManagement(req, connection, {
+                type: "RESET_PASSWORD_AKUN", object: "pengguna", id,
+                description: `Mereset password akun ${updated.nama} (${updated.username}).`,
+                before: { wajib_ganti_password: Boolean(current.wajib_ganti_password) },
+                after: { wajib_ganti_password: Boolean(updated.wajib_ganti_password), password_direset: true },
+            });
+            return updated;
+        });
         if (!user) return res.status(404).json({ message: "Akun tidak ditemukan." });
         return res.json({ message: "Buat password sementara satu kali. Pengguna wajib menggantinya saat masuk.", user, temporaryPassword });
     } catch (error) {
@@ -171,7 +297,14 @@ async function createUnit(req, res) {
         if (idInduk && !await unitKerjaModel.findById(Number(idInduk))) {
             return res.status(400).json({ message: "Unit induk tidak ditemukan." });
         }
-        const unit = await unitKerjaModel.create(namaUnit, idInduk ? Number(idInduk) : null);
+        const unit = await withManagementTransaction(async (connection) => {
+            const created = await unitKerjaModel.create(namaUnit, idInduk ? Number(idInduk) : null, connection);
+            await auditManagement(req, connection, {
+                type: "TAMBAH_UNIT_KERJA", object: "unit_kerja", id: created.id_unit,
+                description: `Menambahkan unit kerja ${created.nama_unit}.`, after: created,
+            });
+            return created;
+        });
         return res.status(201).json({ unit });
     } catch (error) {
         console.error("Gagal membuat unit:", error);
@@ -185,7 +318,17 @@ async function updateUnit(req, res) {
     try {
         const id = Number(req.params.id);
         if (!Number.isInteger(id)) return res.status(400).json({ message: "ID unit tidak valid." });
-        const unit = await unitKerjaModel.update(id, req.body);
+        const unit = await withManagementTransaction(async (connection) => {
+            const current = await unitKerjaModel.findById(id, connection, true);
+            if (!current) return null;
+            const updated = await unitKerjaModel.update(id, req.body, connection);
+            await auditManagement(req, connection, {
+                type: "UBAH_UNIT_KERJA", object: "unit_kerja", id,
+                description: `Mengubah unit kerja ${updated.nama_unit}.`,
+                before: current, after: updated,
+            });
+            return updated;
+        });
         if (!unit) return res.status(404).json({ message: "Unit kerja tidak ditemukan." });
         return res.json({ unit });
     } catch (error) {
@@ -198,7 +341,18 @@ async function updateUnit(req, res) {
 
 async function setUnitActive(req, res) {
     try {
-        const unit = await unitKerjaModel.setActive(Number(req.params.id), req.body.aktif);
+        const id = Number(req.params.id);
+        const unit = await withManagementTransaction(async (connection) => {
+            const current = await unitKerjaModel.findById(id, connection, true);
+            if (!current) return null;
+            const updated = await unitKerjaModel.setActive(id, req.body.aktif, connection);
+            await auditManagement(req, connection, {
+                type: "UBAH_STATUS_UNIT_KERJA", object: "unit_kerja", id,
+                description: `${updated.aktif ? "Mengaktifkan" : "Menonaktifkan"} unit kerja ${updated.nama_unit}.`,
+                before: current, after: updated,
+            });
+            return updated;
+        });
         if (!unit) return res.status(404).json({ message: "Unit kerja tidak ditemukan." });
         return res.json({ unit });
     } catch (error) {
@@ -214,8 +368,16 @@ async function listPositions(req, res) {
             includeInactive: req.query.includeInactive !== "false",
         });
         const withTupoksi = await Promise.all(positions.map(async (position) => {
-            const tupoksi = await tupoksiModel.findByJabatanId(position.id_jabatan);
-            return { ...position, tupoksi, uraian_tupoksi: tupoksi.map((item) => item.uraian_tupoksi).join("\n") };
+            const tupoksi = position.untuk_jenis === "tendik"
+                ? await tupoksiModel.findByJabatanId(position.id_jabatan)
+                : [];
+            return {
+                ...position,
+                nama_role_bawaan: positionRole(position),
+                untuk_departemen: departmentPositions.has(position.nama_jabatan.toLowerCase()),
+                tupoksi,
+                uraian_tupoksi: tupoksi.map((item) => item.uraian_tupoksi).join("\n"),
+            };
         }));
         return res.json({ positions: withTupoksi });
     } catch (error) {
@@ -225,57 +387,75 @@ async function listPositions(req, res) {
 }
 
 async function createPosition(req, res) {
-    let connection;
     try {
         const { namaJabatan, untukJenis, bolehDiBawah = [] } = req.body;
         if (!Array.isArray(bolehDiBawah)) throw new Error("Aturan jabatan atasan tidak valid.");
-
-        connection = await db.getConnection();
-        await connection.beginTransaction();
-        const position = await jabatanModel.create({ namaJabatan, untukJenis }, connection);
-        await jabatanModel.replaceSupervisors(position.id_jabatan, bolehDiBawah, connection);
-        await connection.commit();
+        const position = await withManagementTransaction(async (connection) => {
+            const created = await jabatanModel.create({ namaJabatan, untukJenis }, connection);
+            await jabatanModel.replaceSupervisors(created.id_jabatan, bolehDiBawah, connection);
+            await auditManagement(req, connection, {
+                type: "TAMBAH_JABATAN", object: "jabatan", id: created.id_jabatan,
+                description: `Menambahkan jabatan ${created.nama_jabatan}.`,
+                after: { ...created, jabatan_atasan: await jabatanModel.findSupervisorRules(created.id_jabatan, connection) },
+            });
+            return created;
+        });
         return res.status(201).json({ position });
     } catch (error) {
-        if (connection) await connection.rollback();
         console.error("Gagal membuat jabatan:", error);
         return res.status(400).json({
             message: error.code === "ER_DUP_ENTRY" ? "Nama jabatan sudah tersedia." : friendlyDatabaseError(error),
         });
-    } finally {
-        if (connection) connection.release();
     }
 }
 
 async function updatePosition(req, res) {
-    let connection;
     try {
         const id = Number(req.params.id);
         if (!Number.isInteger(id)) return res.status(400).json({ message: "ID jabatan tidak valid." });
-        const current = await jabatanModel.findById(id);
-        if (!current) return res.status(404).json({ message: "Jabatan tidak ditemukan." });
-        const { namaJabatan = current.nama_jabatan, untukJenis = current.untuk_jenis, bolehDiBawah = [] } = req.body;
-        if (!Array.isArray(bolehDiBawah)) throw new Error("Aturan jabatan atasan tidak valid.");
-        connection = await db.getConnection();
-        await connection.beginTransaction();
-        const position = await jabatanModel.update(id, { namaJabatan, untukJenis }, connection);
-        await jabatanModel.replaceSupervisors(id, bolehDiBawah, connection);
-        await connection.commit();
+        const position = await withManagementTransaction(async (connection) => {
+            const current = await jabatanModel.findById(id, connection, true);
+            if (!current) return null;
+            const { namaJabatan = current.nama_jabatan, untukJenis = current.untuk_jenis, bolehDiBawah = [] } = req.body;
+            if (!Array.isArray(bolehDiBawah)) throw new Error("Aturan jabatan atasan tidak valid.");
+            const previousRules = await jabatanModel.findSupervisorRules(id, connection);
+            const updated = await jabatanModel.update(id, { namaJabatan, untukJenis }, connection);
+            if (current.untuk_jenis === "tendik" && untukJenis !== "tendik") {
+                await connection.execute("UPDATE tupoksi SET aktif = FALSE WHERE id_jabatan = ? AND aktif = TRUE", [id]);
+            }
+            await jabatanModel.replaceSupervisors(id, bolehDiBawah, connection);
+            await auditManagement(req, connection, {
+                type: "UBAH_JABATAN", object: "jabatan", id,
+                description: `Mengubah jabatan ${updated.nama_jabatan}.`,
+                before: { ...current, jabatan_atasan: previousRules },
+                after: { ...updated, jabatan_atasan: await jabatanModel.findSupervisorRules(id, connection) },
+            });
+            return updated;
+        });
+        if (!position) return res.status(404).json({ message: "Jabatan tidak ditemukan." });
         return res.json({ position });
     } catch (error) {
-        if (connection) await connection.rollback();
         console.error("Gagal memperbarui jabatan:", error);
         return res.status(400).json({
             message: error.code === "ER_DUP_ENTRY" ? "Nama jabatan sudah digunakan." : friendlyDatabaseError(error),
         });
-    } finally {
-        if (connection) connection.release();
     }
 }
 
 async function setPositionActive(req, res) {
     try {
-        const position = await jabatanModel.setActive(Number(req.params.id), req.body.aktif);
+        const id = Number(req.params.id);
+        const position = await withManagementTransaction(async (connection) => {
+            const current = await jabatanModel.findById(id, connection, true);
+            if (!current) return null;
+            const updated = await jabatanModel.setActive(id, req.body.aktif, connection);
+            await auditManagement(req, connection, {
+                type: "UBAH_STATUS_JABATAN", object: "jabatan", id,
+                description: `${updated.aktif ? "Mengaktifkan" : "Menonaktifkan"} jabatan ${updated.nama_jabatan}.`,
+                before: current, after: updated,
+            });
+            return updated;
+        });
         if (!position) return res.status(404).json({ message: "Jabatan tidak ditemukan." });
         return res.json({ position });
     } catch (error) {
@@ -286,9 +466,19 @@ async function setPositionActive(req, res) {
 
 async function createTupoksi(req, res) {
     try {
-        const tupoksi = await tupoksiModel.create({
-            idJabatan: Number(req.params.id),
-            uraianTupoksi: req.body.uraianTupoksi,
+        const tupoksi = await withManagementTransaction(async (connection) => {
+            const position = await jabatanModel.findById(Number(req.params.id), connection, true);
+            if (position?.untuk_jenis !== "tendik") throw new Error("Tupoksi hanya tersedia untuk jabatan Tendik.");
+            const created = await tupoksiModel.create({
+                idJabatan: Number(req.params.id),
+                uraianTupoksi: req.body.uraianTupoksi,
+            }, connection);
+            const after = await tupoksiModel.findById(created.idTupoksi, connection);
+            await auditManagement(req, connection, {
+                type: "TAMBAH_TUPOKSI", object: "tupoksi", id: created.idTupoksi,
+                description: `Menambahkan tupoksi #${created.idTupoksi}.`, after,
+            });
+            return created;
         });
         return res.status(201).json({ tupoksi });
     } catch (error) {
@@ -299,7 +489,20 @@ async function createTupoksi(req, res) {
 
 async function updateTupoksi(req, res) {
     try {
-        const updated = await tupoksiModel.update(Number(req.params.id), req.body.uraianTupoksi);
+        const id = Number(req.params.id);
+        const updated = await withManagementTransaction(async (connection) => {
+            const before = await tupoksiModel.findById(id, connection, true);
+            if (!before) return false;
+            const position = await jabatanModel.findById(before.id_jabatan, connection);
+            if (position?.untuk_jenis !== "tendik") throw new Error("Tupoksi hanya tersedia untuk jabatan Tendik.");
+            await tupoksiModel.update(id, req.body.uraianTupoksi, connection);
+            const after = await tupoksiModel.findById(id, connection);
+            await auditManagement(req, connection, {
+                type: "UBAH_TUPOKSI", object: "tupoksi", id,
+                description: `Mengubah tupoksi #${id}.`, before, after,
+            });
+            return true;
+        });
         if (!updated) return res.status(404).json({ message: "Butir tupoksi tidak ditemukan." });
         return res.json({ message: "Tupoksi diperbarui." });
     } catch (error) {
@@ -310,7 +513,22 @@ async function updateTupoksi(req, res) {
 
 async function setTupoksiActive(req, res) {
     try {
-        const updated = await tupoksiModel.setActive(Number(req.params.id), req.body.aktif);
+        const id = Number(req.params.id);
+        const updated = await withManagementTransaction(async (connection) => {
+            const before = await tupoksiModel.findById(id, connection, true);
+            if (!before) return false;
+            if (req.body.aktif) {
+                const position = await jabatanModel.findById(before.id_jabatan, connection);
+                if (position?.untuk_jenis !== "tendik") throw new Error("Tupoksi hanya tersedia untuk jabatan Tendik.");
+            }
+            await tupoksiModel.setActive(id, req.body.aktif, connection);
+            const after = await tupoksiModel.findById(id, connection);
+            await auditManagement(req, connection, {
+                type: "UBAH_STATUS_TUPOKSI", object: "tupoksi", id,
+                description: `${after.aktif ? "Mengaktifkan" : "Menonaktifkan"} tupoksi #${id}.`, before, after,
+            });
+            return true;
+        });
         if (!updated) return res.status(404).json({ message: "Butir tupoksi tidak ditemukan." });
         const logbooks = await tupoksiModel.countUsedByLogbook(Number(req.params.id));
         return res.json({ message: "Status tupoksi diperbarui.", jumlahLogbook: logbooks });
@@ -326,13 +544,14 @@ async function eligibleSupervisors(req, res) {
         if (!idJabatan || !idUnit) {
             return res.status(400).json({ message: "Jabatan dan unit harus dipilih lebih dulu." });
         }
-        const supervisors = await jabatanModel.findEligibleSupervisors({
-            idJabatan: Number(idJabatan),
-            idUnit: Number(idUnit),
-            excludeUserId: excludeUserId ? Number(excludeUserId) : null,
-        });
-        const parentJobs = await jabatanModel.findParentJobs(Number(idJabatan));
-        return res.json({ supervisors, parentJobs });
+        const [position, current, parentJobs] = await Promise.all([
+            jabatanModel.findById(Number(idJabatan)),
+            excludeUserId ? penggunaModel.findById(Number(excludeUserId)) : null,
+            jabatanModel.findParentJobs(Number(idJabatan)),
+        ]);
+        if (!position) return res.status(404).json({ message: "Jabatan tidak ditemukan." });
+        const resolution = await getAccountSupervisors({ idJabatan, idUnit }, position, current);
+        return res.json({ ...resolution, parentJobs });
     } catch (error) {
         console.error("Gagal mengambil pilihan atasan:", error);
         return res.status(500).json({ message: "Pilihan atasan tidak dapat diambil." });
@@ -350,46 +569,6 @@ async function checkUsername(req, res) {
     } catch (error) {
         console.error("Gagal memeriksa username:", error);
         return res.status(500).json({ message: "Username tidak dapat diperiksa." });
-    }
-}
-
-async function listSubordinates(req, res) {
-    try {
-        const users = await penggunaModel.findActiveSubordinates(Number(req.params.id));
-        return res.json({ users });
-    } catch (error) {
-        console.error("Gagal mengambil bawahan:", error);
-        return res.status(500).json({ message: "Daftar bawahan tidak dapat diambil." });
-    }
-}
-
-async function listSupervisorOptions(req, res) {
-    try {
-        return res.json({
-            supervisors: await penggunaModel.findSupervisorOptions(Number(req.params.id)),
-        });
-    } catch (error) {
-        console.error("Gagal mengambil pilihan atasan pengganti:", error);
-        return res.status(500).json({ message: "Pilihan atasan pengganti tidak dapat diambil." });
-    }
-}
-
-async function transferSubordinates(req, res) {
-    try {
-        const id = Number(req.params.id);
-        const newSupervisorId = Number(req.body.newSupervisorId);
-        if (!Number.isInteger(id) || !Number.isInteger(newSupervisorId) || id === newSupervisorId) {
-            return res.status(400).json({ message: "Pilih atasan pengganti yang valid." });
-        }
-        const supervisor = await penggunaModel.findById(newSupervisorId);
-        if (!supervisor || supervisor.status_akun !== "aktif") {
-            return res.status(400).json({ message: "Pilih akun atasan yang masih aktif." });
-        }
-        const transferred = await penggunaModel.transferSubordinates(id, newSupervisorId);
-        return res.json({ message: `${transferred} bawahan berhasil dipindahkan.`, transferred });
-    } catch (error) {
-        console.error("Gagal memindahkan bawahan:", error);
-        return res.status(400).json({ message: friendlyDatabaseError(error) });
     }
 }
 
@@ -436,7 +615,8 @@ async function getPresensiByEmployee(req, res) {
 
 async function importPresensi(req, res) {
     try {
-        const { idPengimpor, namaBerkas, rows } = req.body;
+        const { namaBerkas, rows } = req.body;
+        const idPengimpor = req.user.id_pengguna;
         if (!Array.isArray(rows) || rows.length === 0) {
             return res.status(400).json({ message: "Tidak ada baris data presensi untuk diimpor." });
         }
@@ -475,9 +655,6 @@ module.exports = {
     setTupoksiActive,
     eligibleSupervisors,
     checkUsername,
-    listSubordinates,
-    listSupervisorOptions,
-    transferSubordinates,
     listPresensi,
     getPresensiByEmployee,
     importPresensi,

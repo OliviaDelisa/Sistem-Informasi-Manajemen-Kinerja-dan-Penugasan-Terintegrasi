@@ -8,7 +8,7 @@ async function fetchAllActiveUsers(connection = null) {
     const [rows] = await executor.execute(
         `SELECT p.id_pengguna, p.nama, p.username, p.jenis_pengguna, p.status_akun,
                 p.id_role, p.id_jabatan, p.id_unit, p.id_atasan,
-                r.nama_role, j.nama_jabatan, u.nama_unit, u.id_induk
+                r.nama_role, j.nama_jabatan, u.nama_unit, u.id_induk, u.kode_unit
          FROM pengguna p
          INNER JOIN \`role\` r ON r.id_role = p.id_role
          INNER JOIN jabatan j ON j.id_jabatan = p.id_jabatan

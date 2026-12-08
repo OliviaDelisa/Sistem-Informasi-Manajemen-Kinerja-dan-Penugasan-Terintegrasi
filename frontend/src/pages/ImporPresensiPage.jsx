@@ -540,7 +540,7 @@ export default function ImporPresensiPage({ user }) {
               </select>
             </div>
           </div>
-          <div className="table-scroll">
+          <div className="table-scroll" tabIndex={0} role="region" aria-label="Riwayat presensi pegawai">
             <table>
               <thead>
                 <tr>
@@ -657,7 +657,7 @@ export default function ImporPresensiPage({ user }) {
               </button>
             </div>
           </div>
-          <div className="table-scroll attendance-preview-scroll">
+          <div className="table-scroll attendance-preview-scroll" tabIndex={0} role="region" aria-label="Pratinjau data impor">
             <table>
               <thead>
                 <tr>
@@ -772,7 +772,7 @@ export default function ImporPresensiPage({ user }) {
           </div>
         </div>
 
-        <div className="table-scroll">
+        <div className="table-scroll" tabIndex={0} role="region" aria-label="Rekap presensi pegawai">
           <table>
             <thead>
               <tr>

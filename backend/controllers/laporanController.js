@@ -1,8 +1,7 @@
-const crypto = require("crypto");
 const PDFDocument = require("pdfkit");
 const ExcelJS = require("exceljs");
 const db = require("../config/database");
-const { getScopedEmployees, parseAndValidatePeriod } = require("../services/rbacScopeService");
+const { collectRecursiveSubordinates, getScopedEmployees, parseAndValidatePeriod } = require("../services/rbacScopeService");
 const { catatAudit } = require("../services/auditService");
 
 const ALLOWED_SCOPES_BY_ROLE = {
@@ -27,18 +26,12 @@ function buildInClause(ids) {
     return { clause: `(${ids.map(() => "?").join(",")})`, params: ids };
 }
 
-function formatDateId(val) {
-    if (!val) return "-";
-    const d = new Date(val);
-    if (Number.isNaN(d.getTime())) return String(val).slice(0, 10);
-    return d.toISOString().slice(0, 10);
-}
-
 function formatDateTimeId(val) {
     if (!val) return "-";
     const d = new Date(val);
     if (Number.isNaN(d.getTime())) return String(val);
     return d.toLocaleString("id-ID", {
+        timeZone: "Asia/Jakarta",
         year: "numeric",
         month: "2-digit",
         day: "2-digit",
@@ -47,20 +40,43 @@ function formatDateTimeId(val) {
     });
 }
 
-function resolveLogbookHash(lb) {
-    if (lb.hash_sha256 && String(lb.hash_sha256).trim()) {
-        return String(lb.hash_sha256).trim();
-    }
-    // Jika data historis tervalidasi belum menyimpan hash_sha256, hitung digest deterministik dari konten & validasi
-    const payload = [
-        lb.id_logbook,
-        lb.id_pengguna,
-        formatDateId(lb.tgl_kegiatan),
-        lb.uraian || "",
-        lb.hasil || "",
-        lb.waktu_validasi ? new Date(lb.waktu_validasi).toISOString() : "",
-    ].join("|");
-    return crypto.createHash("sha256").update(payload).digest("hex");
+const reportDateFormatter = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit",
+});
+
+function formatReportDate(value) {
+    if (!value) return "-";
+    if (typeof value === "string") return value.slice(0, 10);
+    return reportDateFormatter.format(value);
+}
+
+function reportUnits(employees) {
+    return Array.from(new Map(employees.filter((e) => e.kode_unit !== "fakultas_fti").map((e) => [
+        e.id_unit, { id_unit: e.id_unit, nama_unit: e.nama_unit },
+    ])).values());
+}
+
+function reportSections(actor, employees) {
+    if (actor.roleKey !== "kepalaKantor") return [];
+    return employees.filter((employee) => employee.nama_role === "Kasi").map((chief) => ({
+        id_seksi: chief.id_pengguna,
+        label: chief.nama_jabatan,
+        nama_kasi: chief.nama,
+        pegawai: [chief.id_pengguna, ...collectRecursiveSubordinates(employees, chief.id_pengguna).map((e) => e.id_pengguna)],
+    }));
+}
+
+function optionalId(value) {
+    if (value === undefined || value === null || value === "") return null;
+    if (typeof value !== "string" && typeof value !== "number") return NaN;
+    const id = Number(value);
+    return Number.isSafeInteger(id) && id > 0 ? id : NaN;
+}
+
+function isCalendarDate(value) {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(value + "T00:00:00Z");
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
 /**
@@ -75,14 +91,10 @@ async function getOpsiLaporan(req, res) {
 
         const scopeLabels = {
             fakultas: "Seluruh Fakultas (FTI UNAND)",
-            unit: `Lingkup Unit / Bawahan (${actor.nama_unit})`,
-            seksi: `Lingkup Seksi (${actor.nama_jabatan})`,
+            unit: actor.roleKey === "dekan" ? "Satu Unit Kerja" : `Lingkup Unit / Bawahan (${actor.nama_unit})`,
+            seksi: actor.roleKey === "kepalaKantor" ? "Satu Seksi" : `Lingkup Seksi (${actor.nama_jabatan})`,
             pribadi: `Data Pribadi (${actor.nama})`,
         };
-
-        const units = Array.from(
-            new Map(scopedEmployees.map((e) => [e.id_unit, { id_unit: e.id_unit, nama_unit: e.nama_unit }])).values(),
-        );
 
         return res.json({
             roleKey: actor.roleKey,
@@ -90,9 +102,11 @@ async function getOpsiLaporan(req, res) {
                 value: kode,
                 label: scopeLabels[kode] || kode,
             })),
-            units,
+            units: reportUnits(scopedEmployees),
+            sections: reportSections(actor, scopedEmployees),
             pegawai: scopedEmployees.map((e) => ({
                 id_pengguna: e.id_pengguna,
+                id_unit: e.id_unit,
                 nama: e.nama,
                 nama_jabatan: e.nama_jabatan,
                 nama_unit: e.nama_unit,
@@ -106,19 +120,22 @@ async function getOpsiLaporan(req, res) {
 
 /**
  * POST /api/laporan/unduh
- * Body: { periode, startDate, endDate, lingkup, id_unit, id_pegawai, format: 'pdf' | 'xlsx' }
- * UC-20: Unduh Laporan Kinerja dan Logbook dengan validasi RBAC ketat & TTE untuk logbook tervalidasi.
+ * Body: { periode, startDate, endDate, lingkup, id_unit, id_seksi, id_pegawai, format: 'pdf' | 'xlsx' }
  */
 async function unduhLaporan(req, res) {
     const body = req.body || {};
     const actor = req.user;
     const format = String(body.format || "pdf").toLowerCase();
     const requestedScope = String(body.lingkup || "").trim().toLowerCase();
-    const requestedUnitId = body.id_unit ? Number(body.id_unit) : null;
-    const requestedEmployeeId = body.id_pegawai ? Number(body.id_pegawai) : null;
+    const requestedUnitId = optionalId(body.id_unit);
+    const requestedEmployeeId = optionalId(body.id_pegawai);
+    const requestedSectionId = optionalId(body.id_seksi);
 
     if (!["pdf", "xlsx"].includes(format)) {
         return res.status(400).json({ message: "Format laporan harus 'pdf' atau 'xlsx'." });
+    }
+    if ([requestedUnitId, requestedEmployeeId, requestedSectionId].some(Number.isNaN)) {
+        return res.status(400).json({ message: "Pilihan unit, seksi, atau pegawai tidak valid." });
     }
 
     // Validasi ketat lingkup RBAC (cegah manipulasi parameter)
@@ -130,6 +147,12 @@ async function unduhLaporan(req, res) {
         });
     }
 
+    if ((body.startDate || body.endDate) && (!isCalendarDate(body.startDate) || !isCalendarDate(body.endDate))) {
+        return res.status(400).json({ message: "Tanggal awal dan akhir harus merupakan tanggal kalender yang valid." });
+    }
+    if (body.periode != null && typeof body.periode !== "string") {
+        return res.status(400).json({ message: "Periode laporan tidak valid." });
+    }
     const period = parseAndValidatePeriod({
         periode: body.periode,
         startDate: body.startDate,
@@ -141,7 +164,20 @@ async function unduhLaporan(req, res) {
 
     try {
         const scopedEmployees = await getScopedEmployees(actor, { includeSelf: true });
-        let targetEmployees = [];
+        let targetEmployees = scopedEmployees;
+        const chooseSection = effectiveScope === "seksi" && actor.roleKey === "kepalaKantor";
+        let section = null;
+
+        if (requestedSectionId && !chooseSection) {
+            return res.status(400).json({ message: "Filter seksi hanya tersedia untuk lingkup Satu Seksi." });
+        }
+        if (chooseSection) {
+            if (!requestedSectionId) return res.status(400).json({ message: "Pilih seksi yang akan dilaporkan." });
+            section = reportSections(actor, scopedEmployees).find((item) => item.id_seksi === requestedSectionId);
+            if (!section) return res.status(403).json({ message: "Seksi yang dipilih berada di luar lingkup laporan Anda." });
+            const members = new Set(section.pegawai);
+            targetEmployees = targetEmployees.filter((employee) => members.has(employee.id_pengguna));
+        }
 
         if (effectiveScope === "pribadi") {
             if (requestedEmployeeId && requestedEmployeeId !== actor.id_pengguna) {
@@ -149,32 +185,27 @@ async function unduhLaporan(req, res) {
                     message: "Akses ditolak. Anda tidak dapat mengunduh laporan pribadi milik pegawai lain.",
                 });
             }
-            targetEmployees = scopedEmployees.filter((e) => e.id_pengguna === actor.id_pengguna);
+            if (requestedUnitId) return res.status(400).json({ message: "Filter unit tidak tersedia untuk laporan pribadi." });
+            targetEmployees = targetEmployees.filter((e) => e.id_pengguna === actor.id_pengguna);
         } else {
-            // fakultas / unit / seksi
-            targetEmployees = scopedEmployees.filter((e) => {
-                if (actor.roleKey !== "dekan" && e.id_pengguna === actor.id_pengguna && !requestedEmployeeId) {
-                    return true;
+            if (effectiveScope === "unit" && actor.roleKey === "dekan" && !requestedUnitId) {
+                return res.status(400).json({ message: "Pilih unit kerja untuk lingkup Satu Unit Kerja." });
+            }
+            if (requestedUnitId) {
+                if (!reportUnits(targetEmployees).some((unit) => unit.id_unit === requestedUnitId)) {
+                    return res.status(403).json({ message: "Unit kerja yang dipilih berada di luar lingkup laporan Anda." });
                 }
-                return true;
-            });
+                targetEmployees = targetEmployees.filter((e) => e.id_unit === requestedUnitId);
+            }
 
             if (requestedEmployeeId) {
-                const found = scopedEmployees.find((e) => e.id_pengguna === requestedEmployeeId);
+                const found = targetEmployees.find((e) => e.id_pengguna === requestedEmployeeId);
                 if (!found) {
                     return res.status(403).json({
-                        message: "Akses ditolak. Pegawai yang diminta berada di luar hak akses RBAC Anda.",
+                        message: "Pegawai yang dipilih tidak termasuk dalam lingkup atau unit laporan ini.",
                     });
                 }
                 targetEmployees = [found];
-            } else if (requestedUnitId) {
-                const allowedUnitIds = new Set(scopedEmployees.map((e) => e.id_unit));
-                if (!allowedUnitIds.has(requestedUnitId)) {
-                    return res.status(403).json({
-                        message: "Akses ditolak. Unit kerja yang diminta berada di luar hak akses RBAC Anda.",
-                    });
-                }
-                targetEmployees = scopedEmployees.filter((e) => e.id_unit === requestedUnitId);
             }
         }
 
@@ -208,7 +239,7 @@ async function unduhLaporan(req, res) {
             taskParams,
         );
 
-        // 2. Data Logbook + Validasi TTE
+        // 2. Data Logbook dan persetujuan yang tercatat
         const lbWhere = [`l.id_pengguna IN ${inEmp.clause}`];
         const lbParams = [...inEmp.params];
         if (period.startDate && period.endDate) {
@@ -217,10 +248,9 @@ async function unduhLaporan(req, res) {
         }
         const [logbooksRaw] = await db.execute(
             `SELECT l.id_logbook, l.id_pengguna, l.tgl_kegiatan, l.kategori, l.judul,
-                    l.uraian, l.target, l.hasil, l.periode, l.status, l.tgl_pengajuan, l.hash_sha256,
+                    l.uraian, l.target, l.hasil, l.periode, l.status,
                     p.nama AS nama_pegawai, u.nama_unit, j.nama_jabatan,
-                    v.keputusan AS validasi_keputusan, v.waktu_validasi,
-                    v.data_tte, v.info_sertifikat, v.status_tanda_tangan,
+                    v.id_validasi, v.waktu_validasi,
                     pv.nama AS nama_validator, jv.nama_jabatan AS jabatan_validator
              FROM logbook l
              INNER JOIN pengguna p ON p.id_pengguna = l.id_pengguna
@@ -228,7 +258,7 @@ async function unduhLaporan(req, res) {
              INNER JOIN jabatan j ON j.id_jabatan = p.id_jabatan
              LEFT JOIN validasi_logbook v ON v.id_validasi = (
                  SELECT v2.id_validasi FROM validasi_logbook v2
-                 WHERE v2.id_logbook = l.id_logbook
+                 WHERE v2.id_logbook = l.id_logbook AND v2.keputusan = 'divalidasi'
                  ORDER BY v2.waktu_validasi DESC, v2.id_validasi DESC LIMIT 1
              )
              LEFT JOIN pengguna pv ON pv.id_pengguna = v.id_validator
@@ -241,19 +271,14 @@ async function unduhLaporan(req, res) {
         const logbooks = logbooksRaw.map((lb) => {
             const statusLabel = normalizeLogbookStatus(lb.status);
             const isTervalidasi = statusLabel === "Tervalidasi";
-            const hashSha256 = isTervalidasi ? resolveLogbookHash(lb) : null;
             return {
                 ...lb,
                 statusLabel,
-                isTervalidasi,
-                tte: isTervalidasi
+                approval: isTervalidasi && lb.id_validasi
                     ? {
-                          nama_validator: lb.nama_validator || "Validator Berwenang FTI UNAND",
-                          jabatan_validator: lb.jabatan_validator || "Pimpinan Unit",
-                          waktu_validasi: formatDateTimeId(lb.waktu_validasi || lb.tgl_pengajuan),
-                          status_tanda_tangan: lb.status_tanda_tangan || "Sah / Terverifikasi TTE",
-                          info_sertifikat: lb.info_sertifikat || "Sertifikat Elektronik Internal SIM-KP FTI UNAND",
-                          hash_sha256: hashSha256,
+                          nama_validator: lb.nama_validator,
+                          jabatan_validator: lb.jabatan_validator,
+                          waktu_validasi: formatDateTimeId(lb.waktu_validasi),
                       }
                     : null,
             };
@@ -262,7 +287,8 @@ async function unduhLaporan(req, res) {
         // 3. Data Presensi
         const emails = targetEmployees.map((e) => String(e.username || "").toLowerCase()).filter(Boolean);
         const inEmails = buildInClause(emails);
-        const presWhere = [`(pr.id_pengguna IN ${inEmp.clause} OR LOWER(pr.email) IN ${inEmails.clause})`];
+        const presWhere = [`(pr.id_pengguna IN ${inEmp.clause} OR
+            (pr.id_pengguna IS NULL AND LOWER(pr.email) IN ${inEmails.clause}))`];
         const presParams = [...inEmp.params, ...inEmails.params];
         if (period.startDate && period.endDate) {
             presWhere.push("pr.tgl_sesi BETWEEN ? AND ?");
@@ -302,7 +328,7 @@ async function unduhLaporan(req, res) {
                 jumlah_pegawai: targetEmployees.length,
                 jumlah_penugasan: tasks.length,
                 jumlah_logbook: logbooks.length,
-                logbook_tervalidasi_tte: logbooks.filter((l) => l.isTervalidasi).length,
+                logbook_dengan_approval: logbooks.filter((l) => l.approval).length,
                 jumlah_presensi: presensi.length,
             },
             keterangan: `${actor.nama} (${actor.nama_role}) mengunduh laporan kinerja format ${format.toUpperCase()} lingkup ${effectiveScope} periode ${period.periodeLabel}.`,
@@ -310,7 +336,12 @@ async function unduhLaporan(req, res) {
 
         const metadata = {
             pencetak: `${actor.nama} (${actor.nama_jabatan})`,
-            lingkup: effectiveScope.toUpperCase(),
+            lingkup: [
+                effectiveScope[0].toUpperCase() + effectiveScope.slice(1),
+                section?.label,
+                requestedUnitId ? targetEmployees[0].nama_unit : null,
+                requestedEmployeeId ? targetEmployees[0].nama : null,
+            ].filter(Boolean).join(" / "),
             periode: period.periodeLabel,
             waktuCetak: formatDateTimeId(new Date()),
             totalPegawai: targetEmployees.length,
@@ -331,21 +362,13 @@ async function streamExcelReport(res, filename, metadata, tasks, logbooks, prese
     workbook.creator = "SIM-KP FTI Universitas Andalas";
     workbook.created = new Date();
 
-    const headerStyle = (row) => {
-        row.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 11 };
-        row.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0F5132" } };
-        row.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
-        row.height = 24;
-    };
-
     // Sheet 1: Ringkasan
     const wsSummary = workbook.addWorksheet("Ringkasan Kinerja");
     wsSummary.columns = [
         { header: "Informasi Laporan", key: "label", width: 32 },
         { header: "Nilai / Ringkasan", key: "value", width: 55 },
     ];
-    headerStyle(wsSummary.getRow(1));
-    const validatedCount = logbooks.filter((l) => l.isTervalidasi).length;
+    const approvedCount = logbooks.filter((l) => l.approval).length;
     const summaryRows = [
         { label: "Institusi", value: "Fakultas Teknologi Informasi — Universitas Andalas" },
         { label: "Sistem", value: "SIM-KP (Sistem Informasi Manajemen Kinerja & Penugasan Terintegrasi)" },
@@ -356,7 +379,7 @@ async function streamExcelReport(res, filename, metadata, tasks, logbooks, prese
         { label: "Jumlah Pegawai Tercakup", value: metadata.totalPegawai },
         { label: "Total Penugasan", value: tasks.length },
         { label: "Total Entri Logbook", value: logbooks.length },
-        { label: "Logbook Tervalidasi (Ber-TTE)", value: validatedCount },
+        { label: "Logbook dengan Approval", value: approvedCount },
         { label: "Total Sesi Presensi", value: presensi.length },
     ];
     summaryRows.forEach((r) => wsSummary.addRow(r));
@@ -375,7 +398,6 @@ async function streamExcelReport(res, filename, metadata, tasks, logbooks, prese
         { header: "Tgl Penugasan", key: "tgl_penugasan", width: 15 },
         { header: "Tenggat", key: "tenggat", width: 15 },
     ];
-    headerStyle(wsTasks.getRow(1));
     tasks.forEach((t) => {
         wsTasks.addRow({
             id: `PN-${String(t.id_penugasan).padStart(3, "0")}`,
@@ -386,13 +408,13 @@ async function streamExcelReport(res, filename, metadata, tasks, logbooks, prese
             prioritas: t.prioritas,
             status: t.status,
             progres: Number(t.persen_progres || 0),
-            tgl_penugasan: formatDateId(t.tgl_penugasan),
-            tenggat: formatDateId(t.tenggat),
+            tgl_penugasan: formatReportDate(t.tgl_penugasan),
+            tenggat: formatReportDate(t.tenggat),
         });
     });
 
-    // Sheet 3: Logbook & Informasi TTE (Wajib untuk entri Tervalidasi)
-    const wsLogbook = workbook.addWorksheet("Logbook & TTE");
+    // Sheet 3: Logbook dan Approval
+    const wsLogbook = workbook.addWorksheet("Logbook & Approval");
     wsLogbook.columns = [
         { header: "ID", key: "id", width: 10 },
         { header: "Tanggal", key: "tgl", width: 14 },
@@ -402,26 +424,23 @@ async function streamExcelReport(res, filename, metadata, tasks, logbooks, prese
         { header: "Uraian Kegiatan", key: "uraian", width: 38 },
         { header: "Hasil / Output", key: "hasil", width: 30 },
         { header: "Status", key: "status", width: 16 },
-        { header: "Validator (TTE)", key: "validator", width: 24 },
-        { header: "Waktu Validasi", key: "waktu_validasi", width: 20 },
-        { header: "Status Tanda Tangan (TTE)", key: "status_tte", width: 24 },
-        { header: "Hash SHA-256 (TTE)", key: "hash", width: 38 },
+        { header: "Disetujui Oleh", key: "validator", width: 24 },
+        { header: "Waktu Persetujuan", key: "waktu_validasi", width: 20 },
+        { header: "Approval", key: "approval", width: 16 },
     ];
-    headerStyle(wsLogbook.getRow(1));
     logbooks.forEach((lb) => {
         wsLogbook.addRow({
             id: `LB-${String(lb.id_logbook).padStart(3, "0")}`,
-            tgl: formatDateId(lb.tgl_kegiatan),
+            tgl: formatReportDate(lb.tgl_kegiatan),
             pegawai: lb.nama_pegawai,
             unit: lb.nama_unit,
             kategori: lb.kategori,
             uraian: lb.judul ? `${lb.judul} — ${lb.uraian}` : lb.uraian,
             hasil: lb.hasil || "-",
             status: lb.statusLabel,
-            validator: lb.tte ? lb.tte.nama_validator : "-",
-            waktu_validasi: lb.tte ? lb.tte.waktu_validasi : "-",
-            status_tte: lb.tte ? lb.tte.status_tanda_tangan : "-",
-            hash: lb.tte ? lb.tte.hash_sha256 : "-",
+            validator: lb.approval?.nama_validator || "-",
+            waktu_validasi: lb.approval?.waktu_validasi || "-",
+            approval: lb.approval ? "Disetujui" : "-",
         });
     });
 
@@ -438,10 +457,9 @@ async function streamExcelReport(res, filename, metadata, tasks, logbooks, prese
         { header: "Jam Mulai", key: "mulai", width: 20 },
         { header: "Jam Akhir", key: "akhir", width: 20 },
     ];
-    headerStyle(wsPresensi.getRow(1));
     presensi.forEach((pr) => {
         wsPresensi.addRow({
-            tgl: formatDateId(pr.tgl_sesi),
+            tgl: formatReportDate(pr.tgl_sesi),
             nomor: pr.nomor_pegawai,
             nama: pr.nama_pegawai,
             unit: pr.unit,
@@ -453,6 +471,21 @@ async function streamExcelReport(res, filename, metadata, tasks, logbooks, prese
         });
     });
 
+    const edge = { style: "thin", color: { argb: "FF000000" } };
+    const border = { top: edge, bottom: edge, left: edge, right: edge };
+    workbook.eachSheet((sheet) => {
+        const header = sheet.getRow(1);
+        header.font = { bold: true, color: { argb: "FF000000" }, size: 11 };
+        header.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
+        header.height = 24;
+        const columnCount = sheet.columns.length;
+        sheet.eachRow((row) => {
+            for (let column = 1; column <= columnCount; column += 1) {
+                row.getCell(column).border = border;
+            }
+        });
+    });
+
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     await workbook.xlsx.write(res);
@@ -461,133 +494,192 @@ async function streamExcelReport(res, filename, metadata, tasks, logbooks, prese
 
 async function streamPdfReport(res, filename, metadata, tasks, logbooks, presensi) {
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("Content-Disposition", 'attachment; filename="' + filename + '"');
 
-    const doc = new PDFDocument({ margin: 45, size: "A4", bufferPages: true });
+    const margin = 42;
+    const doc = new PDFDocument({
+        size: "A4",
+        margins: { top: margin, bottom: 49, left: margin, right: margin },
+        bufferPages: true,
+        info: { Title: "Laporan Kinerja dan Logbook", Author: "FTI Universitas Andalas" },
+    });
     doc.pipe(res);
 
-    const GREEN = "#0F5132";
-    const DARK = "#0B1C30";
-    const MUTED = "#4B5563";
+    const width = doc.page.width - 2 * margin;
+    const ink = "#20252B";
+    const muted = "#4B5563";
+    const hairline = "#CFD4DA";
+    const text = (value, x, y, options = {}) => doc.text(value, x, y, { width, ...options });
+    const bodyStyle = () => doc.font("Helvetica").fontSize(9).fillColor(ink);
+    const line = (y) => doc.moveTo(margin, y).lineTo(margin + width, y).strokeColor(hairline).lineWidth(0.5).stroke();
+    const pageBottom = () => doc.page.maxY() - 2;
+    const lineGap = 1;
+    const pad = 6;
 
-    // Header Institusional FTI Universitas Andalas
-    doc.rect(0, 0, doc.page.width, 82).fill(GREEN);
-    doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(15).text("LAPORAN KINERJA DAN LOGBOOK TERINTEGRASI", 45, 22);
-    doc.font("Helvetica").fontSize(10).text("Fakultas Teknologi Informasi — Universitas Andalas (SIM-KP)", 45, 44);
-    doc.fontSize(8.5).text(`Dicetak: ${metadata.waktuCetak}  |  Lingkup: ${metadata.lingkup}`, 45, 60);
+    doc.font("Helvetica-Bold").fontSize(10).fillColor(muted);
+    text("FAKULTAS TEKNOLOGI INFORMASI | UNIVERSITAS ANDALAS", margin, doc.y);
+    doc.moveDown(0.65).fontSize(21).fillColor(ink);
+    text("Laporan Kinerja dan Logbook", margin, doc.y);
+    doc.moveDown(0.55);
+    line(doc.y);
+    doc.y += 9;
 
-    doc.moveDown(2.5);
-    doc.fillColor(DARK);
+    const infoRows = [
+        ["Periode", metadata.periode],
+        ["Lingkup", metadata.lingkup],
+        ["Dicetak oleh", metadata.pencetak],
+        ["Waktu cetak", metadata.waktuCetak],
+    ];
+    for (const [label, value] of infoRows) {
+        const y = doc.y;
+        doc.font("Helvetica-Bold").fontSize(9).fillColor(ink);
+        text(label, margin, y, { width: 82 });
+        bodyStyle();
+        text(value, margin + 86, y, { width: width - 86 });
+        doc.y += 3;
+    }
 
-    // Metadata box
-    const metaY = 98;
-    doc.roundedRect(45, metaY, doc.page.width - 90, 58, 6).fillAndStroke("#F0FDF4", "#BBF7D0");
-    doc.fillColor(DARK).font("Helvetica-Bold").fontSize(9.5);
-    doc.text(`Periode: ${metadata.periode}`, 58, metaY + 11);
-    doc.text(`Pencetak: ${metadata.pencetak}`, 58, metaY + 26);
-    doc.font("Helvetica").fillColor(MUTED).fontSize(9);
-    doc.text(
-        `Ringkasan: ${metadata.totalPegawai} Pegawai  •  ${tasks.length} Penugasan  •  ${logbooks.length} Logbook (${logbooks.filter((l) => l.isTervalidasi).length} Tervalidasi TTE)  •  ${presensi.length} Sesi Presensi`,
-        58,
-        metaY + 41,
+    bodyStyle().fillColor(muted);
+    doc.y += 3;
+    text(
+        metadata.totalPegawai + " pegawai | " + tasks.length + " penugasan | " + logbooks.length + " logbook | " + presensi.length + " sesi presensi",
+        margin, doc.y,
+    );
+    doc.y += 12;
+
+    const cellOptions = (columnWidth, align) => ({ width: columnWidth - 2 * pad, align, lineGap });
+    const cellHeight = (value, columnWidth, align) => doc.heightOfString(value, cellOptions(columnWidth, align));
+    function fitCell(value, columnWidth, align, available) {
+        if (cellHeight(value, columnWidth, align) <= available) return [value, ""];
+        let low = 1;
+        let high = value.length;
+        while (low < high) {
+            const middle = Math.ceil((low + high) / 2);
+            if (cellHeight(value.slice(0, middle), columnWidth, align) <= available) low = middle;
+            else high = middle - 1;
+        }
+        const separator = value.slice(0, low + 1).search(/[\s]+[^\s]*$/);
+        const split = separator > low / 2 ? separator : low;
+        return [value.slice(0, split).trimEnd(), value.slice(split).trimStart()];
+    }
+
+    function table(title, labels, fractions, rows) {
+        const columns = fractions.map((fraction) => width * fraction);
+        const alignment = columns.map((_, index) => index === 0 ? "right" : "left");
+        const headerHeight = 24;
+        const drawGrid = (y, height, topBorder = false) => {
+            const bottom = y + height;
+            const right = margin + width;
+            doc.strokeColor("#000000").lineWidth(0.5);
+            if (topBorder) doc.moveTo(margin, y).lineTo(right, y);
+            doc.moveTo(margin, bottom).lineTo(right, bottom);
+            let x = margin;
+            for (const column of columns) {
+                doc.moveTo(x, y).lineTo(x, bottom);
+                x += column;
+            }
+            doc.moveTo(right, y).lineTo(right, bottom).stroke();
+        };
+        const writeHeading = (continued) => {
+            doc.font("Helvetica-Bold").fontSize(11).fillColor(ink);
+            text(continued ? title + " (lanjutan)" : title, margin, doc.y);
+            doc.y += 6;
+            if (!rows.length) return;
+            const y = doc.y;
+            drawGrid(y, headerHeight, true);
+            doc.font("Helvetica-Bold").fontSize(9).fillColor(ink);
+            let x = margin;
+            labels.forEach((label, index) => {
+                text(label, x + pad, y + pad, cellOptions(columns[index], alignment[index]));
+                x += columns[index];
+            });
+            doc.y = y + headerHeight;
+        };
+
+        if (pageBottom() - doc.y < 88) doc.addPage();
+        writeHeading(false);
+        if (!rows.length) {
+            bodyStyle().fillColor(muted);
+            text("Tidak ada data pada periode ini.", margin, doc.y);
+            doc.y += 13;
+            return;
+        }
+
+        rows.forEach((row, index) => {
+            let remaining = [String(index + 1), ...row].map((value) => String(value ?? "-"));
+            do {
+                bodyStyle();
+                const desiredHeight = Math.max(...remaining.map((value, i) => cellHeight(value, columns[i], alignment[i])));
+                const availableNow = pageBottom() - doc.y - 2 * pad;
+                if (availableNow < 29 || (desiredHeight > availableNow && desiredHeight < pageBottom() - margin - 70)) {
+                    doc.addPage();
+                    writeHeading(true);
+                    bodyStyle();
+                }
+
+                const y = doc.y;
+                const available = pageBottom() - y - 2 * pad;
+                const segments = remaining.map((value, i) => fitCell(value, columns[i], alignment[i], available));
+                const height = Math.max(...segments.map(([value], i) => cellHeight(value, columns[i], alignment[i]))) + 2 * pad;
+                let x = margin;
+                segments.forEach(([value], i) => {
+                    if (value) text(value, x + pad, y + pad, cellOptions(columns[i], alignment[i]));
+                    x += columns[i];
+                });
+                drawGrid(y, height);
+                doc.y = y + height;
+                remaining = segments.map(([, rest]) => rest);
+            } while (remaining.some(Boolean));
+        });
+        doc.y += 14;
+    }
+
+    const lines = (...parts) => parts.filter(Boolean).join("\n");
+    table("1. Penugasan (" + tasks.length + ")", ["No.", "Penerima", "Penugasan", "Tenggat", "Status"], [0.055, 0.23, 0.335, 0.135, 0.245],
+        tasks.map((task) => [
+            lines(task.nama_penerima, task.nama_unit),
+            lines("PN-" + String(task.id_penugasan).padStart(3, "0"), task.deskripsi, "Pemberi: " + task.nama_pemberi),
+            formatReportDate(task.tenggat),
+            lines(task.status + " (" + (task.persen_progres ?? 0) + "%)", "Prioritas: " + task.prioritas),
+        ]),
+    );
+    table("2. Logbook (" + logbooks.length + ")", ["No.", "Pegawai", "Tanggal", "Kegiatan", "Status dan Approval"], [0.055, 0.19, 0.13, 0.37, 0.255],
+        logbooks.map((entry) => [
+            lines(entry.nama_pegawai, entry.nama_unit),
+            formatReportDate(entry.tgl_kegiatan),
+            lines(
+                "LB-" + String(entry.id_logbook).padStart(3, "0"), entry.kategori, entry.judul,
+                entry.uraian !== entry.judul ? entry.uraian : null, entry.hasil ? "Hasil: " + entry.hasil : null,
+            ),
+            lines(
+                entry.statusLabel,
+                entry.approval?.nama_validator ? "Disetujui oleh: " + entry.approval.nama_validator : null,
+                entry.approval?.jabatan_validator,
+                entry.approval?.waktu_validasi,
+            ),
+        ]),
+    );
+    table("3. Presensi (" + presensi.length + " sesi)", ["No.", "Tanggal", "Pegawai", "Mode", "Status", "Event"], [0.055, 0.145, 0.4, 0.13, 0.15, 0.12],
+        presensi.map((entry) => [
+            formatReportDate(entry.tgl_sesi),
+            lines(entry.nama_pegawai, entry.unit),
+            entry.mode_kerja,
+            entry.status_sesi,
+            entry.event_selesai + "/" + entry.event_wajib,
+        ]),
     );
 
-    doc.y = metaY + 72;
-
-    const ensureSpace = (needed = 90) => {
-        if (doc.y + needed > doc.page.height - 55) {
-            doc.addPage();
-        }
-    };
-
-    const drawSectionTitle = (title) => {
-        ensureSpace(70);
-        doc.moveDown(0.5);
-        doc.fillColor(GREEN).font("Helvetica-Bold").fontSize(11.5).text(title);
-        doc.moveTo(45, doc.y + 2).lineTo(doc.page.width - 45, doc.y + 2).strokeColor("#16A34A").lineWidth(1).stroke();
-        doc.moveDown(0.5);
-        doc.fillColor(DARK);
-    };
-
-    // Bagian 1: Penugasan
-    drawSectionTitle(`1. Rekap Penugasan (${tasks.length} Data)`);
-    if (tasks.length === 0) {
-        doc.font("Helvetica-Oblique").fontSize(9).fillColor(MUTED).text("Tidak ada data penugasan pada periode ini.");
-    } else {
-        tasks.slice(0, 60).forEach((t, idx) => {
-            ensureSpace(52);
-            doc.font("Helvetica-Bold").fontSize(9.5).fillColor(DARK);
-            doc.text(`${idx + 1}. [PN-${String(t.id_penugasan).padStart(3, "0")}] ${t.nama_penerima} (${t.nama_unit})`);
-            doc.font("Helvetica").fontSize(8.8).fillColor(MUTED);
-            doc.text(`   Deskripsi: ${t.deskripsi}`);
-            doc.text(
-                `   Status: ${t.status} (${t.persen_progres || 0}%)  |  Prioritas: ${t.prioritas}  |  Tenggat: ${formatDateId(t.tenggat)}  |  Pemberi: ${t.nama_pemberi}`,
-            );
-            doc.moveDown(0.35);
-        });
+    const pages = doc.bufferedPageRange();
+    for (let page = pages.start; page < pages.start + pages.count; page += 1) {
+        doc.switchToPage(page);
+        const bottomMargin = doc.page.margins.bottom;
+        doc.page.margins.bottom = 0;
+        line(doc.page.height - 38);
+        doc.font("Helvetica").fontSize(8).fillColor(muted);
+        text("SIM-KP FTI Universitas Andalas", margin, doc.page.height - 30);
+        text("Halaman " + (page - pages.start + 1) + " dari " + pages.count, margin, doc.page.height - 30, { align: "right" });
+        doc.page.margins.bottom = bottomMargin;
     }
-
-    // Bagian 2: Logbook & Informasi TTE (Wajib menyertakan TTE untuk entri Tervalidasi)
-    drawSectionTitle(`2. Laporan Logbook & Tanda Tangan Elektronik / TTE (${logbooks.length} Data)`);
-    if (logbooks.length === 0) {
-        doc.font("Helvetica-Oblique").fontSize(9).fillColor(MUTED).text("Tidak ada entri logbook pada periode ini.");
-    } else {
-        logbooks.slice(0, 80).forEach((lb, idx) => {
-            ensureSpace(lb.isTervalidasi ? 88 : 50);
-            doc.font("Helvetica-Bold").fontSize(9.5).fillColor(DARK);
-            doc.text(
-                `${idx + 1}. [LB-${String(lb.id_logbook).padStart(3, "0")}] ${formatDateId(lb.tgl_kegiatan)} — ${lb.nama_pegawai} (${lb.statusLabel})`,
-            );
-            doc.font("Helvetica").fontSize(8.8).fillColor(MUTED);
-            doc.text(`   Kategori: ${lb.kategori}  |  Kegiatan: ${lb.judul ? `${lb.judul} — ` : ""}${lb.uraian}`);
-            if (lb.hasil) doc.text(`   Hasil: ${lb.hasil}`);
-
-            if (lb.isTervalidasi && lb.tte) {
-                const boxY = doc.y + 3;
-                doc.roundedRect(55, boxY, doc.page.width - 105, 42, 4).fillAndStroke("#ECFDF5", "#86EFAC");
-                doc.fillColor(GREEN).font("Helvetica-Bold").fontSize(8);
-                doc.text(
-                    `TTE TERVERIFIKASI — Validator: ${lb.tte.nama_validator} (${lb.tte.jabatan_validator})  |  Status: ${lb.tte.status_tanda_tangan}`,
-                    62,
-                    boxY + 6,
-                );
-                doc.fillColor(DARK).font("Helvetica").fontSize(7.8);
-                doc.text(`Waktu Validasi: ${lb.tte.waktu_validasi}  |  Sertifikat: ${lb.tte.info_sertifikat}`, 62, boxY + 18);
-                doc.font("Courier").fontSize(7.5).fillColor("#065F46");
-                doc.text(`SHA-256: ${lb.tte.hash_sha256}`, 62, boxY + 30);
-                doc.y = boxY + 48;
-            } else {
-                doc.moveDown(0.35);
-            }
-        });
-    }
-
-    // Bagian 3: Presensi
-    drawSectionTitle(`3. Rekap Presensi (${presensi.length} Sesi)`);
-    if (presensi.length === 0) {
-        doc.font("Helvetica-Oblique").fontSize(9).fillColor(MUTED).text("Tidak ada data presensi pada periode ini.");
-    } else {
-        presensi.slice(0, 60).forEach((pr, idx) => {
-            ensureSpace(34);
-            doc.font("Helvetica").fontSize(8.8).fillColor(DARK);
-            doc.text(
-                `${idx + 1}. ${formatDateId(pr.tgl_sesi)} — ${pr.nama_pegawai} (${pr.unit}) | Mode: ${pr.mode_kerja} | Status: ${pr.status_sesi} | Event: ${pr.event_selesai}/${pr.event_wajib}`,
-            );
-        });
-    }
-
-    // Footer nomor halaman
-    const range = doc.bufferedPageRange();
-    for (let i = 0; i < range.count; i += 1) {
-        doc.switchToPage(i);
-        doc.font("Helvetica").fontSize(8).fillColor("#6B7280").text(
-            `SIM-KP FTI Universitas Andalas — Halaman ${i + 1} dari ${range.count}`,
-            45,
-            doc.page.height - 32,
-            { align: "center", width: doc.page.width - 90 },
-        );
-    }
-
     doc.end();
 }
 

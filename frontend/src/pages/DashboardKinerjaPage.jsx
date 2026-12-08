@@ -135,7 +135,7 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
   };
 
   return (
-    <div className="p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col gap-6">
+    <div className="admin-page-spacing p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col gap-6">
       {/* Clean Top Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
@@ -722,7 +722,7 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
       {/* Drill-down Modal */}
       {drilldownModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[85dvh] flex flex-col overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">
                 {drilldownModal.title} ({drilldownModal.items.length})
@@ -736,7 +736,7 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto flex-1">
+            <div className="p-3 sm:p-6 overflow-auto flex-1">
               {drilldownModal.items.length === 0 ? (
                 <p className="text-center text-xs text-slate-400 py-8">Belum ada data pada kategori ini.</p>
               ) : drilldownModal.type === 'penugasan' ? (
@@ -776,7 +776,7 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
                   ))}
                 </div>
               ) : drilldownModal.type === 'presensi' ? (
-                <table className="w-full text-xs">
+                <table className="w-full min-w-[520px] text-xs">
                   <thead className="bg-slate-50 text-left font-bold text-slate-500 uppercase">
                     <tr>
                       <th className="p-2.5">Tanggal</th>
@@ -803,7 +803,7 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
                   </tbody>
                 </table>
               ) : drilldownModal.type === 'akun' ? (
-                <table className="w-full text-xs">
+                <table className="w-full min-w-[480px] text-xs">
                   <thead className="bg-slate-50 text-left font-bold text-slate-500 uppercase">
                     <tr>
                       <th className="p-2.5">Nama</th>

@@ -342,6 +342,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
   const isKasi = roleSlug === 'kasi';
   const isKepalaKantor = roleSlug === 'kepalakantor';
   const isDekan = roleSlug === 'dekan';
+  const hasTupoksi = user?.jenisPengguna === 'tendik' || isTendik || isKasi || isKepalaKantor;
   const isManualSourceRole = isDekan || isKepalaKantor || isKasi || isTendik;
   const isSupervisorRole = isKasi || isKepalaKantor || isDekan;
 
@@ -460,7 +461,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
   // ─── FORM STATE (Tambah Logbook) ────────────────────────────────────────────
   const [formTanggal, setFormTanggal] = useState(() => new Date().toISOString().slice(0, 10));
   const [formDurasi, setFormDurasi] = useState('3');
-  const [formKategori, setFormKategori] = useState(isDosen ? 'Kepanitiaan' : 'Penugasan Tupoksi');
+  const [formKategori, setFormKategori] = useState(isDosen ? 'Kepanitiaan' : hasTupoksi ? 'Penugasan Tupoksi' : 'Penugasan Tambahan');
   const [formSumberKepanitiaan, setFormSumberKepanitiaan] = useState('');
   const [formSumberPenugasanTambahan, setFormSumberPenugasanTambahan] = useState('');
   const [logbookAssignments, setLogbookAssignments] = useState([]);
@@ -2385,7 +2386,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                   <div className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-xs font-semibold text-gray-700">Kepanitiaan</div>
                 ) : (
                   <select value={formKategori} onChange={(e) => setFormKategori(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs">
-                    <option value="Penugasan Tupoksi">Penugasan Tupoksi</option>
+                    {hasTupoksi && <option value="Penugasan Tupoksi">Penugasan Tupoksi</option>}
                     <option value="Penugasan Tambahan">Penugasan Tambahan</option>
                     <option value="Kepanitiaan">Kepanitiaan</option>
                   </select>

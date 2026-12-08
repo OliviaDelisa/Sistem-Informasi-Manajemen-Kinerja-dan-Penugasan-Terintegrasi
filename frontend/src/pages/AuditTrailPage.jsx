@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { fetchAuditTrail, fetchAuditDetail } from '../services/kinerjaApi';
+import { fetchAuditTrail } from '../services/kinerjaApi';
 
 function formatDateTime(val) {
   if (!val) return '-';
@@ -15,15 +15,22 @@ function formatDateTime(val) {
   });
 }
 
-function collectDiffKeys(beforeObj, afterObj) {
-  const keys = new Set();
-  if (beforeObj && typeof beforeObj === 'object' && !Array.isArray(beforeObj)) {
-    Object.keys(beforeObj).forEach((k) => keys.add(k));
+function snapshotFields(value) {
+  if (value === null || value === undefined) return {};
+  return typeof value === 'object' && !Array.isArray(value) ? value : { Nilai: value };
+}
+
+function formatAuditValue(value) {
+  if (value === undefined) return 'Tidak ada';
+  if (value === null) return 'Kosong';
+  if (typeof value === 'boolean') return value ? 'Ya' : 'Tidak';
+  if (Array.isArray(value)) return value.length ? value.map(formatAuditValue).join(', ') : 'Daftar kosong';
+  if (typeof value === 'object') {
+    return Object.entries(value)
+      .map(([field, item]) => `${field.replaceAll('_', ' ')}: ${formatAuditValue(item)}`)
+      .join('\n') || 'Kosong';
   }
-  if (afterObj && typeof afterObj === 'object' && !Array.isArray(afterObj)) {
-    Object.keys(afterObj).forEach((k) => keys.add(k));
-  }
-  return Array.from(keys);
+  return String(value);
 }
 
 export default function AuditTrailPage({ user }) {
@@ -43,7 +50,6 @@ export default function AuditTrailPage({ user }) {
 
   // Detail modal
   const [selectedDetail, setSelectedDetail] = useState(null);
-  const [detailLoading, setDetailLoading] = useState(false);
 
   const loadAudit = useCallback(async () => {
     if (!user?.id) return;
@@ -78,19 +84,6 @@ export default function AuditTrailPage({ user }) {
     loadAudit();
   }, [loadAudit]);
 
-  const handleOpenDetail = async (item) => {
-    setDetailLoading(true);
-    setSelectedDetail(item);
-    try {
-      const res = await fetchAuditDetail(user.id, item.id_aktivitas);
-      if (res?.data) setSelectedDetail(res.data);
-    } catch {
-      // Gunakan data ringkas yang sudah tersedia jika request detail gagal
-    } finally {
-      setDetailLoading(false);
-    }
-  };
-
   const handleResetFilters = () => {
     setStartDate('');
     setEndDate('');
@@ -100,8 +93,12 @@ export default function AuditTrailPage({ user }) {
     setPage(1);
   };
 
+  const before = snapshotFields(selectedDetail?.data_sebelum);
+  const after = snapshotFields(selectedDetail?.data_sesudah);
+  const comparisonFields = [...new Set([...Object.keys(before), ...Object.keys(after)])];
+
   return (
-    <div className="p-4 md:p-6 max-w-7xl mx-auto w-full flex flex-col gap-5">
+    <div className="admin-page-spacing p-4 md:p-6 max-w-7xl mx-auto w-full flex flex-col gap-5">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex items-center gap-2.5">
@@ -232,14 +229,13 @@ export default function AuditTrailPage({ user }) {
             Belum ada catatan audit pada filter ini.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Tabel Audit Trail">
+            <table className="w-full min-w-[620px] text-sm">
               <thead className="bg-gray-50 text-left text-xs font-bold text-gray-500 uppercase border-b border-gray-200">
                 <tr>
                   <th className="px-4 py-3.5">Waktu</th>
                   <th className="px-4 py-3.5">Pengguna</th>
                   <th className="px-4 py-3.5">Jenis Aktivitas</th>
-                  <th className="px-4 py-3.5">Objek</th>
                   <th className="px-4 py-3.5">Keterangan</th>
                   <th className="px-4 py-3.5 text-center">Perubahan</th>
                 </tr>
@@ -259,20 +255,16 @@ export default function AuditTrailPage({ user }) {
                         {item.jenis_aktivitas}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-xs text-gray-700 font-mono">
-                      {item.objek_diubah || '-'}
-                      {item.id_objek ? ` #${item.id_objek}` : ''}
-                    </td>
                     <td className="px-4 py-3 text-xs text-gray-600 max-w-sm">
-                      <p className="line-clamp-2">{item.keterangan || '-'}</p>
+                      <p className="break-words">{item.keterangan || '-'}</p>
                     </td>
                     <td className="px-4 py-3 text-center">
                       <button
                         type="button"
-                        onClick={() => handleOpenDetail(item)}
+                        onClick={() => setSelectedDetail(item)}
                         className="px-3 py-1.5 rounded-lg border border-[#0F5132] text-[#0F5132] hover:bg-[#0F5132] hover:text-white text-xs font-bold cursor-pointer"
                       >
-                        Detail JSON
+                        Lihat Detail
                       </button>
                     </td>
                   </tr>
@@ -284,7 +276,7 @@ export default function AuditTrailPage({ user }) {
 
         {/* Pagination */}
         {pagination.totalPages > 1 && (
-          <div className="px-5 py-3 border-t border-gray-100 flex items-center justify-between text-xs text-gray-600">
+          <div className="px-5 py-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600">
             <span>
               Halaman <strong>{pagination.page}</strong> dari <strong>{pagination.totalPages}</strong> (
               {pagination.total} entri)
@@ -311,30 +303,28 @@ export default function AuditTrailPage({ user }) {
         )}
       </div>
 
-      {/* Modal Detail Aktivitas & Diff JSON */}
       {selectedDetail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4">
-          <div className="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden">
-            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-2 sm:p-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="audit-detail-title" className="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-4xl max-h-[calc(100dvh-1rem)] sm:max-h-[88dvh] flex flex-col overflow-hidden">
+            <div className="px-3 sm:px-6 py-3 sm:py-4 border-b border-gray-100 flex items-center justify-between gap-2">
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F5132]">
                   AUDIT #{selectedDetail.id_aktivitas}
                 </span>
-                <h3 className="text-base font-bold text-slate-900">{selectedDetail.jenis_aktivitas}</h3>
+                <h3 id="audit-detail-title" className="text-base font-bold text-slate-900">{selectedDetail.jenis_aktivitas}</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedDetail(null)}
-                className="w-8 h-8 rounded-lg hover:bg-gray-100 text-gray-500 font-bold cursor-pointer"
+                aria-label="Tutup detail aktivitas"
+                className="size-11 sm:size-8 shrink-0 rounded-lg hover:bg-gray-100 text-gray-500 font-bold cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto flex-1 flex flex-col gap-5">
-              {detailLoading && <p className="text-xs text-gray-400">Menyinkronkan detail...</p>}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs bg-gray-50 p-4 rounded-xl border border-gray-200">
+            <div className="p-3 sm:p-6 overflow-y-auto flex-1 flex flex-col gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs bg-gray-50 p-4 rounded-xl border border-gray-200 wrap-anywhere">
                 <div>
                   <span className="text-gray-400 block font-semibold">Waktu</span>
                   <strong className="text-[#0B1C30]">{formatDateTime(selectedDetail.waktu)}</strong>
@@ -357,62 +347,46 @@ export default function AuditTrailPage({ user }) {
                 </div>
               </div>
 
-              {/* Ringkasan Field Berubah */}
-              {collectDiffKeys(selectedDetail.data_sebelum, selectedDetail.data_sesudah).length > 0 && (
-                <div className="border border-gray-200 rounded-xl overflow-hidden">
-                  <div className="px-4 py-2 bg-gray-50 border-b border-gray-200 text-xs font-bold text-[#0B1C30]">
-                    Ringkasan Perbandingan Field
+              <section aria-labelledby="audit-comparison-title">
+                <h4 id="audit-comparison-title" className="mb-2 text-sm font-bold text-[#0B1C30]">Perbandingan data</h4>
+                {comparisonFields.length ? (
+                  <div className="overflow-x-auto rounded-xl border border-gray-200" tabIndex={0} role="region" aria-labelledby="audit-comparison-title">
+                    <table className="w-full min-w-[400px] table-fixed text-xs">
+                      <thead className="bg-slate-50 text-left text-slate-600">
+                        <tr>
+                          <th scope="col" className="w-1/4 px-3 py-2">Data</th>
+                          <th scope="col" className="px-3 py-2">Sebelum</th>
+                          <th scope="col" className="px-3 py-2">Sesudah</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {comparisonFields.map((field) => {
+                          const beforeValue = Object.hasOwn(before, field) ? before[field] : undefined;
+                          const afterValue = Object.hasOwn(after, field) ? after[field] : undefined;
+                          const changed = JSON.stringify(beforeValue) !== JSON.stringify(afterValue);
+                          return (
+                            <tr key={field} className={changed ? 'bg-amber-50' : ''}>
+                              <th scope="row" className="px-3 py-2 text-left align-top font-semibold break-words text-[#0B1C30] first-letter:uppercase">
+                                {field.replaceAll('_', ' ')}
+                              </th>
+                              <td className={`px-3 py-2 align-top whitespace-pre-wrap break-words ${changed ? 'text-rose-800' : 'text-slate-600'}`}>
+                                {formatAuditValue(beforeValue)}
+                              </td>
+                              <td className={`px-3 py-2 align-top whitespace-pre-wrap break-words ${changed ? 'font-semibold text-emerald-800' : 'text-slate-600'}`}>
+                                {formatAuditValue(afterValue)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
-                  <table className="w-full text-xs">
-                    <thead className="bg-gray-50/60 text-left text-gray-500 font-bold">
-                      <tr>
-                        <th className="px-3 py-2">Field</th>
-                        <th className="px-3 py-2">Data Sebelum</th>
-                        <th className="px-3 py-2">Data Sesudah</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100">
-                      {collectDiffKeys(selectedDetail.data_sebelum, selectedDetail.data_sesudah).map((key) => {
-                        const beforeVal = selectedDetail.data_sebelum?.[key];
-                        const afterVal = selectedDetail.data_sesudah?.[key];
-                        const changed = JSON.stringify(beforeVal) !== JSON.stringify(afterVal);
-                        return (
-                          <tr key={key} className={changed ? 'bg-amber-50/50' : ''}>
-                            <td className="px-3 py-2 font-mono font-semibold text-[#0B1C30]">{key}</td>
-                            <td className="px-3 py-2 text-red-700 font-mono break-all">
-                              {beforeVal === undefined ? '-' : JSON.stringify(beforeVal)}
-                            </td>
-                            <td className="px-3 py-2 text-[#0F5132] font-mono break-all">
-                              {afterVal === undefined ? '-' : JSON.stringify(afterVal)}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              {/* Side-by-side Raw JSON */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-xs font-bold text-red-800 uppercase">Data Sebelum (JSON)</span>
-                  <pre className="p-4 rounded-xl bg-slate-900 text-red-200 text-xs overflow-x-auto max-h-72 font-mono">
-                    {selectedDetail.data_sebelum
-                      ? JSON.stringify(selectedDetail.data_sebelum, null, 2)
-                      : '// null (tidak ada data sebelumnya)'}
-                  </pre>
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-xs font-bold text-[#0F5132] uppercase">Data Sesudah (JSON)</span>
-                  <pre className="p-4 rounded-xl bg-slate-900 text-emerald-200 text-xs overflow-x-auto max-h-72 font-mono">
-                    {selectedDetail.data_sesudah
-                      ? JSON.stringify(selectedDetail.data_sesudah, null, 2)
-                      : '// null (tidak ada data sesudah)'}
-                  </pre>
-                </div>
-              </div>
+                ) : (
+                  <p className="rounded-xl border border-gray-200 px-3 py-2 text-xs text-slate-600">
+                    Aktivitas ini tidak menyimpan data sebelum atau sesudah.
+                  </p>
+                )}
+              </section>
             </div>
           </div>
         </div>

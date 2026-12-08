@@ -42,10 +42,10 @@ async function findAll({ jenisPengguna, includeInactive = true } = {}) {
     }));
 }
 
-async function findById(id) {
-    const [rows] = await db.execute(
+async function findById(id, connection = db, lock = false) {
+    const [rows] = await connection.execute(
         `SELECT id_jabatan, nama_jabatan, untuk_jenis, aktif
-         FROM jabatan WHERE id_jabatan = ?`,
+         FROM jabatan WHERE id_jabatan = ?${lock ? " FOR UPDATE" : ""}`,
         [id],
     );
     return rows[0] || null;
@@ -62,13 +62,7 @@ async function create({ namaJabatan, untukJenis }, connection = db) {
         "INSERT INTO jabatan (nama_jabatan, untuk_jenis) VALUES (?, ?)",
         [namaJabatan.trim(), untukJenis],
     );
-    if (connection === db) return findById(result.insertId);
-    const [rows] = await connection.execute(
-        `SELECT id_jabatan, nama_jabatan, untuk_jenis, aktif
-         FROM jabatan WHERE id_jabatan = ?`,
-        [result.insertId],
-    );
-    return rows[0] || null;
+    return findById(result.insertId, connection);
 }
 
 async function update(id, { namaJabatan, untukJenis }, connection = db) {
@@ -82,20 +76,19 @@ async function update(id, { namaJabatan, untukJenis }, connection = db) {
         "UPDATE jabatan SET nama_jabatan = ?, untuk_jenis = ? WHERE id_jabatan = ?",
         [namaJabatan.trim(), untukJenis, id],
     );
-    if (connection === db) return findById(id);
+    return findById(id, connection);
+}
+
+async function findSupervisorRules(id, connection = db) {
     const [rows] = await connection.execute(
-        `SELECT id_jabatan, nama_jabatan, untuk_jenis, aktif
-         FROM jabatan WHERE id_jabatan = ?`,
+        "SELECT id_jabatan_atasan, wajib_unit_sama FROM jabatan_atasan WHERE id_jabatan = ? ORDER BY id_jabatan_atasan",
         [id],
     );
-    return rows[0] || null;
+    return rows;
 }
 
 async function replaceSupervisors(id, supervisors, connection = db) {
-    const [existing] = await connection.execute(
-        "SELECT id_jabatan_atasan FROM jabatan_atasan WHERE id_jabatan = ?",
-        [id],
-    );
+    const existing = await findSupervisorRules(id, connection);
     const desired = new Set(supervisors.map((item) => Number(item.idJabatan)));
     for (const supervisor of supervisors) {
         await connection.execute(
@@ -116,16 +109,16 @@ async function replaceSupervisors(id, supervisors, connection = db) {
     }
 }
 
-async function setActive(id, active) {
-    const [result] = await db.execute(
+async function setActive(id, active, connection = db) {
+    const [result] = await connection.execute(
         "UPDATE jabatan SET aktif = ? WHERE id_jabatan = ?",
         [Boolean(active), id],
     );
-    return result.affectedRows ? findById(id) : null;
+    return result.affectedRows ? findById(id, connection) : null;
 }
 
-async function findEligibleSupervisors({ idJabatan, idUnit, excludeUserId }) {
-    const [rows] = await db.execute(
+async function findEligibleSupervisors({ idJabatan, idUnit, excludeUserId }, connection = db) {
+    const [rows] = await connection.execute(
         `SELECT p.id_pengguna, p.nama, p.id_jabatan, j.nama_jabatan,
                 p.id_unit, u.nama_unit
          FROM jabatan_atasan ja
@@ -141,11 +134,11 @@ async function findEligibleSupervisors({ idJabatan, idUnit, excludeUserId }) {
     return rows;
 }
 
-async function findParentJobs(idJabatan) {
-    const [rows] = await db.execute(
+async function findParentJobs(idJabatan, connection = db) {
+    const [rows] = await connection.execute(
         `SELECT parent.id_jabatan, parent.nama_jabatan, ja.wajib_unit_sama
          FROM jabatan_atasan ja
-         INNER JOIN jabatan parent ON parent.id_jabatan = ja.id_jabatan_atasan AND parent.aktif = TRUE
+         INNER JOIN jabatan parent ON parent.id_jabatan = ja.id_jabatan_atasan
          WHERE ja.id_jabatan = ? ORDER BY parent.nama_jabatan`,
         [idJabatan],
     );
@@ -158,6 +151,7 @@ module.exports = {
     create,
     update,
     replaceSupervisors,
+    findSupervisorRules,
     setActive,
     findEligibleSupervisors,
     findParentJobs,

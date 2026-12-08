@@ -1,4 +1,5 @@
 const db = require("../config/database");
+const { catatAudit } = require("../services/auditService");
 
 const EXCLUDED_ROLES = ["Superadmin", "Dekan / Wakil Dekan"];
 
@@ -148,6 +149,15 @@ async function createWithMembers({ namaKegiatan, periodeMulai, periodeSelesai, d
                 [idKepanitiaan, member.idPengguna, member.peran],
             );
         }
+        await catatAudit({
+            id_pengguna: idPembuat, jenis_aktivitas: "TAMBAH_KEPANITIAAN",
+            objek_diubah: "kepanitiaan", id_objek: idKepanitiaan,
+            data_sesudah: {
+                nama_kegiatan: namaKegiatan, periode_mulai: periodeMulai, periode_selesai: periodeSelesai,
+                dasar_penugasan: dasarPenugasan || null, jumlah_anggota: anggota.length, nama_berkas: berkas?.namaAsli || null,
+            },
+            keterangan: `Membuat kepanitiaan ${namaKegiatan} dengan ${anggota.length} anggota.`,
+        }, connection);
         await connection.commit();
         return idKepanitiaan;
     } catch (error) {
@@ -212,13 +222,32 @@ async function countPending(idPengguna) {
 }
 
 async function respond({ idKepanitiaan, idPengguna, status, alasan }) {
-    const [result] = await db.execute(
-        `UPDATE anggota_kepanitiaan
-            SET status_respons = ?, alasan_penolakan = ?, tgl_respons = NOW()
-          WHERE id_kepanitiaan = ? AND id_pengguna = ? AND status_respons = 'menunggu'`,
-        [status, status === "ditolak" ? alasan : null, idKepanitiaan, idPengguna],
-    );
-    return result.affectedRows;
+    const connection = await db.getConnection();
+    try {
+        await connection.beginTransaction();
+        const [result] = await connection.execute(
+            `UPDATE anggota_kepanitiaan
+                SET status_respons = ?, alasan_penolakan = ?, tgl_respons = NOW()
+              WHERE id_kepanitiaan = ? AND id_pengguna = ? AND status_respons = 'menunggu'`,
+            [status, status === "ditolak" ? alasan : null, idKepanitiaan, idPengguna],
+        );
+        if (result.affectedRows) {
+            await catatAudit({
+                id_pengguna: idPengguna, jenis_aktivitas: "RESPONS_KEPANITIAAN",
+                objek_diubah: "kepanitiaan", id_objek: idKepanitiaan,
+                data_sebelum: { status_respons: "menunggu" },
+                data_sesudah: { status_respons: status, alasan_penolakan: status === "ditolak" ? alasan : null },
+                keterangan: `${status === "diterima" ? "Menerima" : "Menolak"} penugasan kepanitiaan #${idKepanitiaan}.`,
+            }, connection);
+        }
+        await connection.commit();
+        return result.affectedRows;
+    } catch (error) {
+        await connection.rollback();
+        throw error;
+    } finally {
+        connection.release();
+    }
 }
 
 function statusError(statusCode, message) {
@@ -227,7 +256,7 @@ function statusError(statusCode, message) {
     return error;
 }
 
-async function addMember({ idKepanitiaan, idPengguna, peran }) {
+async function addMember({ idKepanitiaan, idPengguna, peran, idPengundang }) {
     const connection = await db.getConnection();
     try {
         await connection.beginTransaction();
@@ -241,7 +270,7 @@ async function addMember({ idKepanitiaan, idPengguna, peran }) {
         }
 
         const [[existing]] = await connection.execute(
-            `SELECT status_respons AS statusRespons
+            `SELECT peran, status_respons AS statusRespons
              FROM anggota_kepanitiaan
              WHERE id_kepanitiaan = ? AND id_pengguna = ?
              FOR UPDATE`,
@@ -280,6 +309,13 @@ async function addMember({ idKepanitiaan, idPengguna, peran }) {
             );
         }
 
+        await catatAudit({
+            id_pengguna: idPengundang, jenis_aktivitas: existing ? "UNDANG_ULANG_ANGGOTA" : "TAMBAH_ANGGOTA_KEPANITIAAN",
+            objek_diubah: "kepanitiaan", id_objek: idKepanitiaan,
+            data_sebelum: existing ? { id_pengguna: idPengguna, peran: existing.peran, status_respons: existing.statusRespons } : null,
+            data_sesudah: { id_pengguna: idPengguna, peran, status_respons: "menunggu" },
+            keterangan: `${existing ? "Mengundang ulang" : "Mengundang"} pengguna #${idPengguna} sebagai ${peran} pada kepanitiaan #${idKepanitiaan}.`,
+        }, connection);
         await connection.commit();
     } catch (error) {
         await connection.rollback();

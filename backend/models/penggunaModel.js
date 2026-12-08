@@ -1,4 +1,5 @@
 const db = require("../config/database");
+const { catatAudit } = require("../services/auditService");
 
 async function findByUsername(username) {
     const [rows] = await db.execute(
@@ -20,12 +21,12 @@ async function findByUsername(username) {
     return rows[0] || null;
 }
 
-async function findById(id) {
-    const [rows] = await db.execute(
+async function findById(id, connection = db, lock = false) {
+    const [rows] = await connection.execute(
         `SELECT id_pengguna, nama, jenis_pengguna, nidn, username,
                 id_unit, id_jabatan, id_atasan, id_role, status_akun,
                 gagal_login, terkunci_sampai, wajib_ganti_password
-         FROM pengguna WHERE id_pengguna = ?`,
+         FROM pengguna WHERE id_pengguna = ?${lock ? " FOR UPDATE" : ""}`,
         [id],
     );
     return rows[0] || null;
@@ -87,9 +88,9 @@ function validateData(data) {
     }
 }
 
-async function create(data) {
+async function create(data, connection = db) {
     validateData(data);
-    const [result] = await db.execute(
+    const [result] = await connection.execute(
         `INSERT INTO pengguna
             (nama, jenis_pengguna, nidn, username, password_hash,
              status_akun, wajib_ganti_password, id_unit, id_jabatan, id_atasan, id_role)
@@ -101,11 +102,11 @@ async function create(data) {
             data.idAtasan || null, data.idRole,
         ],
     );
-    return findById(result.insertId);
+    return findById(result.insertId, connection);
 }
 
-async function updateById(id, data) {
-    const current = await findById(id);
+async function updateById(id, data, connection = db) {
+    const current = await findById(id, connection);
     if (!current) return null;
 
     const next = {
@@ -124,7 +125,7 @@ async function updateById(id, data) {
         throw new Error("Pengguna tidak dapat menjadi atasannya sendiri.");
     }
 
-    await db.execute(
+    await connection.execute(
         `UPDATE pengguna
          SET nama = ?, jenis_pengguna = ?, nidn = ?, username = ?,
              id_unit = ?, id_jabatan = ?, id_atasan = ?, id_role = ?, status_akun = ?
@@ -135,21 +136,21 @@ async function updateById(id, data) {
         ],
     );
     if (data.passwordHash) {
-        await db.execute(
+        await connection.execute(
             "UPDATE pengguna SET password_hash = ?, wajib_ganti_password = TRUE, gagal_login = 0, terkunci_sampai = NULL WHERE id_pengguna = ?",
             [data.passwordHash, id],
         );
     }
-    return findById(id);
+    return findById(id, connection);
 }
 
-async function updatePassword(id, passwordHash) {
-    const [result] = await db.execute(
+async function updatePassword(id, passwordHash, connection = db) {
+    const [result] = await connection.execute(
         `UPDATE pengguna SET password_hash = ?, wajib_ganti_password = TRUE, gagal_login = 0, terkunci_sampai = NULL
          WHERE id_pengguna = ?`,
         [passwordHash, id],
     );
-    return result.affectedRows ? findById(id) : null;
+    return result.affectedRows ? findById(id, connection) : null;
 }
 
 async function recordLoginFailure(id) {
@@ -182,89 +183,32 @@ async function isUsernameAvailable(username, excludeUserId) {
     return rows.length === 0;
 }
 
-async function findActiveSubordinates(id) {
-    const [rows] = await db.execute(
-        `SELECT p.id_pengguna, p.nama, p.username, p.id_unit, p.id_jabatan,
-                u.nama_unit, j.nama_jabatan
-         FROM pengguna p
-         INNER JOIN unit_kerja u ON u.id_unit = p.id_unit
-         INNER JOIN jabatan j ON j.id_jabatan = p.id_jabatan
-         WHERE p.id_atasan = ? AND p.status_akun = 'aktif'
-         ORDER BY p.nama`,
-        [id],
-    );
-    return rows;
-}
-
-async function findSupervisorOptions(id) {
-    const [rows] = await db.execute(
-        `WITH RECURSIVE descendants (id_pengguna) AS (
-             SELECT id_pengguna FROM pengguna
-             WHERE id_atasan = ? AND status_akun = 'aktif'
-             UNION DISTINCT
-             SELECT child.id_pengguna FROM pengguna child
-             INNER JOIN descendants parent ON parent.id_pengguna = child.id_atasan
-             WHERE child.status_akun = 'aktif'
-         )
-         SELECT candidate.id_pengguna, candidate.nama, candidate.id_jabatan, job.nama_jabatan
-         FROM pengguna candidate
-         INNER JOIN jabatan job ON job.id_jabatan = candidate.id_jabatan AND job.aktif = TRUE
-         INNER JOIN unit_kerja unit ON unit.id_unit = candidate.id_unit AND unit.aktif = TRUE
-         WHERE candidate.status_akun = 'aktif' AND candidate.id_pengguna <> ?
-           AND candidate.id_pengguna NOT IN (SELECT id_pengguna FROM descendants)
-           AND EXISTS (
-               SELECT 1 FROM pengguna subordinate
-               WHERE subordinate.id_atasan = ? AND subordinate.status_akun = 'aktif'
-           )
-           AND NOT EXISTS (
-               SELECT 1
-               FROM pengguna subordinate
-               LEFT JOIN jabatan_atasan allowed
-                 ON allowed.id_jabatan = subordinate.id_jabatan
-                AND allowed.id_jabatan_atasan = candidate.id_jabatan
-               WHERE subordinate.id_atasan = ? AND subordinate.status_akun = 'aktif'
-                 AND (allowed.id_jabatan IS NULL
-                      OR (allowed.wajib_unit_sama = TRUE AND subordinate.id_unit <> candidate.id_unit))
-           )
-         ORDER BY candidate.nama`,
-        [id, id, id, id],
-    );
-    return rows;
-}
-
-async function transferSubordinates(id, newSupervisorId) {
+async function updateOwnPassword(id, passwordHash) {
     const connection = await db.getConnection();
     try {
         await connection.beginTransaction();
-        const [subordinates] = await connection.execute(
-            "SELECT id_pengguna FROM pengguna WHERE id_atasan = ? AND status_akun = 'aktif' FOR UPDATE",
-            [id],
+        const [result] = await connection.execute(
+            `UPDATE pengguna
+             SET password_hash = ?, wajib_ganti_password = FALSE,
+                 gagal_login = 0, terkunci_sampai = NULL
+             WHERE id_pengguna = ? AND status_akun = 'aktif'`,
+            [passwordHash, id],
         );
-        for (const subordinate of subordinates) {
-            await connection.execute(
-                "UPDATE pengguna SET id_atasan = ? WHERE id_pengguna = ?",
-                [newSupervisorId, subordinate.id_pengguna],
-            );
+        if (result.affectedRows) {
+            await catatAudit({
+                id_pengguna: id, jenis_aktivitas: "GANTI_PASSWORD", objek_diubah: "pengguna", id_objek: id,
+                data_sesudah: { password_diubah: true },
+                keterangan: "Pengguna mengganti password akunnya.",
+            }, connection);
         }
         await connection.commit();
-        return subordinates.length;
+        return result.affectedRows > 0;
     } catch (error) {
         await connection.rollback();
         throw error;
     } finally {
         connection.release();
     }
-}
-
-async function updateOwnPassword(id, passwordHash) {
-    const [result] = await db.execute(
-        `UPDATE pengguna
-         SET password_hash = ?, wajib_ganti_password = FALSE,
-             gagal_login = 0, terkunci_sampai = NULL
-         WHERE id_pengguna = ? AND status_akun = 'aktif'`,
-        [passwordHash, id],
-    );
-    return result.affectedRows > 0;
 }
 
 module.exports = {
@@ -278,9 +222,6 @@ module.exports = {
     recordLoginFailure,
     clearLoginFailures,
     isUsernameAvailable,
-    findActiveSubordinates,
-    findSupervisorOptions,
-    transferSubordinates,
     updateOwnPassword,
     validateData,
 };

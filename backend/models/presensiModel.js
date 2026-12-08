@@ -1,4 +1,5 @@
 const db = require("../config/database");
+const { catatAudit } = require("../services/auditService");
 
 function normalizeDatetime(value, tglSesi) {
     if (value === null || value === undefined) return null;
@@ -311,6 +312,12 @@ async function importBatch({ idPengimpor, namaBerkas, rows }) {
             [baru + diperbarui, 0, hasilValidasi, idImpor],
         );
 
+        await catatAudit({
+            id_pengguna: importerId, jenis_aktivitas: "IMPOR_PRESENSI",
+            objek_diubah: "impor_presensi", id_objek: idImpor,
+            data_sesudah: { nama_berkas: namaBerkas || "impor-presensi.csv", periode, baru, diperbarui, duplikat: totalDuplikat },
+            keterangan: `Mengimpor presensi periode ${periode}. ${baru} sesi baru, ${diperbarui} sesi diperbarui, ${totalDuplikat} duplikat dilewati.`,
+        }, connection);
         await connection.commit();
         return {
             idImpor,

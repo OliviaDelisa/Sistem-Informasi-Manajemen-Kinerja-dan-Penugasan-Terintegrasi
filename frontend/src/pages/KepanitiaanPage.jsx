@@ -137,13 +137,13 @@ function TambahKepanitiaanModal({ userId, onClose, onSaved }) {
   const inputClass = 'w-full px-3 py-2 border border-gray-300 rounded-lg text-xs'
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-      <form onSubmit={handleSubmit} className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-2 sm:p-4">
+      <form onSubmit={handleSubmit} className="bg-white rounded-2xl w-full max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] flex flex-col shadow-2xl overflow-hidden">
         <div className="px-6 py-4 bg-[#0F5132] text-white flex items-center justify-between">
           <h3 className="font-bold text-base">Tambah Kepanitiaan</h3>
           <button type="button" onClick={onClose} className="text-xl font-bold px-1" aria-label="Tutup">×</button>
         </div>
-        <div className="p-6 space-y-4 max-h-[75vh] overflow-y-auto text-xs">
+        <div className="p-3 sm:p-6 space-y-4 max-h-[75dvh] min-h-0 overflow-y-auto text-xs">
           {error && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700">{error}</div>}
           <div>
             <label className="block font-bold text-gray-700 mb-1">Nama Kepanitiaan *</label>
@@ -228,7 +228,7 @@ function TambahKepanitiaanModal({ userId, onClose, onSaved }) {
             )}
           </div>
         </div>
-        <div className="px-6 py-3 bg-gray-50 border-t border-gray-100 flex justify-end gap-2">
+        <div className="px-3 sm:px-6 py-3 bg-gray-50 border-t border-gray-100 flex flex-wrap shrink-0 justify-end gap-2">
           <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-gray-300 bg-white text-gray-700 text-xs font-semibold">Batal</button>
           <button type="submit" disabled={saving} className="px-5 py-2 rounded-lg bg-[#0F5132] hover:bg-[#14532D] text-white text-xs font-bold disabled:opacity-60">
             {saving ? 'Menyimpan...' : 'Simpan Kepanitiaan'}
@@ -431,7 +431,7 @@ export default function KepanitiaanPage({ user }) {
   if (selectedId) {
     const countRespons = (status) => (detail?.anggota || []).filter((a) => a.statusRespons === status).length
     return (
-      <div className="p-6 sm:p-8 space-y-5">
+      <div className="admin-page-spacing p-6 sm:p-8 space-y-5">
         <button type="button" onClick={() => setSelectedId(null)} className="px-3.5 py-2 rounded-xl bg-white hover:bg-gray-50 border border-gray-200 text-xs font-bold text-gray-700">
           ← Kembali ke daftar kepanitiaan
         </button>
@@ -470,7 +470,7 @@ export default function KepanitiaanPage({ user }) {
                 <p className="text-xs text-gray-400">Dokumen draf / SK belum diunggah.</p>
               )}
             </div>
-            <div className="grid grid-cols-3 gap-3">
+            <div className={`grid gap-3 ${canCreate ? 'grid-cols-1 min-[400px]:grid-cols-3' : 'grid-cols-3'}`}>
               {['diterima', 'menunggu', 'ditolak'].map((status) => (
                 <div key={status} className={`rounded-2xl border p-4 ${RESPONS_STYLE[status]}`}>
                   <div className="text-2xl font-black">{countRespons(status)}</div>
@@ -478,7 +478,7 @@ export default function KepanitiaanPage({ user }) {
                 </div>
               ))}
             </div>
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto" tabIndex={0} role="region" aria-label="Daftar anggota kepanitiaan">
               <table className="w-full min-w-[720px] text-left text-xs">
                 <thead className="bg-slate-50/80 border-b border-slate-200/70 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
                   <tr>
@@ -508,12 +508,6 @@ export default function KepanitiaanPage({ user }) {
               idKepanitiaan={detail.id}
               userId={userId}
               anggota={detail.anggota}
-              selesai={detail.statusKepanitiaan === 'selesai'}
-              canClose={canCreate}
-              onChanged={() => {
-                loadList()
-                setDetail((d) => (d ? { ...d, statusKepanitiaan: 'selesai' } : d))
-              }}
             />
           </>
         )}
@@ -531,7 +525,7 @@ export default function KepanitiaanPage({ user }) {
 
   // ─── Daftar ───
   return (
-    <div className="p-6 sm:p-8 space-y-5">
+    <div className="admin-page-spacing p-6 sm:p-8 space-y-5">
       {toast && <div className="fixed top-6 right-6 z-50 bg-[#0F5132] text-white px-5 py-3 rounded-xl shadow-lg text-sm font-semibold">✓ {toast}</div>}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">{title}</h1>
@@ -556,7 +550,7 @@ export default function KepanitiaanPage({ user }) {
         </div>
       )}
 
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto" tabIndex={0} role="region" aria-label="Daftar kepanitiaan">
         <table className="w-full min-w-[900px] text-left text-xs">
           <thead className="bg-slate-50/80 border-b border-slate-200/70 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
             <tr>

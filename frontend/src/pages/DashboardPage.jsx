@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Sidebar from '../components/Sidebar'
 import Topbar from '../components/Topbar'
 import MetricCard from '../components/MetricCard'
@@ -8,6 +8,7 @@ const emptySummary = { totalUsers: 0, totalUnits: 0, totalRoles: 0, totalPositio
 
 export default function DashboardPage({ role, activeMenu, setActiveMenu, onLogout, page }) {
   const [collapsed, setCollapsed] = useState(false)
+  const mobileMenu = useRef(null)
   const [summary, setSummary] = useState(emptySummary)
   const [error, setError] = useState('')
 
@@ -16,6 +17,18 @@ export default function DashboardPage({ role, activeMenu, setActiveMenu, onLogou
       .then(({ summary: loadedSummary }) => setSummary(loadedSummary))
       .catch((requestError) => setError(requestError.message))
   }, [])
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 48rem)')
+    const closeOnDesktop = (event) => {
+      if (event.matches) mobileMenu.current?.close()
+    }
+
+    desktop.addEventListener('change', closeOnDesktop)
+    return () => desktop.removeEventListener('change', closeOnDesktop)
+  }, [])
+
+  const closeMobileMenu = () => mobileMenu.current?.close()
 
   const roleUsers = summary.usersByRole.find((item) => item.roleName === role.label)?.total || 0
   const metrics = [
@@ -26,10 +39,35 @@ export default function DashboardPage({ role, activeMenu, setActiveMenu, onLogou
   ]
 
   return (
-    <div className={`app-shell ${collapsed ? 'sidebar-collapsed' : ''}`}>
-      <Sidebar role={role} collapsed={collapsed} setCollapsed={setCollapsed} activeMenu={activeMenu} setActiveMenu={setActiveMenu} onLogout={onLogout} />
+    <div className="app-shell">
+      <div className="hidden md:block">
+        <Sidebar role={role} collapsed={collapsed} setCollapsed={setCollapsed} activeMenu={activeMenu} setActiveMenu={setActiveMenu} onLogout={onLogout} />
+      </div>
+      <dialog
+        ref={mobileMenu}
+        id="mobile-navigation"
+        aria-label="Menu utama"
+        className="mobile-navigation"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) closeMobileMenu()
+        }}
+      >
+        <Sidebar
+          role={role}
+          activeMenu={activeMenu}
+          setActiveMenu={(menu) => {
+            setActiveMenu(menu)
+            closeMobileMenu()
+          }}
+          onLogout={() => {
+            closeMobileMenu()
+            onLogout()
+          }}
+          onClose={closeMobileMenu}
+        />
+      </dialog>
       <div className="main-area">
-        <Topbar role={role} setCollapsed={setCollapsed} activeMenu={activeMenu} onLogout={onLogout} />
+        <Topbar role={role} onOpenMenu={() => mobileMenu.current?.showModal()} activeMenu={activeMenu} onLogout={onLogout} />
         <main className="dashboard-content">
           {page || (
             <section className="page-section">
