@@ -21,6 +21,7 @@ import DashboardKinerjaPage from './pages/DashboardKinerjaPage'
 import RekapKinerjaPage from './pages/RekapKinerjaPage'
 import RekomendasiSpkPage from './pages/RekomendasiSpkPage'
 import DisiplinPage from './pages/DisiplinPage'
+import CatatanDisiplinPage from './pages/CatatanDisiplinPage'
 import AuditTrailPage from './pages/AuditTrailPage'
 import ValidasiLogbookKepanitiaanPage from './pages/ValidasiLogbookKepanitiaanPage'
 import { fetchJumlahMenunggu } from './services/kepanitiaanApi'
@@ -117,12 +118,22 @@ function App() {
       setUser(loggedInUser)
       setSelectedRiwayatId(null)
 
-      if (['dekan', 'kepalaKantor', 'kasi', 'tendik'].includes(loggedInUser.roleKey)) {
-        setActiveMenu('dashboard')
-      } else if (loggedInUser.roleKey === 'dosen') {
-        setActiveMenu('kepanitiaan')
+      const wantsCatatanDisiplin =
+        typeof window !== 'undefined' && window.location.pathname === '/catatan-disiplin'
+
+      if (loggedInUser.roleKey === 'dekan' && wantsCatatanDisiplin) {
+        setActiveMenu('catatan-disiplin')
       } else {
-        setActiveMenu('Dashboard')
+        if (wantsCatatanDisiplin && typeof window !== 'undefined') {
+          window.history.replaceState({}, '', '/')
+        }
+        if (['dekan', 'kepalaKantor', 'kasi', 'tendik'].includes(loggedInUser.roleKey)) {
+          setActiveMenu('dashboard')
+        } else if (loggedInUser.roleKey === 'dosen') {
+          setActiveMenu('kepanitiaan')
+        } else {
+          setActiveMenu('Dashboard')
+        }
       }
 
       setLoggedIn(true)
@@ -179,17 +190,25 @@ function App() {
           onSelectMenu={(menuId) => {
             setSelectedRiwayatId(null)
             setActiveMenu(menuId)
+            if (typeof window !== 'undefined') {
+              const targetPath = menuId === 'catatan-disiplin' ? '/catatan-disiplin' : '/'
+              if (window.location.pathname !== targetPath) {
+                window.history.pushState({}, '', targetPath)
+              }
+            }
           }}
           onLogout={handleLogout}
         />
         <div className="flex-1 flex flex-col min-w-0 overflow-x-hidden">
           <PenugasanHeader
             user={user}
+            userId={user.id}
             roleKey={user.roleKey}
             activeMenu={activeMenu}
             userName={user.name}
             userRole={user.position || role.label}
             userEmail={user.username}
+            onOpenRiwayatDetail={handleOpenRiwayatDetail}
             onLogout={handleLogout}
           />
           {activeMenu === 'dashboard' && user.roleKey !== 'dosen' && (
@@ -229,7 +248,7 @@ function App() {
           {activeMenu === 'rekap' && user.roleKey !== 'dosen' && (
             <RekapKinerjaPage user={user} />
           )}
-          {activeMenu === 'spk' && user.roleKey === 'kasi' && (
+          {activeMenu === 'spk' && ['kasi', 'dekan', 'kepalaKantor'].includes(user.roleKey) && (
             <RekomendasiSpkPage
               user={user}
               onSelectCandidateForAssignment={handleSelectSpkCandidate}
@@ -238,10 +257,13 @@ function App() {
           {activeMenu === 'disiplin' && user.roleKey === 'kepalaKantor' && (
             <DisiplinPage user={user} />
           )}
+          {activeMenu === 'catatan-disiplin' && user.roleKey === 'dekan' && (
+            <CatatanDisiplinPage user={user} />
+          )}
           {(
             (user.roleKey === 'dosen' && !['kepanitiaan', 'validasi-kepanitiaan'].includes(activeMenu)) ||
             (user.roleKey === 'dekan' && activeMenu === 'validasi-kepanitiaan') ||
-            (!['dashboard', 'penugasan', 'penugasan-masuk', 'riwayat', 'logbook', 'validasi-kepanitiaan', 'rekap', 'spk', 'disiplin'].includes(activeMenu) && !showKepanitiaanDekan && !showKepanitiaanSaya)
+            (!['dashboard', 'penugasan', 'penugasan-masuk', 'riwayat', 'logbook', 'validasi-kepanitiaan', 'rekap', 'spk', 'disiplin', 'catatan-disiplin'].includes(activeMenu) && !showKepanitiaanDekan && !showKepanitiaanSaya)
           ) && (
             <div className="p-12 flex flex-col items-center justify-center min-h-[360px] text-center">
               <h2 className="text-lg font-bold text-slate-900">

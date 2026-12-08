@@ -3,16 +3,10 @@ const db = require("../config/database");
 const penggunaModel = require("../models/penggunaModel");
 const { catatAudit } = require("../services/auditService");
 const emailService = require("../services/emailService");
+const { ROLE_SLUG_MAP, getRoleDefinition } = require("../config/rbacConfig");
 
 function roleSlug(roleName) {
-    return {
-        "Superadmin": "superadmin",
-        "Dekan / Wakil Dekan": "dekan",
-        "Kepala Kantor": "kepalaKantor",
-        "Kasi": "kasi",
-        "Dosen": "dosen",
-        "Tendik": "tendik",
-    }[roleName] || null;
+    return ROLE_SLUG_MAP[roleName] || null;
 }
 
 async function login(req, res) {
@@ -22,7 +16,7 @@ async function login(req, res) {
         return res.status(400).json({ message: "Username dan password wajib diisi." });
     }
     username = username.trim().toLowerCase();
-    if (!username.includes("@")) username = `${username}@unand.ac.id`;
+    if (!username.includes("@")) username = `${username}@fti.unand.ac.id`;
 
     try {
         const user = await penggunaModel.findByUsername(username.trim());
@@ -58,6 +52,7 @@ async function login(req, res) {
             data_sesudah: { username: user.username, role: user.nama_role },
             keterangan: `${user.nama} (${user.nama_role}) berhasil masuk ke sistem.`,
         });
+        const roleDef = getRoleDefinition(user);
         return res.json({
             message: "Login berhasil.",
             user: {
@@ -66,7 +61,11 @@ async function login(req, res) {
                 username: user.username,
                 roleId: user.id_role,
                 roleName: user.nama_role,
-                roleKey: roleSlug(user.nama_role),
+                roleKey: roleDef ? roleDef.roleKey : roleSlug(user.nama_role),
+                hierarchyLevel: roleDef ? roleDef.level : null,
+                canDelegate: roleDef ? roleDef.canDelegate : false,
+                allowedTargetLevel: roleDef ? roleDef.allowedTargetLevel : null,
+                allowedTargetLabel: roleDef ? roleDef.targetLabel : null,
                 unit: user.nama_unit,
                 position: user.nama_jabatan,
                 jenisPengguna: user.jenis_pengguna,

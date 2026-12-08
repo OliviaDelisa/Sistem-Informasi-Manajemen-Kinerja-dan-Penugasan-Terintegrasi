@@ -144,7 +144,15 @@ export default function PantauTugasKepanitiaan({ idKepanitiaan, userId, anggota 
               <tr key={t.id} className="align-top">
                 <td className="px-3 py-3 font-semibold text-gray-900">{t.namaPenerima}</td>
                 <td className="px-3 py-3 max-w-xs">
-                  <div>{t.deskripsi}</div>
+                  {Array.isArray(t.rincianTugas) && t.rincianTugas.length > 1 ? (
+                    <ol className="list-decimal pl-4 space-y-0.5">
+                      {t.rincianTugas.map((pt, idx) => (
+                        <li key={idx}>{pt}</li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <div>{t.deskripsi}</div>
+                  )}
                   {t.catatanProgres && <div className="text-[11px] text-gray-500 mt-1">Catatan: {t.catatanProgres}</div>}
                 </td>
                 <td className="px-3 py-3">{t.namaPemberi}</td>

@@ -1,8 +1,17 @@
 import { useNotification } from '../context/NotificationContext';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import CreateAssignmentModal from '../components/CreateAssignmentModal';
 import DelegateModal from '../components/DelegateModal';
+import DelegationActionButton from '../components/DelegationActionButton';
 import CancelAssignmentModal from '../components/CancelAssignmentModal';
+import AssignmentDetailModal from '../components/AssignmentDetailModal';
+import AttachmentButton from '../components/AttachmentButton';
+import {
+  canUserDelegate,
+  filterAllowedTargets,
+  getDelegationRuleSummary,
+  getRoleDefinition,
+} from '../components/roleConfig';
 import {
   fetchBawahan,
   fetchDaftarPenugasan,
@@ -10,7 +19,20 @@ import {
   updatePenugasanApi,
   cancelPenugasanApi,
   delegatePenugasanApi,
+  fetchNotifikasi,
+  markNotifikasiReadApi,
 } from '../services/penugasanApi';
+
+const BULAN_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+function formatTanggalId(val) {
+  if (!val) return '-';
+  const s = String(val).slice(0, 10);
+  const parts = s.split('-');
+  if (parts.length !== 3) return s;
+  const [y, m, d] = parts;
+  return `${d} ${BULAN_ID[Number(m) - 1] || m} ${y}`;
+}
 
 function PriorityBadge({ priority }) {
   const styles = {
@@ -49,6 +71,7 @@ export default function PenugasanPimpinan({
 }) {
   const [tasks, setTasks] = useState([]);
   const [subordinates, setSubordinates] = useState([]);
+  const [rejectionNotifications, setRejectionNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
   const { showSuccess } = useNotification();
   const setBanner = (msg) => { if (msg) showSuccess(msg); };
@@ -63,6 +86,11 @@ export default function PenugasanPimpinan({
   const [spkPrefill, setSpkPrefill] = useState(null);
   const [delegateItem, setDelegateItem] = useState(null);
   const [cancelItem, setCancelItem] = useState(null);
+  const [detailModalId, setDetailModalId] = useState(null);
+
+  const userDef = useMemo(() => getRoleDefinition(user), [user]);
+  const isDekan = userDef?.code === 'LEVEL_1_DEKAN';
+  const isKasi = userDef?.code === 'LEVEL_4_KASI';
 
   useEffect(() => {
     if (prefillAssignment) {
@@ -73,22 +101,50 @@ export default function PenugasanPimpinan({
     }
   }, [prefillAssignment, onConsumePrefill]);
 
+  const canDelegate = user ? canUserDelegate(user) : true;
+  const allowedSubordinates = useMemo(
+    () => (user ? filterAllowedTargets(user, subordinates) : subordinates),
+    [user, subordinates]
+  );
+  const delegationRuleText = getDelegationRuleSummary(user);
+
   const loadData = useCallback(async () => {
+    const uid = user?.id;
+    if (!uid) {
+      setTasks([]);
+      setSubordinates([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
-      const uid = user?.id || 2;
-      const [listData, bawahanData] = await Promise.all([
+      const [listData, bawahanData, notifData] = await Promise.all([
         fetchDaftarPenugasan(uid),
         fetchBawahan(uid),
+        fetchNotifikasi(uid)
       ]);
       setTasks(listData.dikelola || []);
       setSubordinates(bawahanData || []);
+      const unreadRejects = (notifData.data || []).filter(
+        (n) => n.jenis === 'PENOLAKAN_TUGAS' && !n.sudah_dibaca
+      );
+      setRejectionNotifications(unreadRejects);
+      window.dispatchEvent(new Event('simkp:notifikasi-updated'));
     } catch (err) {
       console.error(err);
     } finally {
       setLoading(false);
     }
   }, [user]);
+
+  const handleDismissNotif = async (idNotifikasi) => {
+    try {
+      await markNotifikasiReadApi(idNotifikasi);
+      await loadData();
+    } catch (err) {
+      console.error(err);
+    }
+  };
 
   useEffect(() => {
     loadData();
@@ -120,30 +176,34 @@ export default function PenugasanPimpinan({
   });
 
   const handleSaveAssignment = async (payload) => {
-    const uid = user?.id || 2;
+    const uid = user?.id;
+    if (!uid) throw new Error('Sesi pengguna tidak valid. Silakan login ulang.');
     if (editItem) {
-      await updatePenugasanApi(editItem.id_penugasan, { ...payload, id_pengguna: uid });
+      await updatePenugasanApi(editItem.id_penugasan, payload, uid);
       setBanner(`Penugasan #PN-${String(editItem.id_penugasan).padStart(3, '0')} diperbarui.`);
     } else {
-      await createPenugasanApi({ ...payload, id_pemberi: uid });
+      await createPenugasanApi(payload, uid);
       setBanner('Penugasan baru berhasil dibuat.');
     }
     await loadData();
   };
 
   const handleDelegate = async (idPenugasan, payload) => {
-    const uid = user?.id || 2;
-    await delegatePenugasanApi(idPenugasan, { ...payload, id_pemberi_delegasi: uid });
+    const uid = user?.id;
+    if (!uid) throw new Error('Sesi pengguna tidak valid. Silakan login ulang.');
+    await delegatePenugasanApi(idPenugasan, payload, uid);
     setBanner(`Penugasan #PN-${String(idPenugasan).padStart(3, '0')} didelegasikan.`);
     await loadData();
   };
 
   const handleCancel = async (idPenugasan, alasanPembatalan) => {
-    const uid = user?.id || 2;
-    await cancelPenugasanApi(idPenugasan, {
-      id_pengguna: uid,
-      alasan_pembatalan: alasanPembatalan,
-    });
+    const uid = user?.id;
+    if (!uid) throw new Error('Sesi pengguna tidak valid. Silakan login ulang.');
+    await cancelPenugasanApi(
+      idPenugasan,
+      { alasan_pembatalan: alasanPembatalan },
+      uid
+    );
     setBanner(`Penugasan #PN-${String(idPenugasan).padStart(3, '0')} dibatalkan.`);
     await loadData();
   };
@@ -152,22 +212,81 @@ export default function PenugasanPimpinan({
     <main className="flex-1 p-6 md:p-8 flex flex-col gap-6 max-w-7xl mx-auto w-full">
       {/* Clean Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
-          Manajemen Penugasan
-        </h1>
+        <div>
+          <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
+            {isKasi ? 'Penugasan' : 'Manajemen Penugasan'}
+          </h1>
+          {delegationRuleText && (
+            <div className="mt-1.5 inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-[#0F5132]">
+              <span>🔒 Aturan Hierarki Delegasi:</span>
+              <span>{delegationRuleText}</span>
+            </div>
+          )}
+        </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setEditItem(null);
-            setIsCreateOpen(true);
-          }}
-          className="h-8.5 px-3.5 rounded-xl bg-gradient-to-b from-[#115e36] to-[#0b4627] text-white text-[11.5px] font-semibold hover:from-[#157041] hover:to-[#0e5430] transition-all shadow-xs flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
-        >
-          <span>+ Buat Penugasan</span>
-        </button>
+        {canDelegate && (
+          <button
+            type="button"
+            onClick={() => {
+              setEditItem(null);
+              setIsCreateOpen(true);
+            }}
+            className="h-8.5 px-3.5 rounded-xl bg-gradient-to-b from-[#115e36] to-[#0b4627] text-white text-[11.5px] font-semibold hover:from-[#157041] hover:to-[#0e5430] transition-all shadow-xs flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+          >
+            <span>+ Buat Penugasan</span>
+          </button>
+        )}
       </div>
 
+      {/* Panel Peringatan Notifikasi Penolakan Tugas dari Bawahan (1-Level Up) */}
+      {rejectionNotifications.length > 0 && (
+        <div className="flex flex-col gap-2.5">
+          {rejectionNotifications.map((n) => {
+            const matchedTask = tasks.find((t) => Number(t.id_penugasan) === Number(n.id_penugasan));
+            return (
+              <div
+                key={n.id_notifikasi}
+                className="p-4 rounded-xl bg-[#FFDAD6]/45 border border-[#BA1A1A]/35 text-[#93000A] text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
+              >
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center gap-2 font-extrabold text-[#93000A]">
+                    <span>⚠️ NOTIFIKASI PENOLAKAN TUGAS / DELEGASI</span>
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-white/80 text-[#93000A] border border-[#BA1A1A]/20">
+                      Dari: {n.nama_pengirim || 'Bawahan'} ({n.jabatan_pengirim || '1 Level di Bawah'})
+                    </span>
+                  </div>
+                  <div className="font-bold text-[#0B1C30]">{n.judul}</div>
+                  <div className="text-gray-800">{n.pesan}</div>
+                  {n.alasan_penolakan && (
+                    <div className="mt-1 p-2 rounded-lg bg-white/85 border border-[#BA1A1A]/25 text-[#93000A] font-semibold">
+                      Alasan Penolakan: &ldquo;{n.alasan_penolakan}&rdquo;
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {matchedTask && canDelegate && matchedTask.delegation_ui_state === 'CAN_REDELEGATE' && (
+                    <button
+                      type="button"
+                      onClick={() => setDelegateItem(matchedTask)}
+                      className="px-3 py-1.5 rounded-lg bg-[#0F5132] text-white text-[11px] font-bold hover:bg-[#14532D] cursor-pointer"
+                    >
+                      ↱ Delegasikan Ulang
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleDismissNotif(n.id_notifikasi)}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-[#BA1A1A]/30 text-[#93000A] text-[11px] font-bold hover:bg-gray-50 cursor-pointer"
+                  >
+                    Tandai Dibaca
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* 4 KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -249,7 +368,7 @@ export default function PenugasanPimpinan({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-emerald-50/85 border-b border-emerald-200/80 text-[11px] font-bold text-[#0F5132] uppercase tracking-wider">
-                <th className="py-3.5 px-5">ID</th>
+                <th className="py-3.5 px-5">Tanggal Dibuat</th>
                 <th className="py-3.5 px-4">Penerima</th>
                 <th className="py-3.5 px-4">Deskripsi</th>
                 <th className="py-3.5 px-4">Prioritas</th>
@@ -276,17 +395,11 @@ export default function PenugasanPimpinan({
                   const isClosed = ['Selesai', 'Dibatalkan'].includes(t.status);
                   return (
                     <tr key={t.id_penugasan} className="hover:bg-slate-50/70 transition-colors align-top">
+                      {/* FR-03 (#43): Kolom Tanggal Penugasan Dibuat menggantikan kolom ID */}
                       <td className="py-4 px-5 whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => onOpenRiwayatDetail && onOpenRiwayatDetail(t.id_penugasan)}
-                          className="font-bold text-[#0F5132] hover:underline cursor-pointer"
-                        >
-                          #PN-{String(t.id_penugasan).padStart(3, '0')}
-                        </button>
-                        <div className="text-[11px] text-slate-400 mt-0.5">
-                          {t.tgl_penugasan ? String(t.tgl_penugasan).slice(0, 10) : '-'}
-                        </div>
+                        <span className="font-bold text-slate-800">
+                          {formatTanggalId(t.tgl_penugasan)}
+                        </span>
                       </td>
 
                       <td className="py-4 px-4">
@@ -294,15 +407,29 @@ export default function PenugasanPimpinan({
                         <div className="text-[11px] text-slate-500">
                           {t.jabatan_penerima} · {t.unit_penerima}
                         </div>
-                        {t.didelegasikan_ke_nama && (
+                        {t.pelaksana_aktif_nama && t.pelaksana_aktif_nama !== t.nama_penerima ? (
+                          <div className="mt-1 inline-block px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[#0F5132] text-[10px] font-semibold">
+                            Pelaksana Aktif: {t.pelaksana_aktif_nama}
+                          </div>
+                        ) : t.didelegasikan_ke_nama ? (
                           <div className="mt-1 inline-block px-2 py-0.5 rounded-md bg-emerald-50 text-[#0F5132] text-[10px] font-semibold">
                             ↳ {t.didelegasikan_ke_nama}
                           </div>
-                        )}
+                        ) : null}
                       </td>
 
                       <td className="py-4 px-4 max-w-md">
                         <div className="font-semibold text-slate-900 leading-relaxed">{t.deskripsi}</div>
+                        {t.attachment_url && (
+                          <div className="mt-1.5">
+                            <AttachmentButton
+                              assignmentId={t.id_penugasan}
+                              userId={user?.id}
+                              attachmentName={t.attachment_name}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[#0F5132] text-[10.5px] font-semibold hover:bg-emerald-100 cursor-pointer disabled:opacity-60"
+                            />
+                          </div>
+                        )}
                         {t.status === 'Ditolak' && t.alasan_penolakan && (
                           <div className="mt-1.5 p-2 rounded-lg bg-rose-50 text-rose-700 text-[11px]">
                             <strong>Ditolak:</strong> {t.alasan_penolakan}
@@ -323,6 +450,7 @@ export default function PenugasanPimpinan({
                         {t.tenggat ? String(t.tenggat).slice(0, 10) : '-'}
                       </td>
 
+                      {/* FR-03 (#41): Bersihkan area bawah progress bar agar tabel rapi */}
                       <td className="py-4 px-4 w-44">
                         <div className="flex items-center justify-between gap-2 mb-1.5">
                           <StatusBadge status={t.status} />
@@ -334,9 +462,6 @@ export default function PenugasanPimpinan({
                             style={{ width: `${t.persen_progres || 0}%` }}
                           />
                         </div>
-                        {t.catatan_progres && (
-                          <div className="text-[10px] text-slate-500 mt-1 line-clamp-2">{t.catatan_progres}</div>
-                        )}
                       </td>
 
                       <td className="py-4 px-5 text-right whitespace-nowrap">
@@ -352,13 +477,23 @@ export default function PenugasanPimpinan({
                             >
                               Ubah
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => setDelegateItem(t)}
-                              className="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-[#0F5132] hover:bg-emerald-100 text-[11px] font-semibold cursor-pointer"
-                            >
-                              Delegasikan
-                            </button>
+                            {/* FR-04 (#42): Pada tampilan Dekan, tombol Delegasikan diganti Lihat Detail berisi rincian aktivitas progress */}
+                            {isDekan ? (
+                              <button
+                                type="button"
+                                onClick={() => setDetailModalId(t.id_penugasan)}
+                                className="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-[#0F5132] hover:bg-emerald-100 text-[11px] font-bold cursor-pointer"
+                              >
+                                Lihat Detail
+                              </button>
+                            ) : (
+                              canDelegate && (
+                                <DelegationActionButton
+                                  task={t}
+                                  onClick={() => setDelegateItem(t)}
+                                />
+                              )
+                            )}
                             <button
                               type="button"
                               onClick={() => setCancelItem(t)}
@@ -370,10 +505,14 @@ export default function PenugasanPimpinan({
                         ) : (
                           <button
                             type="button"
-                            onClick={() => onOpenRiwayatDetail && onOpenRiwayatDetail(t.id_penugasan)}
-                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 text-[11px] font-semibold cursor-pointer"
+                            onClick={() =>
+                              isDekan
+                                ? setDetailModalId(t.id_penugasan)
+                                : onOpenRiwayatDetail && onOpenRiwayatDetail(t.id_penugasan)
+                            }
+                            className="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-[#0F5132] hover:bg-emerald-100 text-[11px] font-bold cursor-pointer"
                           >
-                            Riwayat
+                            Lihat Detail
                           </button>
                         )}
                       </td>
@@ -393,7 +532,8 @@ export default function PenugasanPimpinan({
           setEditItem(null);
           setSpkPrefill(null);
         }}
-        subordinates={subordinates}
+        subordinates={allowedSubordinates}
+        currentUser={user}
         editData={editItem}
         prefillData={spkPrefill}
         onSubmit={handleSaveAssignment}
@@ -403,7 +543,8 @@ export default function PenugasanPimpinan({
         isOpen={Boolean(delegateItem)}
         onClose={() => setDelegateItem(null)}
         assignment={delegateItem}
-        subordinates={subordinates}
+        subordinates={allowedSubordinates}
+        currentUser={user}
         onDelegate={handleDelegate}
       />
 
@@ -412,6 +553,13 @@ export default function PenugasanPimpinan({
         onClose={() => setCancelItem(null)}
         assignment={cancelItem}
         onCancel={handleCancel}
+      />
+
+      <AssignmentDetailModal
+        isOpen={Boolean(detailModalId)}
+        onClose={() => setDetailModalId(null)}
+        assignmentId={detailModalId}
+        userId={user?.id}
       />
     </main>
   );

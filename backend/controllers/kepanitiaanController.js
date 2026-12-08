@@ -45,6 +45,15 @@ async function requireRole(userId, allowedRoles) {
     return user;
 }
 
+function todayWibString() {
+    return new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Jakarta",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+    }).format(new Date());
+}
+
 function parseDate(value, label) {
     if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
         throw httpError(400, `${label} harus berupa tanggal yang valid.`);
@@ -175,8 +184,12 @@ async function create(req, res) {
         if (!namaKegiatan || namaKegiatan.length > 200) {
             throw httpError(400, "Nama kepanitiaan wajib diisi (maksimal 200 karakter).");
         }
-        const periodeMulai = parseDate(req.body?.periodeMulai, "Periode mulai");
-        const periodeSelesai = parseDate(req.body?.periodeSelesai, "Periode selesai");
+        const periodeMulai = parseDate(req.body?.periodeMulai ?? req.body?.start_date, "Periode mulai");
+        const periodeSelesai = parseDate(req.body?.periodeSelesai ?? req.body?.end_date, "Periode selesai");
+        // FR-01 (#23): Tanggal mulai tidak boleh sebelum hari ini (WIB)
+        if (periodeMulai < todayWibString()) {
+            throw httpError(400, "Tanggal mulai kepanitiaan tidak boleh sebelum tanggal hari ini.");
+        }
         if (periodeSelesai < periodeMulai) {
             throw httpError(400, "Periode selesai tidak boleh lebih awal dari periode mulai.");
         }
@@ -200,9 +213,10 @@ async function create(req, res) {
         if (anggota.filter((member) => member.peran === "Ketua").length !== 1) {
             throw httpError(400, "Kepanitiaan harus memiliki tepat satu Ketua.");
         }
+        // FR-02 (#26): Wakil Ketua, Sekretaris, dan Bendahara bersifat opsional (0 atau maksimal 1)
         for (const peran of ["Wakil Ketua", "Sekretaris", "Bendahara"]) {
-            if (anggota.filter((member) => member.peran === peran).length !== 1) {
-                throw httpError(400, `Kepanitiaan harus memiliki tepat satu ${peran}.`);
+            if (anggota.filter((member) => member.peran === peran).length > 1) {
+                throw httpError(400, `Kepanitiaan maksimal memiliki satu ${peran}.`);
             }
         }
         if (!anggota.some((member) => member.peran === "Anggota")) {
@@ -340,22 +354,31 @@ async function berkasSaya(req, res) {
     }
 }
 
+// FR-03 (#27): Blokir endpoint penolakan anggota kepanitiaan
+function tolakDiblokir(_req, res) {
+    return res.status(400).json({
+        success: false,
+        message: "Anggota kepanitiaan tidak dapat menolak penugasan kepanitiaan.",
+    });
+}
+
 async function responSaya(req, res) {
     try {
         const user = await requireRole(req.body?.idPengguna, ROLE_ANGGOTA);
         const id = parseId(req.params.id);
         const status = String(req.body?.status ?? "");
-        if (!["diterima", "ditolak"].includes(status)) throw httpError(400, "Respons harus 'diterima' atau 'ditolak'.");
-        const alasan = String(req.body?.alasan ?? "").trim();
-        if (status === "ditolak" && !alasan) throw httpError(400, "Alasan penolakan wajib diisi.");
-        if (alasan.length > 255) throw httpError(400, "Alasan penolakan maksimal 255 karakter.");
+        // FR-03 (#27): Anggota kepanitiaan tidak dapat menolak penugasan berbasis SK
+        if (status === "ditolak") {
+            throw httpError(400, "Anggota kepanitiaan tidak dapat menolak penugasan kepanitiaan.");
+        }
+        if (status !== "diterima") throw httpError(400, "Respons harus bernilai 'diterima'.");
 
         const saya = await kepanitiaanModel.findMember(id, user.id_pengguna);
         if (!saya) throw httpError(404, "Penugasan kepanitiaan tidak ditemukan.");
         if (saya.statusRespons !== "menunggu") throw httpError(409, "Anda sudah merespons penugasan ini.");
 
         const changed = await kepanitiaanModel.respond({
-            idKepanitiaan: id, idPengguna: user.id_pengguna, status, alasan,
+            idKepanitiaan: id, idPengguna: user.id_pengguna, status: "diterima", alasan: null,
         });
         if (!changed) throw httpError(409, "Anda sudah merespons penugasan ini.");
 
@@ -383,7 +406,7 @@ async function responSaya(req, res) {
 
         res.json({
             success: true,
-            message: status === "diterima" ? "Penugasan kepanitiaan diterima." : "Penugasan kepanitiaan ditolak.",
+            message: "Penugasan kepanitiaan diterima.",
         });
     } catch (error) {
         sendError(res, error);
@@ -425,9 +448,35 @@ async function buatTugas(req, res) {
         if (saya.peran !== "Ketua") throw httpError(403, "Hanya Ketua kepanitiaan yang dapat memberi tugas.");
 
         const idPenerima = parseId(req.body?.idPenerima, "Penerima tugas");
-        const deskripsi = String(req.body?.deskripsi ?? "").trim();
-        if (!deskripsi || deskripsi.length > 1000) {
-            throw httpError(400, "Deskripsi tugas wajib diisi (maksimal 1000 karakter).");
+        // FR-05 (#72): Dukung array multi-poin tugas (rincianTugas / task_items) sekaligus tetap isi deskripsi untuk kompatibilitas
+        const rawItems = Array.isArray(req.body?.rincianTugas)
+            ? req.body.rincianTugas
+            : Array.isArray(req.body?.task_items)
+            ? req.body.task_items
+            : null;
+
+        let rincianTugas = [];
+        let deskripsi = "";
+
+        if (rawItems) {
+            rincianTugas = rawItems.map((x) => String(x ?? "").trim()).filter(Boolean);
+            if (rincianTugas.length === 0) {
+                throw httpError(400, "Minimal satu poin rincian tugas wajib diisi.");
+            }
+            deskripsi =
+                rincianTugas.length === 1
+                    ? rincianTugas[0]
+                    : rincianTugas.map((item, idx) => `${idx + 1}. ${item}`).join("\n");
+        } else {
+            deskripsi = String(req.body?.deskripsi ?? "").trim();
+            if (!deskripsi) {
+                throw httpError(400, "Deskripsi tugas wajib diisi (maksimal 1000 karakter).");
+            }
+            rincianTugas = [deskripsi];
+        }
+
+        if (deskripsi.length > 2000) {
+            throw httpError(400, "Total rincian tugas maksimal 2000 karakter.");
         }
         const prioritas = String(req.body?.prioritas ?? "Sedang");
         if (!PRIORITAS.includes(prioritas)) throw httpError(400, "Prioritas harus Tinggi, Sedang, atau Rendah.");
@@ -445,6 +494,7 @@ async function buatTugas(req, res) {
             namaPemberi: user.nama,
             idPenerima,
             deskripsi,
+            rincianTugas,
             prioritas,
             tenggat,
         });
@@ -470,7 +520,7 @@ async function buatTugas(req, res) {
         res.status(201).json({
             success: true,
             message: `Tugas berhasil diberikan kepada ${penerima.nama}.`,
-            data: { id: idTugas },
+            data: { id: idTugas, rincianTugas, task_items: rincianTugas },
         });
     } catch (error) {
         sendError(res, error);
@@ -581,7 +631,7 @@ async function selesaikan(req, res) {
 
 module.exports = {
     list, calonAnggota, tambahAnggota, detail, berkas, create,
-    daftarSaya, jumlahMenunggu, detailSaya, berkasSaya, responSaya,
+    daftarSaya, jumlahMenunggu, detailSaya, berkasSaya, responSaya, tolakDiblokir,
     tugasSaya, buatTugas, updateProgresTugas,
     tugasPantau, selesaikan,
 };

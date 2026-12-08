@@ -1,10 +1,21 @@
 import React, { useState } from 'react';
 
 const TENDIK_LIST = [
-  { id: 'TND-01', name: 'Rina Marlina, A.Md.', nip: '199104122019032008', role: 'Pengelola Keuangan', load: '2 Tugas Aktif (45%)' },
-  { id: 'TND-02', name: 'Budi Hartono, S.Ak.', nip: '198907212018031004', role: 'Verifikator Anggaran & SPJ', load: '1 Tugas Aktif (25%)' },
-  { id: 'TND-03', name: 'Dedi Kurniawan, A.Md.', nip: '199311052020121003', role: 'Pengelola Barang Milik Negara (BMN)', load: '1 Tugas Aktif (30%)' },
-  { id: 'TND-04', name: 'Siti Rahmawati, S.E.', nip: '199002182019032011', role: 'Staf Administrasi Keuangan & Pajak', load: '3 Tugas Aktif (75%)' }
+  { id: 'TND-01', name: 'Dewi Herlina, A.Md', nip: 'dewi.herlina@fti.unand.ac.id', role: 'Pengelola Keuangan (Subbag Umum & Kepegawaian)', load: '2 Tugas Aktif (45%)' },
+  { id: 'TND-02', name: 'Afdal', nip: 'afdal@fti.unand.ac.id', role: 'Pengadministrasi Persuratan', load: '1 Tugas Aktif (25%)' },
+  { id: 'TND-03', name: 'Erizal', nip: 'erizal@fti.unand.ac.id', role: 'Pengadministrasi Umum', load: '1 Tugas Aktif (30%)' },
+  { id: 'TND-04', name: 'Sri Madona, S.Kom', nip: 'sri.madona@fti.unand.ac.id', role: 'Pengadministrasi Kepegawaian', load: '1 Tugas Aktif (40%)' },
+  { id: 'TND-05', name: 'Sri Wahyu Hasni, A.Md', nip: 'sri.wahyu@fti.unand.ac.id', role: 'Pengadministrasi Umum', load: '1 Tugas Aktif (25%)' },
+  { id: 'TND-06', name: 'Yogi Pratama Fikri', nip: 'yogi.pratama@fti.unand.ac.id', role: 'Staff Umum & Kepegawaian (U&K)', load: '1 Tugas Aktif (30%)' },
+  { id: 'TND-07', name: 'Zaharman', nip: 'zaharman@fti.unand.ac.id', role: 'Staff Akademik & Kemahasiswaan (A&K)', load: '1 Tugas Aktif (25%)' },
+  { id: 'TND-08', name: 'Miranda Syafitri, S.E.', nip: 'miranda.syafitri@fti.unand.ac.id', role: 'Pengelola Informasi Akademik', load: '1 Tugas Aktif (30%)' },
+  { id: 'TND-09', name: 'Nindy Malisha, S.E.', nip: 'nindy.malisha@fti.unand.ac.id', role: 'Pengadministrasi Akademik Departemen Sistem Informasi', load: '1 Tugas Aktif (30%)' },
+  { id: 'TND-10', name: 'Nur Kumala Sari, S.Kom', nip: 'nur.kumala@fti.unand.ac.id', role: 'Pengadministrasi Akademik Departemen Teknik Komputer', load: '1 Tugas Aktif (30%)' },
+  { id: 'TND-11', name: 'Qadriasih Wina Putri, M.M.', nip: 'qadriasih.wina@fti.unand.ac.id', role: 'Pengolah Data dan Informasi Departemen Informatika', load: '1 Tugas Aktif (30%)' },
+  { id: 'TND-12', name: 'Diva Jannatul Makwa, A.Md.T', nip: 'diva.jannatul@fti.unand.ac.id', role: 'Teknisi Laboratorium', load: '1 Tugas Aktif (35%)' },
+  { id: 'TND-13', name: 'Khalifatul Amin, A.Md', nip: 'khalifatul.amin@fti.unand.ac.id', role: 'Teknisi Laboratorium', load: '1 Tugas Aktif (35%)' },
+  { id: 'TND-14', name: 'Derison', nip: 'derison@fti.unand.ac.id', role: 'Keamanan', load: '1 Tugas Aktif (20%)' },
+  { id: 'TND-15', name: 'Zufrial', nip: 'zufrial@fti.unand.ac.id', role: 'Keamanan', load: '1 Tugas Aktif (20%)' }
 ];
 
 const PARENT_PENUGASAN_OPTIONS = [

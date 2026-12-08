@@ -1,6 +1,7 @@
 
 const express = require("express");
 const cors = require("cors");
+const path = require("path");
 const db = require("./config/database");
 const authRoutes = require("./routes/authRoutes");
 const managementRoutes = require("./routes/managementRoutes");
@@ -11,6 +12,7 @@ const dashboardRoutes = require("./routes/dashboardRoutes");
 const rekapRoutes = require("./routes/rekapRoutes");
 const rekomendasiRoutes = require("./routes/rekomendasiRoutes");
 const disiplinRoutes = require("./routes/disiplinRoutes");
+const catatanDisiplinRoutes = require("./routes/catatanDisiplinRoutes");
 const laporanRoutes = require("./routes/laporanRoutes");
 const auditRoutes = require("./routes/auditRoutes");
 
@@ -19,6 +21,7 @@ const PORT = process.env.PORT || 5000;
 
 app.use(cors());
 app.use(express.json({ limit: "10mb" }));
+app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 app.use("/api/auth", authRoutes);
 app.use("/api/management", managementRoutes);
 app.use("/api", penugasanRoutes);
@@ -28,6 +31,7 @@ app.use("/api", dashboardRoutes);
 app.use("/api", rekapRoutes);
 app.use("/api", rekomendasiRoutes);
 app.use("/api", disiplinRoutes);
+app.use("/api", catatanDisiplinRoutes);
 app.use("/api", laporanRoutes);
 app.use("/api", auditRoutes);
 app.use("/", penugasanRoutes);

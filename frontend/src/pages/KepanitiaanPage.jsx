@@ -72,6 +72,7 @@ function TambahKepanitiaanModal({ userId, onClose, onSaved }) {
   const [pickPeran, setPickPeran] = useState('Anggota')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const minStartDate = useMemo(todayString, [])
 
   useEffect(() => {
     let active = true
@@ -112,9 +113,13 @@ function TambahKepanitiaanModal({ userId, onClose, onSaved }) {
       setError('Kepanitiaan harus memiliki tepat satu Ketua.')
       return
     }
-    const missingRoles = ['Wakil Ketua', 'Sekretaris', 'Bendahara'].filter((role) => members.filter((m) => m.peran === role).length !== 1)
-    if (missingRoles.length) { setError(`Tetapkan tepat satu ${missingRoles.join(', ')}.`); return }
+    // FR-02 (#26): Wakil Ketua, Sekretaris, dan Bendahara bersifat opsional (tidak wajib diisi)
     if (!members.some((member) => member.peran === 'Anggota')) { setError('Tambahkan minimal satu Anggota.'); return }
+    // FR-01 (#23): Tanggal mulai tidak boleh sebelum hari ini (tanggal lokal)
+    if (form.periodeMulai < minStartDate) {
+      setError('Tanggal mulai kepanitiaan tidak boleh sebelum tanggal hari ini.')
+      return
+    }
     if (form.periodeSelesai < form.periodeMulai) {
       setError('Periode selesai tidak boleh lebih awal dari periode mulai.')
       return
@@ -153,11 +158,11 @@ function TambahKepanitiaanModal({ userId, onClose, onSaved }) {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-bold text-gray-700 mb-1">Periode Mulai *</label>
-              <input type="date" required value={form.periodeMulai} onChange={setField('periodeMulai')} className={inputClass} />
+              <input type="date" required min={minStartDate} value={form.periodeMulai} onChange={setField('periodeMulai')} className={inputClass} />
             </div>
             <div>
               <label className="block font-bold text-gray-700 mb-1">Periode Selesai *</label>
-              <input type="date" required min={form.periodeMulai || undefined} value={form.periodeSelesai} onChange={setField('periodeSelesai')} className={inputClass} />
+              <input type="date" required min={form.periodeMulai || minStartDate} value={form.periodeSelesai} onChange={setField('periodeSelesai')} className={inputClass} />
             </div>
           </div>
           <div>
@@ -201,7 +206,12 @@ function TambahKepanitiaanModal({ userId, onClose, onSaved }) {
           </div>
 
           <div className="border-t border-slate-100 pt-4 space-y-3">
-            <div className="font-bold text-slate-800">Struktur Kepanitiaan *</div>
+            <div>
+              <div className="font-bold text-slate-800">Struktur Kepanitiaan *</div>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Wajib: 1 Ketua dan minimal 1 Anggota. Posisi Wakil Ketua, Sekretaris, dan Bendahara bersifat opsional.
+              </p>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
               <select value={pickId} onChange={(e) => setPickId(e.target.value)} disabled={loadingCandidates} className={`${inputClass} bg-white sm:col-span-6`}>
                 <option value="">{loadingCandidates ? 'Memuat pengguna...' : 'Pilih anggota'}</option>
@@ -247,6 +257,7 @@ function TambahAnggotaModal({ userId, detail, onClose, onSaved }) {
   const [peran, setPeran] = useState('Anggota')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const minStartDate = useMemo(todayString, [])
 
   useEffect(() => {
     let active = true
@@ -472,8 +483,9 @@ export default function KepanitiaanPage({ user }) {
                 <p className="text-xs text-gray-400">Dokumen draf / SK belum diunggah.</p>
               )}
             </div>
-            <div className={`grid gap-3 ${canCreate ? 'grid-cols-1 min-[400px]:grid-cols-3' : 'grid-cols-3'}`}>
-              {['diterima', 'menunggu', 'ditolak'].map((status) => (
+            {/* FR-03 (#53): Card statistik Ditolak dihapus agar selaras dengan aturan SK mengikat */}
+            <div className={`grid gap-3 ${canCreate ? 'grid-cols-1 min-[400px]:grid-cols-2' : 'grid-cols-2'}`}>
+              {['diterima', 'menunggu'].map((status) => (
                 <div key={status} className={`rounded-2xl border p-4 ${RESPONS_STYLE[status]}`}>
                   <div className="text-2xl font-black">{countRespons(status)}</div>
                   <div className="text-xs font-semibold">{RESPONS_LABEL[status]}</div>
@@ -561,13 +573,14 @@ export default function KepanitiaanPage({ user }) {
               <th className="px-4 py-3.5 text-center">Anggota</th>
               <th className="px-4 py-3.5">Respons</th>
               <th className="px-4 py-3.5">Status</th>
+              <th className="px-4 py-3.5 text-right">Aksi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100 text-gray-700">
             {loading ? (
-              <tr><td colSpan="6" className="px-3 py-10 text-center text-gray-400">Memuat data...</td></tr>
+              <tr><td colSpan="7" className="px-3 py-10 text-center text-gray-400">Memuat data...</td></tr>
             ) : filtered.length === 0 ? (
-              <tr><td colSpan="6" className="px-3 py-10 text-center text-gray-400">
+              <tr><td colSpan="7" className="px-3 py-10 text-center text-gray-400">
                 {items.length === 0 ? 'Belum ada kepanitiaan yang tercatat.' : 'Tidak ada kepanitiaan yang cocok dengan filter.'}
               </td></tr>
             ) : filtered.map((item) => {
@@ -583,9 +596,21 @@ export default function KepanitiaanPage({ user }) {
                   <td className="px-3 py-3 align-top">{item.namaKetua || '—'}</td>
                   <td className="px-3 py-3 align-top text-center font-semibold">{item.jumlahAnggota}</td>
                   <td className="px-3 py-3 align-top text-[11px] text-gray-600">
-                    {item.diterima} diterima · {item.menunggu} menunggu · {item.ditolak} ditolak
+                    {item.diterima} diterima · {item.menunggu} menunggu
                   </td>
                   <td className="px-3 py-3 align-top"><Badge className={STATUS_STYLE[status]}>{status}</Badge></td>
+                  <td className="px-4 py-3 align-top text-right whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setSelectedId(item.id)
+                      }}
+                      className="px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-[#0F5132] hover:bg-emerald-100 text-[11px] font-bold cursor-pointer"
+                    >
+                      Lihat Detail
+                    </button>
+                  </td>
                 </tr>
               )
             })}

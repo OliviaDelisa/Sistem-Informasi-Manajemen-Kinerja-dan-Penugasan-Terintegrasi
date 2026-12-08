@@ -41,46 +41,6 @@ function Meta({ item }) {
   )
 }
 
-function TolakModal({ item, saving, error, onClose, onSubmit }) {
-  const [alasan, setAlasan] = useState('')
-  return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-      <form
-        onSubmit={(event) => { event.preventDefault(); onSubmit(alasan.trim()) }}
-        className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden"
-      >
-        <div className="px-6 py-4 bg-red-700 text-white flex items-center justify-between">
-          <h3 className="font-bold text-base">Tolak Penugasan Kepanitiaan</h3>
-          <button type="button" onClick={onClose} className="text-xl font-bold px-1" aria-label="Tutup">×</button>
-        </div>
-        <div className="p-6 space-y-3 text-xs">
-          <p className="text-gray-600">
-            Anda akan menolak penugasan sebagai <strong>{item.peran}</strong> pada <strong>{item.namaKegiatan}</strong>.
-          </p>
-          {error && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700">{error}</div>}
-          <label className="block font-bold text-gray-700">Alasan penolakan *</label>
-          <textarea
-            required
-            maxLength={255}
-            rows={4}
-            value={alasan}
-            onChange={(e) => setAlasan(e.target.value)}
-            placeholder="Contoh: Pada periode tersebut saya sedang cuti / bentrok dengan tugas lain."
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs"
-          />
-          <div className="text-right text-[11px] text-gray-400">{alasan.length}/255</div>
-        </div>
-        <div className="px-6 py-3 bg-gray-50 border-t border-gray-100 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-gray-300 bg-white text-gray-700 text-xs font-semibold">Batal</button>
-          <button type="submit" disabled={saving || !alasan.trim()} className="px-5 py-2 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-bold disabled:opacity-60">
-            {saving ? 'Mengirim...' : 'Kirim Penolakan'}
-          </button>
-        </div>
-      </form>
-    </div>
-  )
-}
-
 function SuksesModal({ info, onClose }) {
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
@@ -108,7 +68,6 @@ export default function KepanitiaanSaya({ user, onResponded }) {
   const [detail, setDetail] = useState(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState('')
-  const [tolakItem, setTolakItem] = useState(null)
   const [saving, setSaving] = useState(false)
   const [actionError, setActionError] = useState('')
   const [sukses, setSukses] = useState(null)
@@ -154,21 +113,15 @@ export default function KepanitiaanSaya({ user, onResponded }) {
     }
   }
 
-  async function submitRespons(item, status, alasan) {
+  async function submitRespons(item) {
     setSaving(true)
     setActionError('')
     try {
-      await responKepanitiaan(item.id, { idPengguna: userId, status, alasan })
-      setTolakItem(null)
+      await responKepanitiaan(item.id, { idPengguna: userId, status: 'diterima', alasan: '' })
       await loadList()
       onResponded?.()
-      if (status === 'diterima') {
-        setDetail((d) => (d ? { ...d, saya: { ...d.saya, statusRespons: 'diterima' } } : d))
-        setSukses(item)
-      } else {
-        setSelectedId(null)
-        setToast('Penolakan berhasil dikirim.')
-      }
+      setDetail((d) => (d ? { ...d, saya: { ...d.saya, statusRespons: 'diterima' } } : d))
+      setSukses(item)
     } catch (err) {
       setActionError(err.message)
     } finally {
@@ -180,15 +133,6 @@ export default function KepanitiaanSaya({ user, onResponded }) {
 
   const modals = (
     <>
-      {tolakItem && (
-        <TolakModal
-          item={tolakItem}
-          saving={saving}
-          error={actionError}
-          onClose={() => { setTolakItem(null); setActionError('') }}
-          onSubmit={(alasan) => submitRespons(tolakItem, 'ditolak', alasan)}
-        />
-      )}
       {sukses && <SuksesModal info={sukses} onClose={() => setSukses(null)} />}
     </>
   )
@@ -204,7 +148,7 @@ export default function KepanitiaanSaya({ user, onResponded }) {
         <button type="button" onClick={() => setSelectedId(null)} className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700">
           ← Kembali
         </button>
-        {actionError && !tolakItem && (
+        {actionError && (
           <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">{actionError}</div>
         )}
 
@@ -274,6 +218,7 @@ export default function KepanitiaanSaya({ user, onResponded }) {
               <TugasKepanitiaan idKepanitiaan={detail.id} userId={userId} onChanged={loadList} />
             )}
 
+            {/* FR-03 (#27): Anggota kepanitiaan tidak memiliki tombol Tolak (keanggotaan berbasis SK) */}
             {detail.saya.statusRespons === 'menunggu' && (
               <div className="bg-white rounded-2xl border border-gray-200 p-4 flex flex-wrap items-center justify-between gap-3">
                 <button
@@ -288,18 +233,10 @@ export default function KepanitiaanSaya({ user, onResponded }) {
                   <button
                     type="button"
                     disabled={saving}
-                    onClick={() => { setActionError(''); setTolakItem(infoAksi) }}
-                    className="px-4 py-2 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold disabled:opacity-60"
+                    onClick={() => submitRespons(infoAksi)}
+                    className="px-4 py-2 rounded-lg bg-[#0F5132] hover:bg-[#14532D] text-white text-xs font-bold disabled:opacity-60 cursor-pointer"
                   >
-                    Tolak
-                  </button>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => submitRespons(infoAksi, 'diterima', '')}
-                    className="px-4 py-2 rounded-lg bg-[#0F5132] hover:bg-[#14532D] text-white text-xs font-bold disabled:opacity-60"
-                  >
-                    {saving ? 'Memproses...' : 'Setuju'}
+                    {saving ? 'Memproses...' : 'Setuju / Terima SK'}
                   </button>
                 </div>
               </div>
@@ -315,7 +252,6 @@ export default function KepanitiaanSaya({ user, onResponded }) {
   // ─── Daftar (3.80) ───
   const menunggu = items.filter((i) => i.statusRespons === 'menunggu')
   const diterima = items.filter((i) => i.statusRespons === 'diterima')
-  const ditolak = items.filter((i) => i.statusRespons === 'ditolak')
 
   return (
     <div className="p-6 sm:p-8 space-y-6">
@@ -373,7 +309,7 @@ export default function KepanitiaanSaya({ user, onResponded }) {
             {diterima.length === 0 ? (
               <p className="text-xs text-gray-400">Belum ada kepanitiaan yang Anda terima.</p>
             ) : diterima.map((item) => (
-              <button key={item.id} type="button" onClick={() => { setActionError(''); setSelectedId(item.id) }} className="w-full text-left bg-white rounded-2xl border border-gray-200 hover:border-[#0F5132]/50 hover:bg-emerald-50/30 p-5 space-y-2 transition-colors">
+              <div key={item.id} className="w-full text-left bg-white rounded-2xl border border-gray-200 hover:border-[#0F5132]/50 p-5 space-y-3 transition-colors">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="text-base font-bold text-[#0B1C30]">{item.namaKegiatan}</div>
                   <div className="flex flex-wrap gap-2">
@@ -390,21 +326,18 @@ export default function KepanitiaanSaya({ user, onResponded }) {
                   </div>
                 </div>
                 <Meta item={item} />
-              </button>
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    onClick={() => { setActionError(''); setSelectedId(item.id) }}
+                    className="px-4 py-2 rounded-lg bg-[#0F5132] hover:bg-[#14532D] text-white text-xs font-bold cursor-pointer"
+                  >
+                    Lihat Detail
+                  </button>
+                </div>
+              </div>
             ))}
           </section>
-
-          {ditolak.length > 0 && (
-            <section className="space-y-3">
-              <h2 className="text-sm font-bold text-gray-500">Ditolak ({ditolak.length})</h2>
-              {ditolak.map((item) => (
-                <div key={item.id} className="bg-white rounded-2xl border border-gray-200 p-4 text-xs text-gray-600">
-                  <div className="font-bold text-gray-800">{item.namaKegiatan} <span className="font-normal text-gray-400">· {item.peran}</span></div>
-                  <div className="mt-1">Alasan: {item.alasanPenolakan || '—'} <span className="text-gray-400">({item.tglRespons || '—'})</span></div>
-                </div>
-              ))}
-            </section>
-          )}
         </>
       )}
 

@@ -133,6 +133,9 @@ module.exports = [
         tgl_selesai DATE NULL,
         alasan_pembatalan TEXT NULL,
         tgl_pembatalan DATE NULL,
+        attachment_url VARCHAR(500) NULL,
+        attachment_name VARCHAR(255) NULL,
+        rincian_tugas JSON NULL,
         PRIMARY KEY (id_penugasan),
         UNIQUE KEY uq_penugasan_penerima (id_penugasan, id_penerima),
         KEY idx_penugasan_penerima_status (id_penerima, status),
@@ -328,5 +331,22 @@ module.exports = [
         PRIMARY KEY (id_aktivitas),
         KEY idx_audit_objek (objek_diubah, id_objek),
         CONSTRAINT fk_audit_pengguna FOREIGN KEY (id_pengguna) REFERENCES pengguna (id_pengguna)
+    ) ENGINE=InnoDB`,
+    `CREATE TABLE IF NOT EXISTS notifikasi (
+        id_notifikasi INT UNSIGNED NOT NULL AUTO_INCREMENT,
+        id_penerima INT UNSIGNED NOT NULL,
+        id_pengirim INT UNSIGNED NULL,
+        id_penugasan INT UNSIGNED NULL,
+        jenis VARCHAR(50) NOT NULL DEFAULT 'INFO_PENUGASAN',
+        judul VARCHAR(200) NOT NULL,
+        pesan TEXT NOT NULL,
+        alasan_penolakan TEXT NULL,
+        sudah_dibaca BOOLEAN NOT NULL DEFAULT FALSE,
+        waktu DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id_notifikasi),
+        KEY idx_notifikasi_penerima (id_penerima, sudah_dibaca),
+        CONSTRAINT fk_notif_penerima FOREIGN KEY (id_penerima) REFERENCES pengguna (id_pengguna) ON DELETE CASCADE,
+        CONSTRAINT fk_notif_pengirim FOREIGN KEY (id_pengirim) REFERENCES pengguna (id_pengguna) ON DELETE SET NULL,
+        CONSTRAINT fk_notif_penugasan FOREIGN KEY (id_penugasan) REFERENCES penugasan (id_penugasan) ON DELETE CASCADE
     ) ENGINE=InnoDB`,
 ];

@@ -207,11 +207,11 @@ function validateRow(record) {
 function downloadExcelTemplate() {
   const header = columns.map((column) => column.label)
   const sampleRows = [
-    ['2026-10-30', '210196507202601201', 'SRI MADONA', 'srimadona@adm.unand.ac.id', 'Fakultas Teknologi Informasi', 'CPT', 'Regular Jumat', 'Titik Scan Kampus Utama Limau Manis', 'WFO', 'NORMAL', 'OPEN', 4, 3, '2026-10-30 07:11:34', ''],
-    ['2026-10-29', '210196507202601201', 'SRI MADONA', 'srimadona@adm.unand.ac.id', 'Fakultas Teknologi Informasi', 'CPT', 'Regular Senin-Kamis', 'Titik Scan Kampus Utama Limau Manis', 'WFO', 'NORMAL', 'CLOSED', 4, 4, '2026-10-29 07:07:17', '2026-10-29 16:08:48'],
-    ['2026-10-28', '210196507202601201', 'SRI MADONA', 'srimadona@adm.unand.ac.id', 'Fakultas Teknologi Informasi', 'CPT', 'Regular Senin-Kamis', 'Titik Scan Kampus Utama Limau Manis', 'WFO', 'NORMAL', 'CLOSED', 4, 4, '2026-10-28 07:02:27', '2026-10-28 16:00:37'],
-    ['2026-10-27', '210196507202601201', 'SRI MADONA', 'srimadona@adm.unand.ac.id', 'Fakultas Teknologi Informasi', 'CPT', 'Regular Senin-Kamis', 'Titik Scan Kampus Utama Limau Manis', 'WFO', 'NORMAL', 'CLOSED', 4, 4, '2026-10-27 06:57:23', '2026-10-27 16:12:44'],
-    ['2026-10-23', '210196507202601201', 'SRI MADONA', 'srimadona@adm.unand.ac.id', 'Fakultas Teknologi Informasi', 'CPT', 'Regular Jumat', 'Titik Scan Kampus Utama Limau Manis', 'WFO', 'NORMAL', 'CLOSED', 4, 4, '2026-10-23 07:17:09', '2026-10-23 16:39:00'],
+    ['2026-10-30', '210196507202601201', 'Sri Madona, S.Kom', 'sri.madona@fti.unand.ac.id', 'Fakultas Teknologi Informasi', 'CPT', 'Regular Jumat', 'Titik Scan Kampus Utama Limau Manis', 'WFO', 'NORMAL', 'OPEN', 4, 3, '2026-10-30 07:11:34', ''],
+    ['2026-10-29', '210196507202601201', 'Sri Madona, S.Kom', 'sri.madona@fti.unand.ac.id', 'Fakultas Teknologi Informasi', 'CPT', 'Regular Senin-Kamis', 'Titik Scan Kampus Utama Limau Manis', 'WFO', 'NORMAL', 'CLOSED', 4, 4, '2026-10-29 07:07:17', '2026-10-29 16:08:48'],
+    ['2026-10-28', '210196507202601201', 'Sri Madona, S.Kom', 'sri.madona@fti.unand.ac.id', 'Fakultas Teknologi Informasi', 'CPT', 'Regular Senin-Kamis', 'Titik Scan Kampus Utama Limau Manis', 'WFO', 'NORMAL', 'CLOSED', 4, 4, '2026-10-28 07:02:27', '2026-10-28 16:00:37'],
+    ['2026-10-27', '210196507202601201', 'Sri Madona, S.Kom', 'sri.madona@fti.unand.ac.id', 'Fakultas Teknologi Informasi', 'CPT', 'Regular Senin-Kamis', 'Titik Scan Kampus Utama Limau Manis', 'WFO', 'NORMAL', 'CLOSED', 4, 4, '2026-10-27 06:57:23', '2026-10-27 16:12:44'],
+    ['2026-10-23', '210196507202601201', 'Sri Madona, S.Kom', 'sri.madona@fti.unand.ac.id', 'Fakultas Teknologi Informasi', 'CPT', 'Regular Jumat', 'Titik Scan Kampus Utama Limau Manis', 'WFO', 'NORMAL', 'CLOSED', 4, 4, '2026-10-23 07:17:09', '2026-10-23 16:39:00'],
   ]
   const worksheet = XLSX.utils.aoa_to_sheet([header, ...sampleRows])
   worksheet['!cols'] = [

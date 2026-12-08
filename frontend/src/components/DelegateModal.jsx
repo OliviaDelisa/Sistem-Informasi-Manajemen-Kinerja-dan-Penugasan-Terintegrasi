@@ -1,10 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  canUserDelegate,
+  filterAllowedTargets,
+  getRoleDefinition,
+} from './roleConfig';
+import { fetchCalonPenerima } from '../services/penugasanApi';
 
 export default function DelegateModal({
   isOpen,
   onClose,
   assignment,
   subordinates = [],
+  currentUser = null,
   onDelegate
 }) {
   const [idPenerimaDelegasi, setIdPenerimaDelegasi] = useState('');
@@ -12,11 +19,55 @@ export default function DelegateModal({
   const [alasanDelegasi, setAlasanDelegasi] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [candidates, setCandidates] = useState(null);
+  const [rejectedIds, setRejectedIds] = useState([]);
+  const [loadingCandidates, setLoadingCandidates] = useState(false);
+
+  const userDef = useMemo(() => getRoleDefinition(currentUser), [currentUser]);
+  const isDelegationAllowed = currentUser ? canUserDelegate(currentUser) : true;
+  const fallbackSubordinates = useMemo(
+    () => (currentUser ? filterAllowedTargets(currentUser, subordinates) : subordinates),
+    [currentUser, subordinates]
+  );
+
+  // FR-04 (#89): Ambil daftar calon penerima yang sudah difilter dari pengguna yang pernah menolak
+  useEffect(() => {
+    let active = true;
+    if (!isOpen || !assignment?.id_penugasan || !currentUser?.id) {
+      setCandidates(null);
+      setRejectedIds([]);
+      setLoadingCandidates(false);
+      return;
+    }
+
+    setLoadingCandidates(true);
+    fetchCalonPenerima(assignment.id_penugasan, currentUser.id)
+      .then((res) => {
+        if (!active) return;
+        const list = currentUser ? filterAllowedTargets(currentUser, res.data || []) : (res.data || []);
+        setCandidates(list);
+        setRejectedIds(res.rejected_user_ids || []);
+      })
+      .catch(() => {
+        if (!active) return;
+        setCandidates(null);
+        setRejectedIds([]);
+      })
+      .finally(() => {
+        if (active) setLoadingCandidates(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isOpen, assignment?.id_penugasan, currentUser]);
+
+  const availableSubordinates = candidates !== null ? candidates : fallbackSubordinates;
 
   useEffect(() => {
     setErrorMsg('');
-    if (subordinates.length > 0) {
-      setIdPenerimaDelegasi(String(subordinates[0].id_pengguna));
+    if (availableSubordinates.length > 0) {
+      setIdPenerimaDelegasi(String(availableSubordinates[0].id_pengguna));
     } else {
       setIdPenerimaDelegasi('');
     }
@@ -26,13 +77,23 @@ export default function DelegateModal({
       setTenggat('2026-11-28');
     }
     setAlasanDelegasi('');
-  }, [assignment, subordinates, isOpen]);
+  }, [assignment, availableSubordinates, isOpen]);
 
   if (!isOpen || !assignment) return null;
+
+  const isNoCandidates = !loadingCandidates && availableSubordinates.length === 0;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
+    if (!isDelegationAllowed) {
+      setErrorMsg('Anda berada pada Level 5 (Staff / Tendik) sebagai pelaksana akhir dan tidak memiliki hak akses untuk mendelegasikan tugas.');
+      return;
+    }
+    if (isNoCandidates) {
+      setErrorMsg('Tidak ada bawahan lain yang tersedia untuk didelegasikan.');
+      return;
+    }
     if (!idPenerimaDelegasi || !alasanDelegasi.trim() || !tenggat) {
       setErrorMsg('Penerima delegasi, tenggat selesai bawahan, dan alasan delegasi wajib diisi.');
       return;
@@ -99,24 +160,58 @@ export default function DelegateModal({
             </div>
           </div>
 
-          {/* Dropdown Pilih Bawahan Penerima Delegasi */}
+          {/* Dropdown Pilih Bawahan Penerima Delegasi (Strict 1-Level Down) */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-bold text-[#0B1C30]">
-              Pilih Bawahan Penerima Delegasi <span className="text-[#BA1A1A]">*</span>
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-bold text-[#0B1C30]">
+                Pilih Bawahan Penerima Delegasi (1 Level di Bawah) <span className="text-[#BA1A1A]">*</span>
+              </label>
+              {userDef && (
+                <span className="px-2 py-0.5 rounded bg-[#DCFCE7] text-[#0F5132] text-[10px] font-bold">
+                  Level {userDef.level} → Level {userDef.allowedTargetLevel}
+                </span>
+              )}
+            </div>
+            {userDef && (
+              <div className="text-[11px] text-[#0F5132] bg-[#F0FDF4] border border-[#BBF7D0] px-2.5 py-1.5 rounded-lg">
+                Target Diizinkan: <strong>{userDef.targetLabel}</strong>
+              </div>
+            )}
             <select
               value={idPenerimaDelegasi}
               onChange={(e) => setIdPenerimaDelegasi(e.target.value)}
               required
-              className="w-full px-3.5 py-2.5 rounded-lg bg-[#F8FAFC] border border-gray-200 text-xs font-medium text-[#0B1C30] focus:outline-none focus:border-[#0F5132]"
+              disabled={!isDelegationAllowed || loadingCandidates || isNoCandidates}
+              className="w-full px-3.5 py-2.5 rounded-lg bg-[#F8FAFC] border border-gray-200 text-xs font-medium text-[#0B1C30] focus:outline-none focus:border-[#0F5132] disabled:opacity-60"
             >
-              <option value="">-- Pilih Bawahan Langsung --</option>
-              {subordinates.map((sub) => (
-                <option key={sub.id_pengguna} value={sub.id_pengguna}>
-                  {sub.nama} — {sub.nama_jabatan} ({sub.tugas_aktif} Tugas Aktif)
-                </option>
-              ))}
+              {loadingCandidates ? (
+                <option value="">Memuat daftar calon penerima...</option>
+              ) : isNoCandidates ? (
+                <option value="">Tidak ada bawahan lain yang tersedia untuk didelegasikan</option>
+              ) : (
+                <>
+                  <option value="">-- Pilih Bawahan (Tepat 1 Level di Bawah) --</option>
+                  {availableSubordinates.map((sub) => (
+                    <option key={sub.id_pengguna} value={sub.id_pengguna}>
+                      {sub.nama} — {sub.nama_jabatan} ({sub.tugas_aktif} Tugas Aktif)
+                    </option>
+                  ))}
+                </>
+              )}
             </select>
+            {isNoCandidates && (
+              <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-medium">
+                Tidak ada bawahan lain yang tersedia untuk didelegasikan.
+                {rejectedIds.length > 0
+                  ? ' Seluruh bawahan yang memenuhi syarat sebelumnya telah menolak penugasan ini.'
+                  : ''}
+              </div>
+            )}
+            {!isNoCandidates && rejectedIds.length > 0 && (
+              <div className="text-[10.5px] text-slate-500">
+                * {rejectedIds.length} bawahan yang sebelumnya menolak tugas ini otomatis disembunyikan.
+              </div>
+            )}
           </div>
 
           {/* Input Tenggat Selesai Bawahan (DATE) */}
@@ -159,8 +254,8 @@ export default function DelegateModal({
             </button>
             <button
               type="submit"
-              disabled={submitting}
-              className="px-5 py-2.5 rounded-lg bg-[#0F5132] text-white text-xs font-bold hover:bg-[#14532D] transition-colors shadow-xs cursor-pointer disabled:opacity-60"
+              disabled={submitting || loadingCandidates || !isDelegationAllowed || isNoCandidates}
+              className="px-5 py-2.5 rounded-lg bg-[#0F5132] text-white text-xs font-bold hover:bg-[#14532D] transition-colors shadow-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {submitting ? 'Mengirim...' : 'Kirim Delegasi'}
             </button>

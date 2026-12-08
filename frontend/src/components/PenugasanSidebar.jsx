@@ -9,6 +9,8 @@ const MENU_BY_ROLE = {
     { id: 'logbook', label: 'Monitoring Logbook', icon: 'book' },
     { id: 'kepanitiaan', label: 'Kepanitiaan', icon: 'users' },
     { id: 'rekap', label: 'Rekap Kinerja', icon: 'bar-chart' },
+    { id: 'spk', label: 'Rekomendasi SPK', icon: 'search-user' },
+    { id: 'catatan-disiplin', label: 'Catatan Disiplin', icon: 'alert' },
   ],
   kepalaKantor: [
     { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
@@ -24,7 +26,7 @@ const MENU_BY_ROLE = {
   kasi: [
     { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
     { id: 'penugasan-masuk', label: 'Penugasan Masuk', icon: 'inbox' },
-    { id: 'penugasan', label: 'Penugasan Tendik', icon: 'send' },
+    { id: 'penugasan', label: 'Penugasan', icon: 'send' },
     { id: 'riwayat', label: 'Riwayat Penugasan', icon: 'history' },
     { id: 'kepanitiaan', label: 'Kepanitiaan', icon: 'users' },
     { id: 'validasi-kepanitiaan', label: 'Logbook Kepanitiaan', icon: 'check-badge' },
@@ -158,7 +160,17 @@ export default function PenugasanSidebar({
   onLogout = () => {},
 }) {
   const [collapsed, setCollapsed] = useState(false);
-  const menuList = MENU_BY_ROLE[roleKey] || MENU_BY_ROLE.dekan;
+  const baseMenu = MENU_BY_ROLE[roleKey] || MENU_BY_ROLE.dekan;
+  const isWakilDekan =
+    roleKey === 'dekan' &&
+    ['Wakil Dekan I', 'Wakil Dekan II'].includes(String(userPosition || '').trim());
+  const menuList = isWakilDekan
+    ? [
+        baseMenu[0],
+        { id: 'penugasan-masuk', label: 'Penugasan Masuk', icon: 'inbox' },
+        ...baseMenu.slice(1),
+      ]
+    : baseMenu;
   const numericQueue = Math.max(0, Number(SubordinateSummary) || 0);
 
   return (

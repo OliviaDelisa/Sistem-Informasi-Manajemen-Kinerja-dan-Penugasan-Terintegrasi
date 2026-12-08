@@ -1,257 +1,260 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
+import {
+  fetchDetailRiwayatPenugasan,
+} from '../services/penugasanApi';
+import AttachmentButton from './AttachmentButton';
 
-export default function AssignmentDetailModal({ isOpen, onClose, assignment, onOpenDelegate }) {
-  if (!isOpen || !assignment) return null;
+const BULAN_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+function formatTanggalId(val) {
+  if (!val) return '-';
+  const s = String(val).slice(0, 10);
+  const parts = s.split('-');
+  if (parts.length !== 3) return s;
+  const [y, m, d] = parts;
+  const monthLabel = BULAN_ID[Number(m) - 1] || m;
+  return `${d} ${monthLabel} ${y}`;
+}
+
+function formatDateTimeId(val) {
+  if (!val) return '-';
+  const str = String(val).replace('T', ' ').slice(0, 19);
+  const [datePart, timePart] = str.split(' ');
+  return timePart ? `${formatTanggalId(datePart)}, ${timePart.slice(0, 5)} WIB` : formatTanggalId(datePart);
+}
+
+function getTimelineStatusClass(statusBaru) {
+  switch (statusBaru) {
+    case 'Ditugaskan':
+      return 'bg-blue-100 text-blue-800 border-blue-200';
+    case 'Diterima':
+      return 'bg-teal-100 text-teal-800 border-teal-200';
+    case 'Dikerjakan':
+      return 'bg-amber-100 text-amber-800 border-amber-200';
+    case 'Selesai':
+      return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+    case 'Ditolak':
+    case 'Dibatalkan':
+      return 'bg-red-100 text-red-800 border-red-200';
+    default:
+      return 'bg-slate-100 text-slate-800 border-slate-200';
+  }
+}
+
+export default function AssignmentDetailModal({
+  isOpen,
+  onClose,
+  assignmentId,
+  userId = null,
+}) {
+  const [detail, setDetail] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen || !assignmentId) {
+      setDetail(null);
+      return;
+    }
+    let active = true;
+    setLoading(true);
+    fetchDetailRiwayatPenugasan(assignmentId, userId)
+      .then((res) => {
+        if (active) setDetail(res);
+      })
+      .catch((err) => console.error(err))
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, assignmentId, userId]);
+
+  if (!isOpen) return null;
+
+  const task = detail?.penugasan;
+  const progressUpdates = detail?.progress_updates || [];
+  const riwayat = detail?.riwayat || [];
+  const pelaksanaAktif = detail?.pelaksana_aktif;
 
   return (
-    <div style={{
-      position: 'fixed',
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      backgroundColor: 'rgba(11, 28, 48, 0.5)',
-      backdropFilter: 'blur(4px)',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      zIndex: 9999,
-      padding: '20px'
-    }}>
-      <div style={{
-        backgroundColor: '#FFF',
-        borderRadius: '16px',
-        width: '100%',
-        maxWidth: '720px',
-        maxHeight: '90vh',
-        boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'hidden'
-      }}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4 overflow-y-auto">
+      <div className="bg-white w-full max-w-3xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[90vh] flex flex-col">
         {/* Header */}
-        <div style={{
-          padding: '20px 24px',
-          borderBottom: '1px solid #E5EEFF',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          backgroundColor: '#F8F9FF'
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <span style={{
-              padding: '4px 10px',
-              borderRadius: '6px',
-              backgroundColor: '#046A38',
-              color: '#FFF',
-              fontSize: '12px',
-              fontWeight: 700
-            }}>
-              {assignment.penugasanId}
-            </span>
-            <div>
-              <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#0B1C30', margin: 0 }}>
-                Rincian Penugasan & Alur Delegasi
-              </h3>
-              <span style={{ fontSize: '11.5px', color: '#6F7A6F' }}>
-                Kategori: {assignment.kategori} • Fakultas Teknologi Informasi
-              </span>
-            </div>
+        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-white shrink-0">
+          <div>
+            <h2 className="text-base font-extrabold text-slate-900">
+              Detail Penugasan &amp; Rincian Progress
+            </h2>
+            {task && (
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Dibuat pada <strong className="text-slate-800">{formatTanggalId(task.tgl_penugasan)}</strong> · Tenggat{' '}
+                <strong className="text-slate-800">{formatTanggalId(task.tenggat)}</strong>
+              </p>
+            )}
           </div>
           <button
+            type="button"
             onClick={onClose}
-            style={{
-              width: '32px',
-              height: '32px',
-              borderRadius: '8px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#3F4940',
-              backgroundColor: '#EFF4FF'
-            }}
+            className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
           >
             ✕
           </button>
         </div>
 
-        {/* Scrollable Content */}
-        <div style={{ padding: '24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          {/* Main Info Card */}
-          <div style={{
-            padding: '16px 18px',
-            borderRadius: '12px',
-            backgroundColor: '#EFF4FF',
-            border: '1px solid #DCE9FF',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '8px'
-          }}>
-            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0B1C30' }}>
-              {assignment.judul}
+        {/* Body */}
+        <div className="p-6 overflow-y-auto flex flex-col gap-5">
+          {loading || !task ? (
+            <div className="py-12 text-center text-xs text-slate-400">
+              Memuat rincian penugasan dan aktivitas progress...
             </div>
-            <div style={{ fontSize: '12.5px', color: '#3F4940', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <strong>Target Capaian:</strong> {assignment.target}
-            </div>
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '16px',
-              marginTop: '6px',
-              paddingTop: '8px',
-              borderTop: '1px solid rgba(220, 233, 255, 0.8)',
-              fontSize: '12px'
-            }}>
-              <span><strong>Tenggat Waktu:</strong> {assignment.deadlineDisplay} ({assignment.relativeTime})</span>
-              <span><strong>Prioritas:</strong> {assignment.prioritas}</span>
-              <span><strong>Status:</strong> {assignment.status}</span>
-            </div>
-          </div>
+          ) : (
+            <>
+              {/* Ringkasan Umum */}
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${getTimelineStatusClass(task.status)}`}>
+                    {task.status}
+                  </span>
+                  <span className="text-xs font-extrabold text-[#0F5132]">
+                    Progres Saat Ini: {task.persen_progres || 0}%
+                  </span>
+                </div>
 
-          {/* Hierarchical Delegation Chain */}
-          <div>
-            <h4 style={{ fontSize: '13.5px', fontWeight: 700, color: '#0B1C30', marginBottom: '12px' }}>
-              Rantai & Alur Delegasi Tugas
-            </h4>
-            <div style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '12px',
-              position: 'relative',
-              paddingLeft: '24px',
-              borderLeft: '2px dashed #046A38',
-              marginLeft: '12px'
-            }}>
-              {/* Level 1: Dekan */}
-              <div style={{ position: 'relative' }}>
-                <div style={{
-                  position: 'absolute',
-                  left: '-31px',
-                  top: '4px',
-                  width: '12px',
-                  height: '12px',
-                  borderRadius: '9999px',
-                  backgroundColor: '#046A38',
-                  border: '2px solid #FFF'
-                }} />
-                <div style={{ fontSize: '11px', color: '#6F7A6F', fontWeight: 600 }}>PEMBERI PENUGASAN UTAMA</div>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: '#0B1C30' }}>
-                  Prof. Dr. Ir. Ahmad Hidayat, M.T.
+                <p className="text-sm font-bold text-slate-900 leading-relaxed">
+                  {task.deskripsi}
+                </p>
+
+                <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#0F5132]"
+                    style={{ width: `${task.persen_progres || 0}%` }}
+                  />
                 </div>
-                <div style={{ fontSize: '11.5px', color: '#004F28', fontWeight: 600 }}>
-                  Dekan Fakultas Teknologi Informasi
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-200/70 text-xs">
+                  <div>
+                    <span className="text-[10px] font-bold text-slate-400 uppercase">Pemberi Tugas</span>
+                    <div className="font-bold text-slate-900 mt-0.5">{task.nama_pemberi}</div>
+                    <div className="text-[11px] text-slate-500">{task.jabatan_pemberi}</div>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold text-slate-400 uppercase">Penerima Awal</span>
+                    <div className="font-bold text-slate-900 mt-0.5">{task.nama_penerima}</div>
+                    <div className="text-[11px] text-slate-500">{task.jabatan_penerima}</div>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold text-[#0F5132] uppercase">Pelaksana Aktif</span>
+                    <div className="font-bold text-slate-900 mt-0.5">
+                      {pelaksanaAktif?.nama_penerima || task.nama_penerima}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {pelaksanaAktif?.jabatan_penerima || task.jabatan_penerima}
+                    </div>
+                  </div>
                 </div>
+
+                {task.attachment_url && (
+                  <div className="pt-2 border-t border-slate-200/70">
+                    <AttachmentButton
+                      assignmentId={task.id_penugasan}
+                      userId={userId}
+                      attachmentName={task.attachment_name}
+                      labelPrefix="📎 Lihat / Unduh Lampiran:"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[#0F5132] text-xs font-bold hover:bg-emerald-100 cursor-pointer disabled:opacity-60"
+                    />
+                  </div>
+                )}
               </div>
 
-              {/* Level 2: Pejabat Penerima Tugas */}
-              <div style={{ position: 'relative', marginTop: '4px' }}>
-                <div style={{
-                  position: 'absolute',
-                  left: '-31px',
-                  top: '4px',
-                  width: '12px',
-                  height: '12px',
-                  borderRadius: '9999px',
-                  backgroundColor: '#1338A8',
-                  border: '2px solid #FFF'
-                }} />
-                <div style={{ fontSize: '11px', color: '#6F7A6F', fontWeight: 600 }}>PENERIMA PENUGASAN & KOORDINATOR</div>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: '#0B1C30' }}>
-                  {assignment.penerimaNama}
-                </div>
-                <div style={{ fontSize: '11.5px', color: '#1338A8', fontWeight: 600 }}>
-                  {assignment.penerimaJabatan}
-                </div>
+              {/* FR-04 (#42): Rincian Aktivitas Progress */}
+              <div className="flex flex-col gap-2.5">
+                <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wider">
+                  Rincian Aktivitas Progress ({progressUpdates.length})
+                </h3>
+                {progressUpdates.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 text-center">
+                    Belum ada laporan progress dari pelaksana.
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    {progressUpdates.map((item) => (
+                      <div
+                        key={item.id_riwayat}
+                        className="p-3.5 rounded-xl bg-emerald-50/50 border border-emerald-200/80 flex flex-col gap-1"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="px-2 py-0.5 rounded-md bg-[#0F5132] text-white text-[11px] font-bold">
+                              {item.progress_value}%
+                            </span>
+                            <span className="text-xs font-bold text-slate-900">
+                              {item.actor_name}
+                            </span>
+                            <span className="text-[11px] text-slate-500">({item.actor_jabatan})</span>
+                          </div>
+                          <span className="text-[11px] font-bold text-slate-800">
+                            {formatDateTimeId(item.created_at)}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-700 leading-relaxed mt-0.5">
+                          {item.notes || 'Pembaruan progres pekerjaan.'}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              {/* Level 3: Pelaksana / Sub-Delegasi */}
-              <div style={{ position: 'relative', marginTop: '4px' }}>
-                <div style={{
-                  position: 'absolute',
-                  left: '-31px',
-                  top: '4px',
-                  width: '12px',
-                  height: '12px',
-                  borderRadius: '9999px',
-                  backgroundColor: '#FE932C',
-                  border: '2px solid #FFF'
-                }} />
-                <div style={{ fontSize: '11px', color: '#6F7A6F', fontWeight: 600 }}>TIM PELAKSANA / SUB-DELEGASI</div>
-                <div style={{ fontSize: '13px', fontWeight: 600, color: '#0B1C30' }}>
-                  Staf Pengolah Data & Tim Pelaksana Unit Terkait
-                </div>
-                <div style={{ fontSize: '11.5px', color: '#6F7A6F' }}>
-                  Status: Dalam Penyelesaian Logbook & Dokumen Pendukung
+              {/* Lini Masa Delegasi & Status (#47 & #49) */}
+              <div className="flex flex-col gap-2.5">
+                <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wider">
+                  Lini Masa Delegasi &amp; Perubahan Status
+                </h3>
+                <div className="relative pl-5 border-l-2 border-emerald-200 flex flex-col gap-3">
+                  {riwayat.map((node, index) => (
+                    <div key={node.id_riwayat || index} className="relative">
+                      <span className="absolute -left-[25px] top-1.5 w-3 h-3 rounded-full bg-[#0F5132] ring-4 ring-emerald-50" />
+                      <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 flex flex-col gap-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-900">
+                            {node.nama_pengguna}{' '}
+                            <span className="text-slate-500 font-normal">({node.nama_jabatan})</span>
+                          </span>
+                          <span className="text-[11px] font-bold text-slate-800">
+                            {formatDateTimeId(node.waktu_perubahan)}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span
+                            className={`px-2.5 py-0.5 rounded-md border text-[11px] font-bold ${getTimelineStatusClass(
+                              node.status_baru
+                            )}`}
+                          >
+                            {node.status_lama ? `${node.status_lama} – ${node.status_baru}` : node.status_baru}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-[#0F5132] text-[11px] font-bold">
+                            {node.progres ?? 0}%
+                          </span>
+                        </div>
+                        {node.catatan && (
+                          <p className="text-xs text-slate-600 leading-relaxed">{node.catatan}</p>
+                        )}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
-            </div>
-          </div>
-
-          {/* Ringkasan Logbook Terkait */}
-          <div style={{
-            padding: '14px 16px',
-            borderRadius: '10px',
-            backgroundColor: '#F8F9FF',
-            border: '1px solid #E5EEFF'
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-              <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#0B1C30' }}>
-                Logbook & Progres Penugasan
-              </span>
-              <span style={{ fontSize: '11px', color: '#004F28', fontWeight: 600 }}>
-                Progress: 65% Terpenuhi
-              </span>
-            </div>
-            <div style={{ width: '100%', height: '6px', backgroundColor: '#E5EEFF', borderRadius: '4px', overflow: 'hidden' }}>
-              <div style={{ width: '65%', height: '100%', backgroundColor: '#046A38', borderRadius: '4px' }} />
-            </div>
-            <p style={{ fontSize: '11.5px', color: '#6F7A6F', marginTop: '8px' }}>
-              3 entri logbook telah dikirimkan oleh tim pelaksana dan menunggu verifikasi akhir.
-            </p>
-          </div>
+            </>
+          )}
         </div>
 
-        {/* Footer Actions */}
-        <div style={{
-          padding: '16px 24px',
-          borderTop: '1px solid #E5EEFF',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          backgroundColor: '#F8F9FF'
-        }}>
+        {/* Footer */}
+        <div className="px-6 py-3.5 border-t border-slate-100 flex justify-end bg-slate-50/60 shrink-0">
           <button
-            onClick={() => {
-              onClose();
-              onOpenDelegate(assignment);
-            }}
-            style={{
-              padding: '8px 16px',
-              borderRadius: '8px',
-              backgroundColor: '#EFF4FF',
-              color: '#046A38',
-              fontSize: '13px',
-              fontWeight: 600,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              border: '1px solid #DCE9FF'
-            }}
-          >
-            <span>⇄</span>
-            <span>Delegasikan Ulang / Tambah Personel</span>
-          </button>
-
-          <button
+            type="button"
             onClick={onClose}
-            style={{
-              padding: '8px 20px',
-              borderRadius: '8px',
-              backgroundColor: '#046A38',
-              color: '#FFF',
-              fontSize: '13px',
-              fontWeight: 600
-            }}
+            className="px-4 py-2 rounded-lg bg-[#0F5132] text-white text-xs font-bold hover:bg-[#14532D] cursor-pointer"
           >
             Tutup
           </button>
@@ -260,4 +263,3 @@ export default function AssignmentDetailModal({ isOpen, onClose, assignment, onO
     </div>
   );
 }
-

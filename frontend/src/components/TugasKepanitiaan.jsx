@@ -43,23 +43,78 @@ function ProgressBar({ value }) {
   )
 }
 
+function TaskPointsView({ tugas }) {
+  const items = Array.isArray(tugas?.rincianTugas) && tugas.rincianTugas.length > 0
+    ? tugas.rincianTugas
+    : Array.isArray(tugas?.task_items) && tugas.task_items.length > 0
+    ? tugas.task_items
+    : null
+
+  if (items && items.length > 1) {
+    return (
+      <ol className="list-decimal pl-4 space-y-0.5">
+        {items.map((pt, idx) => (
+          <li key={idx}>{pt}</li>
+        ))}
+      </ol>
+    )
+  }
+  return <div>{items ? items[0] : tugas?.deskripsi}</div>
+}
+
 function BeriTugasModal({ anggota, saving, error, onClose, onSubmit }) {
-  const [form, setForm] = useState({ idPenerima: '', deskripsi: '', prioritas: 'Sedang', tenggat: '' })
+  const [form, setForm] = useState({ idPenerima: '', prioritas: 'Sedang', tenggat: '' })
+  const [taskItems, setTaskItems] = useState([''])
+  const [localError, setLocalError] = useState('')
   const setField = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }))
   const inputClass = 'w-full px-3 py-2 border border-gray-300 rounded-lg text-xs bg-white'
+
+  function handleAddPoint() {
+    setTaskItems((prev) => [...prev, ''])
+  }
+
+  function handleUpdatePoint(index, value) {
+    setTaskItems((prev) => prev.map((item, idx) => (idx === index ? value : item)))
+  }
+
+  function handleRemovePoint(index) {
+    setTaskItems((prev) => (prev.length > 1 ? prev.filter((_, idx) => idx !== index) : prev))
+  }
+
+  function handleFormSubmit(event) {
+    event.preventDefault()
+    setLocalError('')
+    const cleaned = taskItems.map((x) => x.trim()).filter(Boolean)
+    if (cleaned.length === 0) {
+      setLocalError('Minimal satu poin rincian tugas wajib diisi.')
+      return
+    }
+    const deskripsi =
+      cleaned.length === 1
+        ? cleaned[0]
+        : cleaned.map((pt, idx) => `${idx + 1}. ${pt}`).join('\n')
+    onSubmit({
+      ...form,
+      deskripsi,
+      rincianTugas: cleaned,
+      task_items: cleaned,
+    })
+  }
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
       <form
-        onSubmit={(event) => { event.preventDefault(); onSubmit(form) }}
+        onSubmit={handleFormSubmit}
         className="bg-white rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden"
       >
         <div className="px-6 py-4 bg-[#0F5132] text-white flex items-center justify-between">
           <h3 className="font-bold text-base">Beri Tugas Kepanitiaan</h3>
           <button type="button" onClick={onClose} className="text-xl font-bold px-1" aria-label="Tutup">×</button>
         </div>
-        <div className="p-6 space-y-4 text-xs">
-          {error && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700">{error}</div>}
+        <div className="p-6 space-y-4 text-xs max-h-[75vh] overflow-y-auto">
+          {(localError || error) && (
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700">{localError || error}</div>
+          )}
           <div>
             <label className="block font-bold text-gray-700 mb-1">Penerima tugas *</label>
             <select required value={form.idPenerima} onChange={setField('idPenerima')} className={inputClass}>
@@ -69,9 +124,44 @@ function BeriTugasModal({ anggota, saving, error, onClose, onSubmit }) {
               ))}
             </select>
           </div>
-          <div>
-            <label className="block font-bold text-gray-700 mb-1">Deskripsi tugas *</label>
-            <textarea required rows={4} maxLength={1000} value={form.deskripsi} onChange={setField('deskripsi')} className={inputClass} placeholder="Jelaskan tugas yang harus dikerjakan" />
+          {/* FR-05 (#72): Tombol + Tambah di atas kolom deskripsi untuk input poin rincian tugas dinamis */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="block font-bold text-gray-700">Deskripsi / Rincian Tugas *</label>
+              <button
+                type="button"
+                onClick={handleAddPoint}
+                className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[#0F5132] hover:bg-emerald-100 text-[11px] font-bold cursor-pointer"
+              >
+                + Tambah
+              </button>
+            </div>
+            <div className="space-y-2">
+              {taskItems.map((val, idx) => (
+                <div key={idx} className="flex items-start gap-2">
+                  <span className="mt-2 text-[11px] font-bold text-slate-500 w-5 shrink-0">{idx + 1}.</span>
+                  <input
+                    type="text"
+                    required={idx === 0}
+                    maxLength={400}
+                    value={val}
+                    onChange={(e) => handleUpdatePoint(idx, e.target.value)}
+                    placeholder={`Poin Tugas ${idx + 1}...`}
+                    className={inputClass}
+                  />
+                  {taskItems.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemovePoint(idx)}
+                      title="Hapus poin tugas"
+                      className="px-2.5 py-2 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 font-bold shrink-0 cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -153,7 +243,9 @@ function TugasAnggotaCard({ tugas, onSimpan }) {
   return (
     <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="text-sm font-bold text-[#0B1C30] max-w-2xl">{tugas.deskripsi}</div>
+        <div className="text-sm font-bold text-[#0B1C30] max-w-2xl">
+          <TaskPointsView tugas={tugas} />
+        </div>
         <div className="flex gap-1.5">
           <Pill className={PRIORITAS_STYLE[tugas.prioritas] || PRIORITAS_STYLE.Sedang}>Prioritas {tugas.prioritas}</Pill>
           <Pill className={STATUS_STYLE[tugas.status] || STATUS_STYLE.Diterima}>{tugas.status}</Pill>
@@ -280,6 +372,8 @@ export default function TugasKepanitiaan({ idKepanitiaan, userId, onChanged }) {
         idPengguna: userId,
         idPenerima: Number(form.idPenerima),
         deskripsi: form.deskripsi,
+        rincianTugas: form.rincianTugas,
+        task_items: form.task_items,
         prioritas: form.prioritas,
         tenggat: form.tenggat,
       })
@@ -430,7 +524,7 @@ export default function TugasKepanitiaan({ idKepanitiaan, userId, onChanged }) {
                     <tr key={t.id} className="align-top">
                       <td className="px-3 py-3 font-semibold text-gray-900">{t.namaPenerima}</td>
                       <td className="px-3 py-3 max-w-xs">
-                        <div>{t.deskripsi}</div>
+                        <TaskPointsView tugas={t} />
                         {t.catatanProgres && <div className="text-[11px] text-gray-500 mt-1">Catatan: {t.catatanProgres}</div>}
                       </td>
                       <td className="px-3 py-3 whitespace-nowrap">
