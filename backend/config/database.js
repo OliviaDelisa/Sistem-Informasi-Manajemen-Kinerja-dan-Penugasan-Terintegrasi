@@ -257,6 +257,15 @@ async function migrateLegacySchema(connection) {
         if (!(await exists(connection, "penugasan", "catatan_progres"))) {
             await connection.query("ALTER TABLE penugasan ADD COLUMN catatan_progres TEXT NULL AFTER persen_progres");
         }
+        if (!(await exists(connection, "penugasan", "attachment_url"))) {
+            await connection.query("ALTER TABLE penugasan ADD COLUMN attachment_url VARCHAR(500) NULL");
+        }
+        if (!(await exists(connection, "penugasan", "attachment_name"))) {
+            await connection.query("ALTER TABLE penugasan ADD COLUMN attachment_name VARCHAR(255) NULL");
+        }
+        if (!(await exists(connection, "penugasan", "rincian_tugas"))) {
+            await connection.query("ALTER TABLE penugasan ADD COLUMN rincian_tugas JSON NULL");
+        }
         await connection.query("ALTER TABLE penugasan MODIFY COLUMN prioritas VARCHAR(20) NOT NULL DEFAULT 'Sedang'");
         await connection.query("ALTER TABLE penugasan MODIFY COLUMN status VARCHAR(30) NOT NULL DEFAULT 'Ditugaskan'");
         await connection.query("ALTER TABLE penugasan MODIFY COLUMN tgl_penugasan DATE NOT NULL");

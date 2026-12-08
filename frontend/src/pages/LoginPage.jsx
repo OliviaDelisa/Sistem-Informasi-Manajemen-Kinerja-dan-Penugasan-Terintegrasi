@@ -156,7 +156,7 @@ function ParticleNetworkCanvas() {
 }
 
 export default function LoginPage({ onLogin, error }) {
-  const [username, setUsername] = useState('superadmin@unand.ac.id')
+  const [username, setUsername] = useState('lusi.susanti@fti.unand.ac.id')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [showMoreAccounts, setShowMoreAccounts] = useState(false)
@@ -164,21 +164,21 @@ export default function LoginPage({ onLogin, error }) {
   const quickLoginPassword = 'password12345'
 
   const primaryQuickLogins = [
-    { role: 'Superadmin', name: 'Staf SDM', user: 'superadmin@unand.ac.id' },
-    { role: 'Dekan', name: 'Ahmad Hidayat', user: 'dekan@unand.ac.id' },
-    { role: 'Ka. Kantor', name: 'Budi Hartono', user: 'kepalakantor@unand.ac.id' },
-    { role: 'Kasi', name: 'Kasi Keuangan', user: 'kasi@unand.ac.id' },
-    { role: 'Dosen', name: 'Rahmat Hidayat', user: 'dosen@unand.ac.id' },
-    { role: 'Tendik', name: 'Muhammad Arif', user: 'tendik@unand.ac.id' },
+    { role: 'Superadmin', name: 'Superadmin FTI', user: 'superadmin@fti.unand.ac.id' },
+    { role: 'Dekan', name: 'Lusi Susanti', user: 'lusi.susanti@fti.unand.ac.id' },
+    { role: 'Ka. Kantor', name: 'Eka Arianti', user: 'eka.arianti@fti.unand.ac.id' },
+    { role: 'Kasi Keu', name: 'Riki Basra', user: 'riki.basra@fti.unand.ac.id' },
+    { role: 'Kasi Adm', name: 'Yuhendra', user: 'yuhendra@fti.unand.ac.id' },
+    { role: 'Tendik', name: 'Dewi Herlina', user: 'dewi.herlina@fti.unand.ac.id' },
   ]
 
   const extraQuickLogins = [
-    { role: 'Wadek I', name: 'Budi Raharjo', user: 'wadek1@unand.ac.id' },
-    { role: 'Wadek II', name: 'Sari Wahyuni', user: 'wadek2@unand.ac.id' },
-    { role: 'Kasi Adm', name: 'Ratna Sari', user: 'kasiadm@unand.ac.id' },
-    { role: 'Tendik Keu', name: 'Rina Marlina', user: 'rina.marlina@unand.ac.id' },
-    { role: 'Tendik Keu', name: 'Dedi Kurniawan', user: 'dedi.kurniawan@unand.ac.id' },
-    { role: 'Tendik Adm', name: 'Siti Rahmawati', user: 'siti.rahmawati@unand.ac.id' },
+    { role: 'Wadek I', name: 'Rian Ferdian', user: 'rian.ferdian@fti.unand.ac.id' },
+    { role: 'Wadek II', name: 'Husnil Kamil', user: 'husnil.kamil@fti.unand.ac.id' },
+    { role: 'Tendik Adm', name: 'Afdal', user: 'afdal@fti.unand.ac.id' },
+    { role: 'Tendik Kepeg', name: 'Sri Madona', user: 'sri.madona@fti.unand.ac.id' },
+    { role: 'Teknisi Lab', name: 'Diva Jannatul', user: 'diva.jannatul@fti.unand.ac.id' },
+    { role: 'Teknisi Lab', name: 'Khalifatul Amin', user: 'khalifatul.amin@fti.unand.ac.id' },
   ]
 
   const displayedQuickLogins = showMoreAccounts
@@ -235,7 +235,6 @@ export default function LoginPage({ onLogin, error }) {
             Fakultas Teknologi Informasi
           </span>
         </div>
-
         {error && (
           <div
             role="alert"
@@ -268,7 +267,7 @@ export default function LoginPage({ onLogin, error }) {
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="nama@unand.ac.id"
+                placeholder="nama@fti.unand.ac.id"
                 autoComplete="username"
                 required
                 className="w-full h-9.5 pl-9 pr-3 rounded-xl border border-slate-200 bg-slate-50/80 text-xs text-slate-900 placeholder-slate-400 transition-all focus:bg-white focus:border-[#0F5132] focus:outline-none focus:ring-3 focus:ring-[#0F5132]/15"

@@ -21,6 +21,7 @@ import DashboardKinerjaPage from './pages/DashboardKinerjaPage'
 import RekapKinerjaPage from './pages/RekapKinerjaPage'
 import RekomendasiSpkPage from './pages/RekomendasiSpkPage'
 import DisiplinPage from './pages/DisiplinPage'
+import CatatanDisiplinPage from './pages/CatatanDisiplinPage'
 import LaporanPage from './pages/LaporanPage'
 import AuditTrailPage from './pages/AuditTrailPage'
 import ValidasiLogbookKepanitiaanPage from './pages/ValidasiLogbookKepanitiaanPage'
@@ -125,18 +126,26 @@ function App() {
       setUser(loggedInUser)
       setSelectedRiwayatId(null)
 
+      const wantsCatatanDisiplin =
+        typeof window !== 'undefined' && window.location.pathname === '/catatan-disiplin'
+
       if (loggedInUser.roleKey === 'dekan') {
-        setActiveMenu('penugasan')
-      } else if (
-        loggedInUser.roleKey === 'kepalaKantor' ||
-        loggedInUser.roleKey === 'kasi' ||
-        loggedInUser.roleKey === 'tendik'
-      ) {
-        setActiveMenu('penugasan-masuk')
-      } else if (loggedInUser.roleKey === 'dosen') {
-        setActiveMenu('riwayat')
+        setActiveMenu(wantsCatatanDisiplin ? 'catatan-disiplin' : 'penugasan')
       } else {
-        setActiveMenu('Dashboard')
+        if (wantsCatatanDisiplin && typeof window !== 'undefined') {
+          window.history.replaceState({}, '', '/')
+        }
+        if (
+          loggedInUser.roleKey === 'kepalaKantor' ||
+          loggedInUser.roleKey === 'kasi' ||
+          loggedInUser.roleKey === 'tendik'
+        ) {
+          setActiveMenu('penugasan-masuk')
+        } else if (loggedInUser.roleKey === 'dosen') {
+          setActiveMenu('riwayat')
+        } else {
+          setActiveMenu('Dashboard')
+        }
       }
 
       setLoggedIn(true)
@@ -184,16 +193,24 @@ function App() {
           onSelectMenu={(menuId) => {
             setSelectedRiwayatId(null)
             setActiveMenu(menuId)
+            if (typeof window !== 'undefined') {
+              const targetPath = menuId === 'catatan-disiplin' ? '/catatan-disiplin' : '/'
+              if (window.location.pathname !== targetPath) {
+                window.history.pushState({}, '', targetPath)
+              }
+            }
           }}
           onLogout={handleLogout}
         />
         <div className="flex-1 flex flex-col min-w-0 overflow-x-hidden">
           <PenugasanHeader
+            userId={user.id}
             roleKey={user.roleKey}
             activeMenu={activeMenu}
             userName={user.name}
             userRole={user.position || role.label}
             userEmail={user.username}
+            onOpenRiwayatDetail={handleOpenRiwayatDetail}
             onLogout={handleLogout}
           />
           {activeMenu === 'dashboard' && (
@@ -240,10 +257,13 @@ function App() {
           {activeMenu === 'disiplin' && user.roleKey === 'kepalaKantor' && (
             <DisiplinPage user={user} />
           )}
+          {activeMenu === 'catatan-disiplin' && user.roleKey === 'dekan' && (
+            <CatatanDisiplinPage user={user} />
+          )}
           {activeMenu === 'laporan' && (
             <LaporanPage user={user} />
           )}
-          {!['dashboard', 'penugasan', 'penugasan-masuk', 'riwayat', 'logbook', 'validasi-kepanitiaan', 'rekap', 'spk', 'disiplin', 'laporan'].includes(activeMenu) && !showKepanitiaanDekan && !showKepanitiaanSaya && (
+          {!['dashboard', 'penugasan', 'penugasan-masuk', 'riwayat', 'logbook', 'validasi-kepanitiaan', 'rekap', 'spk', 'disiplin', 'catatan-disiplin', 'laporan'].includes(activeMenu) && !showKepanitiaanDekan && !showKepanitiaanSaya && (
             <div className="p-12 flex flex-col items-center justify-center min-h-[360px] text-center">
               <h2 className="text-lg font-bold text-slate-900">
                 {activeMenu.charAt(0).toUpperCase() + activeMenu.slice(1)}

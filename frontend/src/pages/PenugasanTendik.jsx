@@ -7,9 +7,9 @@ const INITIAL_TENDIK_TASKS = [
     title: 'Verifikasi Kelengkapan Bukti Pengeluaran Riil Perjalanan Dinas Dosen',
     parentId: 'MND-2025-0082',
     parentLabel: 'MND-2025-0082 • Verifikasi Dokumen SPJ Perjalanan Dinas Luar Kota',
-    assigneeName: 'Rina Marlina, A.Md.',
-    assigneeRole: 'Pengelola Keuangan',
-    assigneeNip: '199104122019032008',
+    assigneeName: 'Dewi Herlina, A.Md',
+    assigneeRole: 'Pengelola Keuangan (Subbag Umum & Kepegawaian)',
+    assigneeNip: 'dewi.herlina@fti.unand.ac.id',
     category: 'Verifikasi Dokumen Keuangan & SPJ',
     priority: 'Tinggi',
     deadline: '14 Mar 2025',
@@ -22,9 +22,9 @@ const INITIAL_TENDIK_TASKS = [
     title: 'Rekapitulasi Realisasi Belanja Barang & Operasional Bulan Februari 2025',
     parentId: 'MND-2025-0089',
     parentLabel: 'MND-2025-0089 • Penyusunan Laporan Realisasi Anggaran Triwulan I 2025',
-    assigneeName: 'Budi Hartono, S.Ak.',
-    assigneeRole: 'Verifikator Anggaran & SPJ',
-    assigneeNip: '198907212018031004',
+    assigneeName: 'Diva Jannatul Makwa, A.Md.T',
+    assigneeRole: 'Teknisi Laboratorium',
+    assigneeNip: 'diva.jannatul@fti.unand.ac.id',
     category: 'Delegasi Berjenjang Penugasan Atasan',
     priority: 'Tinggi',
     deadline: '12 Mar 2025',
@@ -37,9 +37,9 @@ const INITIAL_TENDIK_TASKS = [
     title: 'Pengecekan Fisik & Pelabelan Barcode Inventaris Laboratorium Komputer',
     parentId: 'MND-2025-0086',
     parentLabel: 'MND-2025-0086 • Rekonsiliasi Data Aset Laboratorium & Inventaris BMN',
-    assigneeName: 'Dedi Kurniawan, A.Md.',
-    assigneeRole: 'Pengelola Barang Milik Negara (BMN)',
-    assigneeNip: '199311052020121003',
+    assigneeName: 'Khalifatul Amin, A.Md',
+    assigneeRole: 'Teknisi Laboratorium',
+    assigneeNip: 'khalifatul.amin@fti.unand.ac.id',
     category: 'Inventarisasi Aset & BMN',
     priority: 'Normal',
     deadline: '19 Mar 2025',
@@ -52,9 +52,9 @@ const INITIAL_TENDIK_TASKS = [
     title: 'Kompilasi Bukti Potong PPh 21 & PPh 23 Honorarium Narasumber Kuliah Tamu',
     parentId: 'MND-2025-0077',
     parentLabel: 'MND-2025-0077 • Pemutakhiran Arsip Bukti Potong Pajak Honorarium',
-    assigneeName: 'Siti Rahmawati, S.E.',
-    assigneeRole: 'Staf Administrasi Keuangan & Pajak',
-    assigneeNip: '199002182019032011',
+    assigneeName: 'Sri Madona, S.Kom',
+    assigneeRole: 'Pengadministrasi Kepegawaian',
+    assigneeNip: 'sri.madona@fti.unand.ac.id',
     category: 'Tupoksi Harian / Operasional Seksi',
     priority: 'Normal',
     deadline: '04 Mar 2025',
@@ -183,7 +183,7 @@ export default function PenugasanTendik() {
       <div className="bg-white rounded-xl shadow-xs border border-gray-100 overflow-hidden">
         <div className="p-4 border-b border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            {['Semua', 'Rina Marlina', 'Budi Hartono', 'Dedi Kurniawan', 'Siti Rahmawati'].map((staff) => (
+            {['Semua', 'Dewi Herlina', 'Diva Jannatul Makwa', 'Khalifatul Amin', 'Sri Madona'].map((staff) => (
               <button
                 key={staff}
                 onClick={() => setFilterStaff(staff)}

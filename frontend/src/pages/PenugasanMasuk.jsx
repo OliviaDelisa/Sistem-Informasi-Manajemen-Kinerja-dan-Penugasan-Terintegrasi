@@ -1,13 +1,24 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import CreateAssignmentModal from '../components/CreateAssignmentModal';
 import DelegateModal from '../components/DelegateModal';
+import DelegationActionButton from '../components/DelegationActionButton';
+import AttachmentButton from '../components/AttachmentButton';
 import RejectAssignmentModal from '../components/RejectAssignmentModal';
 import UpdateProgressModal from '../components/UpdateProgressModal';
 import {
+  canUserDelegate,
+  filterAllowedTargets,
+  getDelegationRuleSummary,
+} from '../components/roleConfig';
+import {
   fetchDaftarPenugasan,
   fetchBawahan,
+  createPenugasanApi,
   respondPenugasanApi,
   delegatePenugasanApi,
   updateProgresPenugasanApi,
+  fetchNotifikasi,
+  markNotifikasiReadApi,
 } from '../services/penugasanApi';
 
 function PriorityPill({ priority }) {
@@ -42,28 +53,48 @@ function StatusPill({ status }) {
 export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
   const [tasks, setTasks] = useState([]);
   const [subordinates, setSubordinates] = useState([]);
+  const [rejectionNotifications, setRejectionNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState('');
 
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('Semua');
 
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [delegateItem, setDelegateItem] = useState(null);
   const [rejectItem, setRejectItem] = useState(null);
   const [progressItem, setProgressItem] = useState(null);
 
-  const canDelegate = user?.roleKey === 'kepalaKantor' || user?.roleKey === 'kasi' || user?.roleKey === 'dekan';
+  // Strict 1-Level Down RBAC: Level 4 (Staff/Tendik) tidak memiliki hak akses pembuatan tugas atau delegasi
+  const canDelegate = canUserDelegate(user);
+  const allowedSubordinates = useMemo(
+    () => (user ? filterAllowedTargets(user, subordinates) : subordinates),
+    [user, subordinates]
+  );
+  const delegationRuleText = getDelegationRuleSummary(user);
 
   const loadData = useCallback(async () => {
+    const uid = user?.id;
+    if (!uid) {
+      setTasks([]);
+      setSubordinates([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
-      const uid = user?.id || 4;
-      const [listData, bawahanData] = await Promise.all([
+      const [listData, bawahanData, notifData] = await Promise.all([
         fetchDaftarPenugasan(uid),
         canDelegate ? fetchBawahan(uid) : Promise.resolve([]),
+        fetchNotifikasi(uid)
       ]);
       setTasks(listData.masuk || []);
       setSubordinates(bawahanData || []);
+      const unreadRejects = (notifData.data || []).filter(
+        (n) => n.jenis === 'PENOLAKAN_TUGAS' && !n.sudah_dibaca
+      );
+      setRejectionNotifications(unreadRejects);
+      window.dispatchEvent(new Event('simkp:notifikasi-updated'));
     } catch (err) {
       console.error(err);
     } finally {
@@ -75,11 +106,14 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
     loadData();
   }, [loadData]);
 
-  const totalMasuk = tasks.length;
-  const menungguKonfirmasi = tasks.filter((t) => t.status === 'Ditugaskan').length;
-  const dalamPengerjaan = tasks.filter((t) => ['Diterima', 'Dikerjakan'].includes(t.status)).length;
+  const isTendik = user?.roleKey === 'tendik';
+  const visibleTasks = isTendik ? tasks.filter((t) => t.status !== 'Dibatalkan') : tasks;
 
-  const filteredTasks = tasks.filter((t) => {
+  const totalMasuk = visibleTasks.length;
+  const menungguKonfirmasi = visibleTasks.filter((t) => t.status === 'Ditugaskan').length;
+  const dalamPengerjaan = visibleTasks.filter((t) => ['Diterima', 'Dikerjakan'].includes(t.status)).length;
+
+  const filteredTasks = visibleTasks.filter((t) => {
     const matchStatus = filterStatus === 'Semua' || t.status === filterStatus;
     const q = search.toLowerCase();
     const matchSearch =
@@ -89,6 +123,13 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
       (t.nama_pemberi || '').toLowerCase().includes(q);
     return matchStatus && matchSearch;
   });
+
+  const handleCreateAssignment = async (payload) => {
+    const uid = user?.id;
+    await createPenugasanApi({ ...payload, id_pemberi: uid });
+    setBanner('Penugasan baru untuk bawahan (1 level di bawah) berhasil dibuat dan dikirimkan.');
+    await loadData();
+  };
 
   const handleAccept = async (task) => {
     try {
@@ -106,12 +147,15 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
 
   const handleReject = async (idPenugasan, alasanPenolakan) => {
     const uid = user?.id;
-    await respondPenugasanApi(idPenugasan, {
+    const res = await respondPenugasanApi(idPenugasan, {
       id_penerima: uid,
       keputusan: 'Tolak',
       alasan_penolakan: alasanPenolakan,
     });
-    setBanner(`Penugasan #PN-${String(idPenugasan).padStart(3, '0')} ditolak.`);
+    setBanner(
+      res.message ||
+        `Penugasan #PN-${String(idPenugasan).padStart(3, '0')} telah ditolak beserta alasannya dan notifikasi terkirim ke atasan langsung.`
+    );
     await loadData();
   };
 
@@ -121,7 +165,7 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
       ...payload,
       id_pemberi_delegasi: uid,
     });
-    setBanner(`Penugasan #PN-${String(idPenugasan).padStart(3, '0')} didelegasikan.`);
+    setBanner(`Penugasan #PN-${String(idPenugasan).padStart(3, '0')} berhasil didelegasikan ke bawahan (1 level di bawah).`);
     await loadData();
   };
 
@@ -131,17 +175,99 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
       ...payload,
       id_pengguna: uid,
     });
-    setBanner(`Progres #PN-${String(idPenugasan).padStart(3, '0')} diperbarui (${payload.persen_progres}%).`);
+    setBanner(
+      `Progres penugasan #PN-${String(idPenugasan).padStart(3, '0')} berhasil diperbarui (${payload.persen_progres}%) dan otomatis disinkronkan ke atasan.`
+    );
     await loadData();
+  };
+
+  const handleDismissNotif = async (idNotifikasi) => {
+    try {
+      await markNotifikasiReadApi(idNotifikasi);
+      await loadData();
+    } catch (err) {
+      console.error(err);
+    }
   };
 
   return (
     <main className="flex-1 p-6 md:p-8 flex flex-col gap-6 max-w-7xl mx-auto w-full">
-      <div>
-        <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
-          Penugasan Masuk
-        </h1>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
+            Penugasan Masuk
+          </h1>
+          {delegationRuleText && (
+            <div className="mt-1.5 inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-[#0F5132]">
+              <span>🔒 Aturan Hierarki Delegasi:</span>
+              <span>{delegationRuleText}</span>
+            </div>
+          )}
+        </div>
+        {canDelegate && (
+          <button
+            type="button"
+            onClick={() => setIsCreateOpen(true)}
+            className="h-8.5 px-3.5 rounded-xl bg-gradient-to-b from-[#115e36] to-[#0b4627] text-white text-[11.5px] font-semibold hover:from-[#157041] hover:to-[#0e5430] transition-all shadow-xs flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+          >
+            <span>+ Buat Penugasan Baru</span>
+          </button>
+        )}
       </div>
+
+      {/* Panel Peringatan Notifikasi Penolakan Tugas dari Bawahan (1-Level Up) */}
+      {rejectionNotifications.length > 0 && (
+        <div className="flex flex-col gap-2.5">
+          {rejectionNotifications.map((n) => {
+            const matchedTask = tasks.find(
+              (t) =>
+                Number(t.id_penugasan) === Number(n.id_penugasan) ||
+                Number(t.id_penugasan_anak_terakhir) === Number(n.id_penugasan)
+            );
+            return (
+              <div
+                key={n.id_notifikasi}
+                className="p-4 rounded-xl bg-[#FFDAD6]/45 border border-[#BA1A1A]/35 text-[#93000A] text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
+              >
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center gap-2 font-extrabold text-[#93000A]">
+                    <span>⚠️ NOTIFIKASI PENOLAKAN TUGAS / DELEGASI</span>
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-white/80 text-[#93000A] border border-[#BA1A1A]/20">
+                      Dari: {n.nama_pengirim || 'Bawahan'} ({n.jabatan_pengirim || '1 Level di Bawah'})
+                    </span>
+                  </div>
+                  <div className="font-bold text-[#0B1C30]">{n.judul}</div>
+                  <div className="text-gray-800">{n.pesan}</div>
+                  {n.alasan_penolakan && (
+                    <div className="mt-1 p-2 rounded-lg bg-white/85 border border-[#BA1A1A]/25 text-[#93000A] font-semibold">
+                      Alasan Penolakan: &ldquo;{n.alasan_penolakan}&rdquo;
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {matchedTask && canDelegate && matchedTask.delegation_ui_state === 'CAN_REDELEGATE' && (
+                    <button
+                      type="button"
+                      onClick={() => setDelegateItem(matchedTask)}
+                      className="px-3 py-1.5 rounded-lg bg-[#0F5132] text-white text-[11px] font-bold hover:bg-[#14532D] cursor-pointer"
+                    >
+                      ↱ Delegasikan Ulang
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleDismissNotif(n.id_notifikasi)}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-[#BA1A1A]/30 text-[#93000A] text-[11px] font-bold hover:bg-gray-50 cursor-pointer"
+                  >
+                    Tandai Dibaca
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {banner && (
         <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[#0F5132] text-xs font-semibold flex items-center justify-between">
@@ -226,142 +352,174 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
                   </td>
                 </tr>
               ) : (
-                filteredTasks.map((t, idx) => (
-                  <tr key={t.id_penugasan} className="hover:bg-slate-50/70 transition-colors align-top">
-                    <td className="py-4 px-5 font-semibold text-slate-400">{idx + 1}</td>
+                filteredTasks.map((t, idx) => {
+                  const isDelegationRejected =
+                    t.status_delegasi_terakhir === 'Ditolak' && t.alasan_penolakan_delegasi;
+                  return (
+                    <tr key={t.id_penugasan} className="hover:bg-slate-50/70 transition-colors align-top">
+                      <td className="py-4 px-5 font-semibold text-slate-400">{idx + 1}</td>
 
-                    <td className="py-4 px-4 max-w-md">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-[#0F5132]">
-                          #PN-{String(t.id_penugasan).padStart(3, '0')}
-                        </span>
-                        <span className="text-[11px] text-slate-400">
-                          · {t.tgl_penugasan ? String(t.tgl_penugasan).slice(0, 10) : '-'}
-                        </span>
-                      </div>
-                      <div className="font-semibold text-slate-900 mt-1 leading-relaxed">{t.deskripsi}</div>
-                      {t.alasan_delegasi && (
-                        <div className="mt-1.5 p-2 rounded-lg bg-emerald-50/70 border border-emerald-200/70 text-[11px] text-[#0F5132]">
-                          <strong>Instruksi:</strong> {t.alasan_delegasi}
+                      <td className="py-4 px-4 max-w-md">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-[#0F5132]">
+                            #PN-{String(t.id_penugasan).padStart(3, '0')}
+                          </span>
+                          <span className="text-[11px] text-slate-400">
+                            · {t.tgl_penugasan ? String(t.tgl_penugasan).slice(0, 10) : '-'}
+                          </span>
                         </div>
-                      )}
-                      {t.status === 'Ditolak' && t.alasan_penolakan && (
-                        <div className="mt-1.5 p-2 rounded-lg bg-rose-50 text-rose-700 text-[11px]">
-                          <strong>Alasan Tolak:</strong> {t.alasan_penolakan}
+                        <div className="font-semibold text-slate-900 mt-1 leading-relaxed">{t.deskripsi}</div>
+                        {t.attachment_url && (
+                          <div className="mt-1.5">
+                            <AttachmentButton
+                              assignmentId={t.id_penugasan}
+                              userId={user?.id}
+                              attachmentName={t.attachment_name}
+                              labelPrefix="📎 Lihat / Unduh Lampiran:"
+                            />
+                          </div>
+                        )}
+                        {t.alasan_delegasi && (
+                          <div className="mt-1.5 p-2 rounded-lg bg-emerald-50/70 border border-emerald-200/70 text-[11px] text-[#0F5132]">
+                            <strong>Instruksi:</strong> {t.alasan_delegasi}
+                          </div>
+                        )}
+                        {t.pelaksana_aktif_nama && t.pelaksana_aktif_nama !== t.nama_penerima && !isDelegationRejected ? (
+                          <div className="mt-1.5 inline-block px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[#0F5132] text-[10px] font-semibold">
+                            Pelaksana Aktif: {t.pelaksana_aktif_nama} ({t.status_delegasi_terakhir || t.status})
+                          </div>
+                        ) : t.didelegasikan_ke_nama && !isDelegationRejected ? (
+                          <div className="mt-1.5 inline-block px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[#0F5132] text-[10px] font-semibold">
+                            ↳ Didelegasikan ke: {t.didelegasikan_ke_nama} ({t.status_delegasi_terakhir || 'Ditugaskan'})
+                          </div>
+                        ) : null}
+                        {isDelegationRejected && (
+                          <div className="mt-1.5 p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-[11px]">
+                            <div className="font-bold">
+                              ⚠️ Delegasi Ditolak oleh {t.ditolak_oleh_delegasi_nama || t.didelegasikan_ke_nama}
+                            </div>
+                            <div className="mt-0.5">
+                              <strong>Alasan Penolakan:</strong> {t.alasan_penolakan_delegasi}
+                            </div>
+                          </div>
+                        )}
+                        {t.status === 'Ditolak' && t.alasan_penolakan && (
+                          <div className="mt-1.5 p-2 rounded-lg bg-rose-50 text-rose-700 text-[11px]">
+                            <strong>Alasan Tolak:</strong> {t.alasan_penolakan}
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="py-4 px-4">
+                        <div className="font-bold text-slate-900">{t.nama_pemberi}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {t.jabatan_pemberi} · {t.unit_pemberi}
                         </div>
-                      )}
-                    </td>
+                      </td>
 
-                    <td className="py-4 px-4">
-                      <div className="font-bold text-slate-900">{t.nama_pemberi}</div>
-                      <div className="text-[11px] text-slate-500">
-                        {t.jabatan_pemberi} · {t.unit_pemberi}
-                      </div>
-                    </td>
+                      <td className="py-4 px-4 whitespace-nowrap">
+                        <PriorityPill priority={t.prioritas} />
+                        <div className="text-[11px] font-semibold text-slate-700 mt-1.5">
+                          {t.tenggat ? String(t.tenggat).slice(0, 10) : '-'}
+                        </div>
+                      </td>
 
-                    <td className="py-4 px-4 whitespace-nowrap">
-                      <PriorityPill priority={t.prioritas} />
-                      <div className="text-[11px] font-semibold text-slate-700 mt-1.5">
-                        {t.tenggat ? String(t.tenggat).slice(0, 10) : '-'}
-                      </div>
-                    </td>
+                      <td className="py-4 px-4 w-52">
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <StatusPill status={t.status} />
+                          <span className="text-[11px] font-bold text-slate-800">{t.persen_progres || 0}%</span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-[#0F5132]"
+                            style={{ width: `${t.persen_progres || 0}%` }}
+                          />
+                        </div>
+                        {t.catatan_progres && (
+                          <div className="text-[11px] text-slate-500 mt-1.5 line-clamp-2">{t.catatan_progres}</div>
+                        )}
+                      </td>
 
-                    <td className="py-4 px-4 w-52">
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <StatusPill status={t.status} />
-                        <span className="text-[11px] font-bold text-slate-800">{t.persen_progres || 0}%</span>
-                      </div>
-                      <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-[#0F5132]"
-                          style={{ width: `${t.persen_progres || 0}%` }}
-                        />
-                      </div>
-                      {t.catatan_progres && (
-                        <div className="text-[11px] text-slate-500 mt-1.5 line-clamp-2">{t.catatan_progres}</div>
-                      )}
-                    </td>
-
-                    <td className="py-4 px-5 text-right whitespace-nowrap">
-                      {t.status === 'Ditugaskan' && (
-                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleAccept(t)}
-                            className="px-3 py-1.5 rounded-lg bg-[#0F5132] text-white text-[11px] font-bold hover:bg-[#146c43] cursor-pointer"
-                          >
-                            Terima
-                          </button>
-                          {canDelegate && (
+                      <td className="py-4 px-5 text-right whitespace-nowrap">
+                        {/* FR-01 (#85): Saat status Ditugaskan, hanya tampilkan tombol Terima dan Tolak (Delegasikan disembunyikan hingga diterima) */}
+                        {t.status === 'Ditugaskan' && (
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                             <button
                               type="button"
-                              onClick={() => setDelegateItem(t)}
-                              className="px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-[#0F5132] text-[11px] font-bold hover:bg-emerald-100 cursor-pointer"
+                              onClick={() => handleAccept(t)}
+                              className="px-3 py-1.5 rounded-lg bg-[#0F5132] text-white text-[11px] font-bold hover:bg-[#146c43] cursor-pointer"
                             >
-                              Delegasikan
+                              Terima
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setRejectItem(t)}
-                            className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-[11px] font-bold hover:bg-rose-100 cursor-pointer"
-                          >
-                            Tolak
-                          </button>
-                        </div>
-                      )}
-
-                      {(t.status === 'Diterima' || t.status === 'Dikerjakan') && (
-                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setProgressItem(t)}
-                            className="px-3 py-1.5 rounded-lg bg-[#0F5132] text-white text-[11px] font-bold hover:bg-[#146c43] cursor-pointer"
-                          >
-                            Progres
-                          </button>
-                          {canDelegate && (
                             <button
                               type="button"
-                              onClick={() => setDelegateItem(t)}
-                              className="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-[#0F5132] text-[11px] font-semibold hover:bg-emerald-100 cursor-pointer"
+                              onClick={() => setRejectItem(t)}
+                              className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-[11px] font-bold hover:bg-rose-100 cursor-pointer"
                             >
-                              Delegasikan
+                              Tolak
                             </button>
-                          )}
+                          </div>
+                        )}
+
+                        {(t.status === 'Diterima' || t.status === 'Dikerjakan') && (
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setProgressItem(t)}
+                              className="px-3 py-1.5 rounded-lg bg-[#0F5132] text-white text-[11px] font-bold hover:bg-[#146c43] cursor-pointer"
+                            >
+                              Progres
+                            </button>
+                            {canDelegate && (
+                              <DelegationActionButton
+                                task={t}
+                                onClick={() => setDelegateItem(t)}
+                              />
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => onOpenRiwayatDetail && onOpenRiwayatDetail(t.id_penugasan)}
+                              className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-[11px] font-semibold hover:bg-slate-50 cursor-pointer"
+                            >
+                              Rincian
+                            </button>
+                          </div>
+                        )}
+
+                        {['Selesai', 'Ditolak', 'Dibatalkan'].includes(t.status) && (
                           <button
                             type="button"
                             onClick={() => onOpenRiwayatDetail && onOpenRiwayatDetail(t.id_penugasan)}
-                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-[11px] font-semibold hover:bg-slate-50 cursor-pointer"
+                            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-[11px] font-semibold hover:bg-slate-50 cursor-pointer"
                           >
                             Rincian
                           </button>
-                        </div>
-                      )}
-
-                      {['Selesai', 'Ditolak', 'Dibatalkan'].includes(t.status) && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenRiwayatDetail && onOpenRiwayatDetail(t.id_penugasan)}
-                          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-[11px] font-semibold hover:bg-slate-50 cursor-pointer"
-                        >
-                          Rincian
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
       </div>
 
+      {/* Modal Buat Penugasan Baru (UC-04) untuk Kepala Kantor -> Kasi & Kasi -> Staff */}
+      <CreateAssignmentModal
+        isOpen={isCreateOpen}
+        onClose={() => setIsCreateOpen(false)}
+        subordinates={allowedSubordinates}
+        currentUser={user}
+        editData={null}
+        onSubmit={handleCreateAssignment}
+      />
       <DelegateModal
         isOpen={Boolean(delegateItem)}
         onClose={() => setDelegateItem(null)}
         assignment={delegateItem}
-        subordinates={subordinates}
+        subordinates={allowedSubordinates}
+        currentUser={user}
         onDelegate={handleDelegate}
       />
 

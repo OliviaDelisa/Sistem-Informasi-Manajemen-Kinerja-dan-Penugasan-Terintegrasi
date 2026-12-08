@@ -1,4 +1,11 @@
+const path = require("path");
+const fs = require("fs");
 const db = require("../config/database");
+const {
+    getRoleDefinition,
+    getHierarchyLevel,
+    validateStrictOneLevelDown,
+} = require("../config/rbacConfig");
 
 // Helper: ambil informasi lengkap pengguna beserta role & jabatan
 async function getUserInfo(connection, userId) {
@@ -16,9 +23,226 @@ async function getUserInfo(connection, userId) {
     return rows[0] || null;
 }
 
-// Helper: daftar calon bawahan sesuai hierarki organisasi (RBAC & id_atasan + aturan struktural PRD)
+// Helper: buat notifikasi ke pengguna target (tanpa duplikasi ke diri sendiri)
+async function createNotification(
+    connection,
+    {
+        id_penerima,
+        id_pengirim = null,
+        id_penugasan = null,
+        jenis = "INFO_PENUGASAN",
+        judul,
+        pesan,
+        alasan_penolakan = null,
+    }
+) {
+    if (!id_penerima) return null;
+    if (id_pengirim && Number(id_penerima) === Number(id_pengirim)) return null;
+    const [res] = await connection.execute(
+        `INSERT INTO notifikasi
+            (id_penerima, id_pengirim, id_penugasan, jenis, judul, pesan, alasan_penolakan, sudah_dibaca, waktu)
+         VALUES (?, ?, ?, ?, ?, ?, ?, FALSE, NOW())`,
+        [
+            Number(id_penerima),
+            id_pengirim ? Number(id_pengirim) : null,
+            id_penugasan ? Number(id_penugasan) : null,
+            jenis,
+            judul,
+            pesan,
+            alasan_penolakan,
+        ]
+    );
+    return res.insertId;
+}
+
+/**
+ * Helper: Sinkronisasi Progres Otomatis ke Atasan (Cascading Auto Progress Roll-up)
+ * Ketika bawahan memperbarui progres atau menyelesaikan tugas, progres dan status
+ * pada tugas induk di sisi atasan (Kasi -> Kepala Kantor -> Dekan/Wadek) ikut ter-update otomatis.
+ * Mendukung delegasi 1-ke-1 maupun 1-ke-banyak (rata-rata progres tugas pecahan aktif).
+ */
+async function rollUpParentProgress(connection, childTask, actor, latestCatatan = "") {
+    if (!childTask || !childTask.id_penugasan_asal) return [];
+
+    const updatedParents = [];
+    const notifiedSupervisors = new Set();
+    // Pemberi langsung dari childTask sudah diberi notifikasi di pemanggil utama
+    if (childTask.id_pemberi) {
+        notifiedSupervisors.add(Number(childTask.id_pemberi));
+    }
+
+    let currentParentId = Number(childTask.id_penugasan_asal);
+    let currentChildAssigneeId = Number(childTask.id_penerima);
+    let currentChildStatus = childTask.status;
+    const visited = new Set([Number(childTask.id_penugasan)]);
+
+    while (currentParentId && !visited.has(currentParentId)) {
+        visited.add(currentParentId);
+
+        const [[parentTask]] = await connection.execute(
+            "SELECT * FROM penugasan WHERE id_penugasan = ? LIMIT 1",
+            [currentParentId]
+        );
+        if (!parentTask) break;
+
+        // Sinkronkan status pada tabel delegasi_penugasan untuk hubungan parent -> child ini
+        await connection.execute(
+            `UPDATE delegasi_penugasan
+             SET status_delegasi = ?
+             WHERE id_penugasan = ? AND id_penerima_delegasi = ?
+               AND status_delegasi <> 'Ditolak'`,
+            [currentChildStatus, currentParentId, currentChildAssigneeId]
+        );
+
+        // Ambil seluruh sub-tugas aktif (tidak dibatalkan dan tidak ditolak) di bawah parentTask ini
+        const [activeChildren] = await connection.execute(
+            `SELECT id_penugasan, id_penerima, status, persen_progres, catatan_progres
+             FROM penugasan
+             WHERE id_penugasan_asal = ?
+               AND status NOT IN ('Dibatalkan', 'Ditolak')`,
+            [currentParentId]
+        );
+
+        if (activeChildren.length === 0) break;
+
+        // Hitung agregasi progres (jika 1-ke-1 nilainya sama persis; jika 1-ke-banyak dihitung rata-rata)
+        const totalProgres = activeChildren.reduce(
+            (sum, item) => sum + Number(item.persen_progres || 0),
+            0
+        );
+        let rolledProgres = Math.round(totalProgres / activeChildren.length);
+
+        const allCompleted = activeChildren.every(
+            (item) => item.status === "Selesai" || Number(item.persen_progres) === 100
+        );
+        const anyWorking = activeChildren.some(
+            (item) =>
+                item.status === "Dikerjakan" ||
+                item.status === "Selesai" ||
+                Number(item.persen_progres) > 0
+        );
+
+        let rolledStatus = parentTask.status;
+        if (allCompleted) {
+            rolledStatus = "Selesai";
+            rolledProgres = 100;
+        } else if (anyWorking) {
+            rolledStatus = "Dikerjakan";
+        } else {
+            rolledStatus = "Diterima";
+        }
+
+        const actorLabel = actor ? `${actor.nama} (${actor.nama_jabatan})` : "Bawahan";
+        const rolledCatatan = latestCatatan
+            ? `[Sinkronisasi Progres Bawahan - ${actor ? actor.nama : "Bawahan"}]: ${latestCatatan}`
+            : parentTask.catatan_progres;
+
+        if (rolledStatus === "Selesai") {
+            await connection.execute(
+                `UPDATE penugasan
+                 SET persen_progres = 100,
+                     status = 'Selesai',
+                     catatan_progres = ?,
+                     tgl_selesai = CURRENT_DATE
+                 WHERE id_penugasan = ?`,
+                [rolledCatatan, currentParentId]
+            );
+        } else {
+            await connection.execute(
+                `UPDATE penugasan
+                 SET persen_progres = ?,
+                     status = ?,
+                     catatan_progres = ?,
+                     tgl_selesai = NULL
+                 WHERE id_penugasan = ?`,
+                [rolledProgres, rolledStatus, rolledCatatan, currentParentId]
+            );
+        }
+
+        // Catat ke riwayat_penugasan pada tugas induk
+        await connection.execute(
+            `INSERT INTO riwayat_penugasan
+                (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
+             VALUES (?, ?, ?, ?, ?, ?, NOW())`,
+            [
+                currentParentId,
+                actor ? actor.id_pengguna : parentTask.id_penerima,
+                parentTask.status,
+                rolledStatus,
+                rolledProgres,
+                `Sinkronisasi progres otomatis dari ${actorLabel}: ${rolledProgres}% (${rolledStatus}).${
+                    latestCatatan ? ` Catatan: ${latestCatatan}` : ""
+                }`,
+            ]
+        );
+
+        // Catat ke audit_trail
+        await connection.execute(
+            `INSERT INTO audit_trail
+                (id_pengguna, jenis_aktivitas, objek_diubah, id_objek, data_sebelum, data_sesudah, keterangan)
+             VALUES (?, 'AUTO_ROLLUP_PROGRES', 'PENUGASAN', ?, ?, ?, ?)`,
+            [
+                actor ? actor.id_pengguna : parentTask.id_penerima,
+                currentParentId,
+                JSON.stringify({
+                    status: parentTask.status,
+                    persen_progres: parentTask.persen_progres,
+                }),
+                JSON.stringify({
+                    status: rolledStatus,
+                    persen_progres: rolledProgres,
+                    catatan_progres: rolledCatatan,
+                }),
+                `Auto roll-up progres penugasan induk #${currentParentId} menjadi ${rolledProgres}% (${rolledStatus})`,
+            ]
+        );
+
+        // Kirim notifikasi ke pemberi tugas induk (atasan di level atasnya) jika belum dinotifikasi
+        if (
+            parentTask.id_pemberi &&
+            !notifiedSupervisors.has(Number(parentTask.id_pemberi))
+        ) {
+            notifiedSupervisors.add(Number(parentTask.id_pemberi));
+            await createNotification(connection, {
+                id_penerima: parentTask.id_pemberi,
+                id_pengirim: actor ? actor.id_pengguna : parentTask.id_penerima,
+                id_penugasan: currentParentId,
+                jenis: rolledStatus === "Selesai" ? "TUGAS_SELESAI" : "PROGRES_DIPERBARUI",
+                judul: `Progres Tugas #PN-${String(currentParentId).padStart(3, "0")} Naik ke ${rolledProgres}% (${rolledStatus})`,
+                pesan: `Progres penugasan "${parentTask.deskripsi}" otomatis diperbarui menjadi ${rolledProgres}% (${rolledStatus}) melalui pembaruan kerja ${actorLabel}.${
+                    latestCatatan ? ` Catatan: ${latestCatatan}` : ""
+                }`,
+            });
+        }
+
+        updatedParents.push({
+            id_penugasan: currentParentId,
+            status: rolledStatus,
+            persen_progres: rolledProgres,
+        });
+
+        currentChildAssigneeId = Number(parentTask.id_penerima);
+        currentChildStatus = rolledStatus;
+        currentParentId = parentTask.id_penugasan_asal
+            ? Number(parentTask.id_penugasan_asal)
+            : null;
+    }
+
+    return updatedParents;
+}
+
+// Helper: daftar calon bawahan sesuai hierarki organisasi ketat 1-level di bawah (Strict 1-Level Down RBAC)
 async function getSubordinatesForUser(connection, giver) {
     if (!giver) return [];
+    const giverDef = getRoleDefinition(giver);
+    // Level 4 (Staff / Tendik) atau role yang tidak memiliki target 1-level-down tidak punya bawahan
+    if (!giverDef || !giverDef.canDelegate || !giverDef.allowedTargetLevel) {
+        return [];
+    }
+
+    const rolePlaceholders = giverDef.allowedTargetDbRoles.map(() => "?").join(", ");
+    const posPlaceholders = giverDef.allowedTargetPositions.map(() => "?").join(", ");
+
     let query = `
         SELECT p.id_pengguna, p.nama, p.username, p.id_atasan,
                j.nama_jabatan, u.nama_unit, r.nama_role,
@@ -32,23 +256,19 @@ async function getSubordinatesForUser(connection, giver) {
         INNER JOIN jabatan j ON j.id_jabatan = p.id_jabatan
         INNER JOIN unit_kerja u ON u.id_unit = p.id_unit
         INNER JOIN \`role\` r ON r.id_role = p.id_role
-        WHERE p.status_akun = 'aktif' AND p.id_pengguna <> ?
+        WHERE p.status_akun = 'aktif'
+          AND p.id_pengguna <> ?
+          AND r.nama_role IN (${rolePlaceholders})
+          AND j.nama_jabatan IN (${posPlaceholders})
     `;
-    const params = [giver.id_pengguna];
+    const params = [
+        giver.id_pengguna,
+        ...giverDef.allowedTargetDbRoles,
+        ...giverDef.allowedTargetPositions,
+    ];
 
-    if (giver.nama_role === "Dekan / Wakil Dekan") {
-        // Dekan/Wadek dapat menugaskan/mendelegasikan ke bawahan langsung (Kepala Kantor, Wadek, Kadep) atau langsung ke Kasi
-        query += ` AND (p.id_atasan = ? OR r.nama_role IN ('Kepala Kantor', 'Kasi'))`;
-        params.push(giver.id_pengguna);
-    } else if (giver.nama_role === "Kepala Kantor") {
-        // Kepala Kantor menugaskan/mendelegasikan ke Kasi (bawahan langsung)
-        query += ` AND (p.id_atasan = ? OR r.nama_role = 'Kasi')`;
-        params.push(giver.id_pengguna);
-    } else if (giver.nama_role === "Kasi") {
-        // Kasi menugaskan/mendelegasikan ke Tendik di seksinya (id_atasan = kasi)
-        query += ` AND p.id_atasan = ?`;
-        params.push(giver.id_pengguna);
-    } else {
+    // Untuk Level 3 (Kasi) -> Level 4 (Staff/Tendik): hanya staf di bawah seksinya (id_atasan = kasi)
+    if (giverDef.requireDirectSubordinate) {
         query += ` AND p.id_atasan = ?`;
         params.push(giver.id_pengguna);
     }
@@ -61,8 +281,11 @@ async function getSubordinatesForUser(connection, giver) {
         const aktif = Number(row.tugas_aktif || 0);
         const selesai = Number(row.tugas_selesai || 0);
         const skorSpk = Math.max(55, Math.min(98, 95 - aktif * 12 + selesai * 3));
+        const subDef = getRoleDefinition(row);
         return {
             ...row,
+            level_hierarki: subDef ? subDef.level : giverDef.allowedTargetLevel,
+            role_key: subDef ? subDef.roleKey : null,
             tugas_aktif: aktif,
             tugas_selesai: selesai,
             skor_spk: skorSpk,
@@ -71,9 +294,283 @@ async function getSubordinatesForUser(connection, giver) {
     });
 }
 
-// GET /api/penugasan/bawahan?userId=...
+// Helper: telusuri seluruh rantai ID penugasan (dari root teratas hingga seluruh turunan di bawahnya) untuk FR-05 (#88)
+async function getChainTaskIds(connection, idPenugasan) {
+    const startId = Number(idPenugasan);
+    if (!startId) return { rootId: null, chainIds: [] };
+
+    // 1. Naik ke root paling atas
+    let rootId = startId;
+    const upVisited = new Set([startId]);
+    while (true) {
+        const [[row]] = await connection.execute(
+            "SELECT id_penugasan, id_penugasan_asal FROM penugasan WHERE id_penugasan = ? LIMIT 1",
+            [rootId]
+        );
+        if (!row || !row.id_penugasan_asal || upVisited.has(Number(row.id_penugasan_asal))) {
+            break;
+        }
+        rootId = Number(row.id_penugasan_asal);
+        upVisited.add(rootId);
+    }
+
+    // 2. Turun BFS untuk mengumpulkan seluruh descendant
+    const chainIds = [rootId];
+    const visited = new Set([rootId]);
+    const queue = [rootId];
+    while (queue.length > 0) {
+        const current = queue.shift();
+        const [children] = await connection.execute(
+            "SELECT id_penugasan FROM penugasan WHERE id_penugasan_asal = ? ORDER BY id_penugasan ASC",
+            [current]
+        );
+        for (const child of children) {
+            const cid = Number(child.id_penugasan);
+            if (!visited.has(cid)) {
+                visited.add(cid);
+                chainIds.push(cid);
+                queue.push(cid);
+            }
+        }
+    }
+
+    return { rootId, chainIds };
+}
+
+// Helper: daftar ID pengguna yang pernah menolak tugas ini (kumulatif) untuk FR-04 (#89)
+async function getRejectedUserIdsForTask(connection, idPenugasan) {
+    const targetId = Number(idPenugasan);
+    if (!targetId) return [];
+
+    // Kumpulkan ID tugas ini + seluruh anak langsungnya (jika re-delegasi dipicu dari tugas induk)
+    const [children] = await connection.execute(
+        "SELECT id_penugasan FROM penugasan WHERE id_penugasan_asal = ?",
+        [targetId]
+    );
+    const ids = [targetId, ...children.map((c) => Number(c.id_penugasan))];
+    const placeholders = ids.map(() => "?").join(", ");
+
+    const [rows] = await connection.execute(
+        `SELECT DISTINCT id_penerima
+         FROM respons_penugasan
+         WHERE id_penugasan IN (${placeholders}) AND keputusan = 'Tolak'`,
+        ids
+    );
+    return rows.map((r) => Number(r.id_penerima));
+}
+
+// Helper terpusat: evaluasi Global Delegation Lock (#86 perluasan + #85) untuk semua role pendelegasi
+function evaluateDelegationState(task, actor, directChildren = []) {
+    if (!task || !actor) {
+        return {
+            can_delegate: false,
+            delegation_ui_state: "LOCKED_HIDE",
+            lock_reason: "Data penugasan atau pengguna tidak valid.",
+        };
+    }
+
+    const actorDef = getRoleDefinition(actor);
+    if (!actorDef || !actorDef.canDelegate) {
+        return {
+            can_delegate: false,
+            delegation_ui_state: "LOCKED_HIDE",
+            lock_reason: "Role Anda tidak memiliki kewenangan delegasi.",
+        };
+    }
+
+    if (task.status === "Dibatalkan" || task.status === "Selesai") {
+        return {
+            can_delegate: false,
+            delegation_ui_state: "LOCKED_HIDE",
+            lock_reason: "Tugas sudah selesai atau dibatalkan.",
+        };
+    }
+
+    const actorId = Number(actor.id_pengguna);
+    const isGiver = Number(task.id_pemberi) === actorId && Number(task.id_penerima) !== actorId;
+    const isReceiver = Number(task.id_penerima) === actorId;
+
+    // Perspektif A: Aktor adalah pemberi tugas langsung (halaman dikelola / Manajemen Penugasan)
+    if (isGiver) {
+        if (task.status === "Ditugaskan") {
+            return {
+                can_delegate: false,
+                delegation_ui_state: "WAITING_RESPONSE",
+                lock_reason: `Menunggu respon dari ${task.nama_penerima || "bawahan"}`,
+            };
+        }
+        if (task.status === "Ditolak") {
+            return {
+                can_delegate: true,
+                delegation_ui_state: "CAN_REDELEGATE",
+                lock_reason: null,
+            };
+        }
+        // Status Diterima / Dikerjakan / Selesai / Dibatalkan
+        return {
+            can_delegate: false,
+            delegation_ui_state: "LOCKED_HIDE",
+            lock_reason: "Tugas sudah diterima atau sedang diproses oleh bawahan sehingga tidak dapat didelegasikan kembali.",
+        };
+    }
+
+    // Perspektif B: Aktor adalah penerima tugas masuk (halaman Penugasan Masuk — Wadek, Kepala Kantor, Kasi)
+    if (isReceiver) {
+        // FR-01 (#85): Belum menerima tugas -> tombol delegasi disembunyikan
+        if (task.status === "Ditugaskan") {
+            return {
+                can_delegate: false,
+                delegation_ui_state: "LOCKED_HIDE",
+                lock_reason: "Anda harus menerima (Terima) penugasan terlebih dahulu sebelum dapat mendelegasikannya.",
+            };
+        }
+        if (task.status === "Ditolak") {
+            return {
+                can_delegate: false,
+                delegation_ui_state: "LOCKED_HIDE",
+                lock_reason: "Penugasan ini telah Anda tolak.",
+            };
+        }
+
+        // Status Diterima / Dikerjakan: cek status anak delegasi langsung (id_penugasan_asal = task.id_penugasan)
+        const nonCancelledChildren = (directChildren || []).filter(
+            (c) => c.status !== "Dibatalkan"
+        );
+
+        if (nonCancelledChildren.length === 0) {
+            return {
+                can_delegate: true,
+                delegation_ui_state: "CAN_DELEGATE",
+                lock_reason: null,
+            };
+        }
+
+        const activeAcceptedChild = nonCancelledChildren.find((c) =>
+            ["Diterima", "Dikerjakan", "Selesai"].includes(c.status)
+        );
+        if (activeAcceptedChild) {
+            return {
+                can_delegate: false,
+                delegation_ui_state: "LOCKED_HIDE",
+                lock_reason: "Tugas sudah diterima atau sedang diproses oleh bawahan sehingga tidak dapat didelegasikan kembali.",
+            };
+        }
+
+        const waitingChild = nonCancelledChildren.find((c) => c.status === "Ditugaskan");
+        if (waitingChild) {
+            return {
+                can_delegate: false,
+                delegation_ui_state: "WAITING_RESPONSE",
+                lock_reason: `Menunggu respon dari ${waitingChild.nama_penerima || task.didelegasikan_ke_nama || "bawahan"}`,
+            };
+        }
+
+        const hasRejectedChild = nonCancelledChildren.some((c) => c.status === "Ditolak");
+        if (hasRejectedChild) {
+            return {
+                can_delegate: true,
+                delegation_ui_state: "CAN_REDELEGATE",
+                lock_reason: null,
+            };
+        }
+
+        return {
+            can_delegate: true,
+            delegation_ui_state: "CAN_DELEGATE",
+            lock_reason: null,
+        };
+    }
+
+    return {
+        can_delegate: false,
+        delegation_ui_state: "LOCKED_HIDE",
+        lock_reason: "Anda tidak memiliki akses delegasi pada penugasan ini.",
+    };
+}
+
+// Helper: cari pelaksana aktif paling bawah pada rantai delegasi & hitung Global Delegation Lock (in-memory dari daftar rows)
+function attachActiveExecutorInfo(rows, viewer = null) {
+    const childrenByParent = new Map();
+    for (const r of rows) {
+        if (r.id_penugasan_asal) {
+            const pid = Number(r.id_penugasan_asal);
+            if (!childrenByParent.has(pid)) childrenByParent.set(pid, []);
+            childrenByParent.get(pid).push(r);
+        }
+    }
+
+    return rows.map((r) => {
+        let deepest = r;
+        const visited = new Set([Number(r.id_penugasan)]);
+        while (true) {
+            const kids = (childrenByParent.get(Number(deepest.id_penugasan)) || []).filter(
+                (c) => !['Dibatalkan', 'Ditolak'].includes(c.status) && !visited.has(Number(c.id_penugasan))
+            );
+            if (kids.length === 0) break;
+            // Pilih anak aktif terbaru
+            kids.sort((a, b) => Number(b.id_penugasan) - Number(a.id_penugasan));
+            deepest = kids[0];
+            visited.add(Number(deepest.id_penugasan));
+        }
+
+        const directChildren = childrenByParent.get(Number(r.id_penugasan)) || [];
+        const isAcceptedOrDelegated =
+            (r.status !== "Ditugaskan" && r.status !== "Ditolak") ||
+            Number(r.jumlah_delegasi || 0) > 0;
+
+        const lockState = viewer
+            ? evaluateDelegationState(r, viewer, directChildren)
+            : {
+                  can_delegate: false,
+                  delegation_ui_state: "LOCKED_HIDE",
+                  lock_reason: null,
+              };
+
+        return {
+            ...r,
+            is_accepted_or_delegated: isAcceptedOrDelegated,
+            can_delegate: lockState.can_delegate,
+            delegation_ui_state: lockState.delegation_ui_state,
+            lock_reason: lockState.lock_reason,
+            pelaksana_aktif_nama: deepest.nama_penerima,
+            pelaksana_aktif_jabatan: deepest.jabatan_penerima,
+            pelaksana_aktif_id: deepest.id_penerima,
+        };
+    });
+}
+
+// GET /api/penugasan/:id/calon-penerima (FR-04 #89 — memblokir penerima yang sebelumnya menolak tugas ini)
+async function listCalonPenerima(req, res) {
+    const id_penugasan = Number(req.params.id);
+    const userId = Number(req.user?.id_pengguna || req.headers["x-user-id"] || req.query.userId);
+    const connection = await db.getConnection();
+    try {
+        const giver = await getUserInfo(connection, userId);
+        if (!giver) {
+            return res.status(400).json({ message: "Pengguna tidak ditemukan." });
+        }
+        const [subordinates, rejectedIds] = await Promise.all([
+            getSubordinatesForUser(connection, giver),
+            getRejectedUserIdsForTask(connection, id_penugasan),
+        ]);
+        const rejectedSet = new Set(rejectedIds);
+        const filtered = subordinates.filter((sub) => !rejectedSet.has(Number(sub.id_pengguna)));
+
+        return res.json({
+            data: filtered,
+            rejected_user_ids: rejectedIds,
+        });
+    } catch (error) {
+        console.error("Gagal memuat calon penerima delegasi:", error);
+        return res.status(500).json({ message: "Gagal memuat calon penerima delegasi." });
+    } finally {
+        connection.release();
+    }
+}
+
+// GET /api/penugasan/bawahan & GET /api/penugasan/penerima (FR-02 #44)
 async function listBawahan(req, res) {
-    const userId = Number(req.query.userId || req.headers["x-user-id"]);
+    const userId = Number(req.user?.id_pengguna || req.headers["x-user-id"] || req.query.userId);
     const connection = await db.getConnection();
     try {
         const giver = await getUserInfo(connection, userId);
@@ -90,9 +587,9 @@ async function listBawahan(req, res) {
     }
 }
 
-// GET /api/penugasan?userId=...
+// GET /api/penugasan & GET /api/penugasan/keluar (FR-01 #68)
 async function listPenugasan(req, res) {
-    const userId = Number(req.query.userId || req.headers["x-user-id"]);
+    const userId = Number(req.user?.id_pengguna || req.headers["x-user-id"] || req.query.userId);
     const connection = await db.getConnection();
     try {
         const user = await getUserInfo(connection, userId);
@@ -110,7 +607,20 @@ async function listPenugasan(req, res) {
                     (SELECT pdel.nama FROM delegasi_penugasan dp
                      INNER JOIN pengguna pdel ON pdel.id_pengguna = dp.id_penerima_delegasi
                      WHERE dp.id_penugasan = pg.id_penugasan
-                     ORDER BY dp.id_delegasi DESC LIMIT 1) AS didelegasikan_ke_nama
+                     ORDER BY dp.id_delegasi DESC LIMIT 1) AS didelegasikan_ke_nama,
+                    (SELECT dp.status_delegasi FROM delegasi_penugasan dp
+                     WHERE dp.id_penugasan = pg.id_penugasan
+                     ORDER BY dp.id_delegasi DESC LIMIT 1) AS status_delegasi_terakhir,
+                    (SELECT child.id_penugasan FROM penugasan child
+                     WHERE child.id_penugasan_asal = pg.id_penugasan
+                     ORDER BY child.id_penugasan DESC LIMIT 1) AS id_penugasan_anak_terakhir,
+                    (SELECT child.alasan_penolakan FROM penugasan child
+                     WHERE child.id_penugasan_asal = pg.id_penugasan AND child.status = 'Ditolak'
+                     ORDER BY child.id_penugasan DESC LIMIT 1) AS alasan_penolakan_delegasi,
+                    (SELECT pchild.nama FROM penugasan child
+                     INNER JOIN pengguna pchild ON pchild.id_pengguna = child.id_penerima
+                     WHERE child.id_penugasan_asal = pg.id_penugasan AND child.status = 'Ditolak'
+                     ORDER BY child.id_penugasan DESC LIMIT 1) AS ditolak_oleh_delegasi_nama
              FROM penugasan pg
              INNER JOIN pengguna pemberi ON pemberi.id_pengguna = pg.id_pemberi
              INNER JOIN jabatan jpemberi ON jpemberi.id_jabatan = pemberi.id_jabatan
@@ -123,24 +633,30 @@ async function listPenugasan(req, res) {
         );
 
         if (!user) {
-            return res.json({ dikelola: rows, masuk: rows, semua: rows });
+            return res.status(401).json({ message: "Sesi pengguna tidak valid." });
         }
 
-        // Filter penugasan yang dikelola (dibuat oleh user ini, atau untuk Dekan seluruh penugasan pimpinan)
-        const dikelola = rows.filter((r) => {
-            if (user.nama_role === "Dekan / Wakil Dekan") {
-                return Number(r.id_pemberi) === Number(user.id_pengguna) || r.jabatan_pemberi.includes("Dekan");
-            }
-            return Number(r.id_pemberi) === Number(user.id_pengguna);
-        });
+        const enrichedRows = attachActiveExecutorInfo(rows, user);
+
+        // FR-01 (#68): Filter ketat berdasarkan creator_id = user.id_pengguna
+        // Tugas buatan Wakil Dekan I/II untuk Kepala Kantor hanya tampil di akun Wakil Dekan pembuatnya dan tidak bocor ke Dekan.
+        const dikelola = enrichedRows.filter((r) => Number(r.id_pemberi) === Number(user.id_pengguna));
 
         // Filter penugasan masuk (ditujukan kepada user ini)
-        const masuk = rows.filter((r) => Number(r.id_penerima) === Number(user.id_pengguna));
+        // FR-07 (#84): Pada sisi Staff/Tendik, tugas berstatus 'Dibatalkan' tidak boleh muncul
+        const isStaffTendik = user.nama_role === "Tendik";
+        const masuk = enrichedRows.filter(
+            (r) =>
+                Number(r.id_penerima) === Number(user.id_pengguna) &&
+                (!isStaffTendik || r.status !== "Dibatalkan")
+        );
 
         return res.json({
             dikelola,
             masuk,
-            semua: rows
+            semua: isStaffTendik
+                ? enrichedRows.filter((r) => r.status !== "Dibatalkan")
+                : enrichedRows
         });
     } catch (error) {
         console.error("Gagal mengambil daftar penugasan:", error);
@@ -150,14 +666,16 @@ async function listPenugasan(req, res) {
     }
 }
 
-// UC-04: POST /api/penugasan (Buat Penugasan)
+// UC-04: POST /api/penugasan (FR-01 #68 & FR-02 #44 — creator_id mutlak dari req.user.id_pengguna)
 async function createPenugasan(req, res) {
-    const id_pemberi = Number(req.body.id_pemberi || req.headers["x-user-id"]);
-    const id_penerima = Number(req.body.id_penerima);
+    const id_pemberi = Number(req.user?.id_pengguna || req.headers["x-user-id"]);
+    const id_penerima = Number(req.body.id_penerima ?? req.body.assignee_id);
     const deskripsi = (req.body.deskripsi || "").trim();
     const prioritas = req.body.prioritas || "Sedang";
     const tenggat = req.body.tenggat;
     const id_kepanitiaan = req.body.id_kepanitiaan ? Number(req.body.id_kepanitiaan) : null;
+    const attachment_url = req.file ? `/uploads/penugasan/${req.file.filename}` : null;
+    const attachment_name = req.file ? req.file.originalname : null;
 
     if (!id_pemberi || !id_penerima || !deskripsi || !tenggat) {
         return res.status(400).json({
@@ -173,32 +691,31 @@ async function createPenugasan(req, res) {
         await connection.beginTransaction();
 
         const giver = await getUserInfo(connection, id_pemberi);
-        if (!giver || !["Dekan / Wakil Dekan", "Kepala Kantor", "Kasi"].includes(giver.nama_role)) {
+        const receiver = await getUserInfo(connection, id_penerima);
+        const hierarchyCheck = validateStrictOneLevelDown(giver, receiver, "penugasan");
+        if (!hierarchyCheck.valid) {
             await connection.rollback();
-            return res.status(403).json({ message: "Anda tidak memiliki wewenang struktural untuk membuat penugasan." });
-        }
-
-        const allowedSubordinates = await getSubordinatesForUser(connection, giver);
-        const isAllowed = allowedSubordinates.some((sub) => Number(sub.id_pengguna) === id_penerima);
-        if (!isAllowed) {
-            await connection.rollback();
-            return res.status(403).json({
-                message: "Calon penerima tugas berada di luar hierarki bawahan Anda."
+            return res.status(hierarchyCheck.status).json({
+                message: hierarchyCheck.message
             });
         }
 
         const [result] = await connection.execute(
             `INSERT INTO penugasan
-                (id_pemberi, id_penerima, id_kepanitiaan, deskripsi, prioritas, tenggat, status, persen_progres, tgl_penugasan)
-             VALUES (?, ?, ?, ?, ?, ?, 'Ditugaskan', 0, CURRENT_DATE)`,
-            [id_pemberi, id_penerima, id_kepanitiaan, deskripsi, prioritas, tenggat]
+                (id_pemberi, id_penerima, id_kepanitiaan, deskripsi, prioritas, tenggat, status, persen_progres, tgl_penugasan, attachment_url, attachment_name)
+             VALUES (?, ?, ?, ?, ?, ?, 'Ditugaskan', 0, CURRENT_DATE, ?, ?)`,
+            [id_pemberi, id_penerima, id_kepanitiaan, deskripsi, prioritas, tenggat, attachment_url, attachment_name]
         );
         const newId = result.insertId;
 
         await connection.execute(
             `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
              VALUES (?, ?, NULL, 'Ditugaskan', 0, ?, NOW())`,
-            [newId, id_pemberi, `Penugasan dibuat oleh ${giver.nama} (${giver.nama_jabatan})`]
+            [
+                newId,
+                id_pemberi,
+                `Penugasan dibuat oleh ${giver.nama} (${giver.nama_jabatan}) kepada ${receiver.nama} (${receiver.nama_jabatan}) [Level ${hierarchyCheck.giverDef.level} → Level ${hierarchyCheck.receiverDef.level}]`
+            ]
         );
 
         await connection.execute(
@@ -208,14 +725,26 @@ async function createPenugasan(req, res) {
                 id_pemberi,
                 newId,
                 JSON.stringify({ id_penerima, deskripsi, prioritas, tenggat, status: "Ditugaskan" }),
-                `Membuat penugasan baru #${newId}`
+                `Membuat penugasan baru #${newId} untuk ${receiver.nama}`
             ]
         );
+
+        // Kirim notifikasi penugasan baru ke penerima (1 level di bawah)
+        await createNotification(connection, {
+            id_penerima,
+            id_pengirim: id_pemberi,
+            id_penugasan: newId,
+            jenis: "TUGAS_BARU",
+            judul: `Penugasan Baru #PN-${String(newId).padStart(3, "0")} dari ${giver.nama}`,
+            pesan: `${giver.nama} (${giver.nama_jabatan}) memberikan penugasan baru: "${deskripsi}" (Prioritas: ${prioritas}, Tenggat: ${tenggat}).`,
+        });
 
         await connection.commit();
         return res.status(201).json({
             message: "Penugasan berhasil dibuat.",
-            id_penugasan: newId
+            id_penugasan: newId,
+            attachment_url,
+            attachment_name,
         });
     } catch (error) {
         await connection.rollback();
@@ -226,11 +755,11 @@ async function createPenugasan(req, res) {
     }
 }
 
-// UC-04: PUT /api/penugasan/:id (Ubah Penugasan)
+// UC-04: PUT /api/penugasan/:id (Ubah Penugasan / Tugaskan Ulang)
 async function updatePenugasan(req, res) {
     const id_penugasan = Number(req.params.id);
-    const id_pengguna = Number(req.body.id_pengguna || req.headers["x-user-id"]);
-    const id_penerima = Number(req.body.id_penerima);
+    const id_pengguna = Number(req.user?.id_pengguna || req.headers["x-user-id"]);
+    const id_penerima = Number(req.body.id_penerima ?? req.body.assignee_id);
     const deskripsi = (req.body.deskripsi || "").trim();
     const prioritas = req.body.prioritas;
     const tenggat = req.body.tenggat;
@@ -258,22 +787,50 @@ async function updatePenugasan(req, res) {
 
         const actorId = id_pengguna || existing.id_pemberi;
         const giver = await getUserInfo(connection, actorId);
-        if (giver && Number(existing.id_pemberi) !== Number(actorId) && giver.nama_role !== "Dekan / Wakil Dekan") {
+        if (!giver || Number(existing.id_pemberi) !== Number(actorId)) {
             await connection.rollback();
-            return res.status(403).json({ message: "Anda hanya dapat mengubah penugasan yang berada dalam wewenang Anda." });
+            return res.status(403).json({ message: "Anda hanya dapat mengubah penugasan yang Anda buat sendiri." });
         }
+
+        const receiver = await getUserInfo(connection, id_penerima);
+        const hierarchyCheck = validateStrictOneLevelDown(giver, receiver, "penugasan");
+        if (!hierarchyCheck.valid) {
+            await connection.rollback();
+            return res.status(hierarchyCheck.status).json({
+                message: hierarchyCheck.message
+            });
+        }
+
+        // Jika tugas sebelumnya berstatus Ditolak dan diubah/dialihkan ke penerima baru, kembalikan status menjadi Ditugaskan
+        const wasRejected = existing.status === "Ditolak";
+        const newStatus = wasRejected ? "Ditugaskan" : existing.status;
 
         await connection.execute(
             `UPDATE penugasan
-             SET id_penerima = ?, deskripsi = ?, prioritas = ?, tenggat = ?
+             SET id_penerima = ?,
+                 deskripsi = ?,
+                 prioritas = ?,
+                 tenggat = ?,
+                 status = ?,
+                 alasan_penolakan = CASE WHEN ? THEN NULL ELSE alasan_penolakan END,
+                 tgl_respons = CASE WHEN ? THEN NULL ELSE tgl_respons END
              WHERE id_penugasan = ?`,
-            [id_penerima, deskripsi, prioritas, tenggat, id_penugasan]
+            [id_penerima, deskripsi, prioritas, tenggat, newStatus, wasRejected, wasRejected, id_penugasan]
         );
 
         await connection.execute(
             `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
-             VALUES (?, ?, ?, ?, ?, 'Rincian penugasan diperbarui oleh pemberi tugas', NOW())`,
-            [id_penugasan, actorId, existing.status, existing.status, existing.persen_progres]
+             VALUES (?, ?, ?, ?, ?, ?, NOW())`,
+            [
+                id_penugasan,
+                actorId,
+                existing.status,
+                newStatus,
+                existing.persen_progres,
+                wasRejected
+                    ? `Penugasan dialihkan/ditugaskan ulang kepada ${receiver.nama} (${receiver.nama_jabatan})`
+                    : `Rincian penugasan diperbarui oleh ${giver.nama}`
+            ]
         );
 
         await connection.execute(
@@ -286,14 +843,15 @@ async function updatePenugasan(req, res) {
                     id_penerima: existing.id_penerima,
                     deskripsi: existing.deskripsi,
                     prioritas: existing.prioritas,
-                    tenggat: existing.tenggat
+                    tenggat: existing.tenggat,
+                    status: existing.status
                 }),
-                JSON.stringify({ id_penerima, deskripsi, prioritas, tenggat })
+                JSON.stringify({ id_penerima, deskripsi, prioritas, tenggat, status: newStatus })
             ]
         );
 
         await connection.commit();
-        return res.json({ message: "Penugasan berhasil diperbarui." });
+        return res.json({ message: "Penugasan berhasil diperbarui.", status: newStatus });
     } catch (error) {
         await connection.rollback();
         console.error("Gagal mengubah penugasan:", error);
@@ -306,7 +864,7 @@ async function updatePenugasan(req, res) {
 // UC-04: PATCH /api/penugasan/:id/batal (Batalkan Penugasan - Tanpa DELETE)
 async function cancelPenugasan(req, res) {
     const id_penugasan = Number(req.params.id);
-    const id_pengguna = Number(req.body.id_pengguna || req.headers["x-user-id"]);
+    const id_pengguna = Number(req.user?.id_pengguna || req.headers["x-user-id"]);
     const alasan_pembatalan = (req.body.alasan_pembatalan || "").trim();
 
     if (!alasan_pembatalan) {
@@ -370,17 +928,24 @@ async function cancelPenugasan(req, res) {
     }
 }
 
-// UC-05: POST /api/penugasan/:id/delegasi (Mendelegasikan Penugasan)
+/**
+ * UC-05: POST /api/penugasan/:id/delegasi (Mendelegasikan & Mendelegasikan Ulang Penugasan)
+ * Mendukung:
+ * 1. Pendelegasian berjenjang tugas masuk (Dekan/Wadek -> Kepala Kantor -> Kasi -> Staff)
+ * 2. Delegasi ulang (Re-delegation) tugas yang sebelumnya ditolak oleh bawahan ke bawahan lain
+ */
 async function delegatePenugasan(req, res) {
     const id_penugasan = Number(req.params.id);
-    const id_pemberi_delegasi = Number(req.body.id_pemberi_delegasi || req.headers["x-user-id"]);
-    const id_penerima_delegasi = Number(req.body.id_penerima_delegasi);
-    const alasan_delegasi = (req.body.alasan_delegasi || "").trim();
-    const tenggat = req.body.tenggat;
+    const id_pemberi_delegasi = Number(req.user?.id_pengguna || req.headers["x-user-id"]);
+    const id_penerima_delegasi = Number(
+        req.body.id_penerima_delegasi ?? req.body.new_assignee_id ?? req.body.id_penerima
+    );
+    const alasan_delegasi = (req.body.alasan_delegasi || req.body.notes || "").trim();
+    const tenggatInput = req.body.tenggat;
 
-    if (!id_penugasan || !id_penerima_delegasi || !alasan_delegasi || !tenggat) {
+    if (!id_penugasan || !id_penerima_delegasi || !alasan_delegasi) {
         return res.status(400).json({
-            message: "Penerima delegasi, alasan/instruksi delegasi, dan tenggat waktu wajib diisi."
+            message: "Penerima delegasi dan alasan/instruksi delegasi wajib diisi."
         });
     }
 
@@ -388,34 +953,207 @@ async function delegatePenugasan(req, res) {
     try {
         await connection.beginTransaction();
 
-        const [[parentTask]] = await connection.execute(
+        const [[targetTask]] = await connection.execute(
             "SELECT * FROM penugasan WHERE id_penugasan = ? LIMIT 1",
             [id_penugasan]
         );
-        if (!parentTask) {
+        if (!targetTask) {
             await connection.rollback();
-            return res.status(404).json({ message: "Penugasan induk tidak ditemukan." });
+            return res.status(404).json({ message: "Penugasan tidak ditemukan." });
+        }
+        if (targetTask.status === "Dibatalkan" || targetTask.status === "Selesai") {
+            await connection.rollback();
+            return res.status(400).json({
+                message: "Penugasan yang sudah selesai atau dibatalkan tidak dapat didelegasikan."
+            });
         }
 
-        const actorId = id_pemberi_delegasi || parentTask.id_penerima;
+        const tenggat = tenggatInput || (targetTask.tenggat ? String(targetTask.tenggat).slice(0, 10) : null);
+        if (!tenggat) {
+            await connection.rollback();
+            return res.status(400).json({ message: "Tenggat waktu wajib diisi." });
+        }
+
+        const actorId = id_pemberi_delegasi || targetTask.id_penerima;
         const delegator = await getUserInfo(connection, actorId);
-        if (!delegator || !["Dekan / Wakil Dekan", "Kepala Kantor", "Kasi"].includes(delegator.nama_role)) {
+        const targetSub = await getUserInfo(connection, id_penerima_delegasi);
+        const hierarchyCheck = validateStrictOneLevelDown(delegator, targetSub, "delegasi");
+        if (!hierarchyCheck.valid) {
             await connection.rollback();
-            return res.status(403).json({
-                message: "Hanya pejabat struktural (Dekan/Wadek, Kepala Kantor, Kasi) yang dapat mendelegasikan penugasan."
+            return res.status(hierarchyCheck.status).json({
+                message: hierarchyCheck.message
             });
         }
 
-        const allowedSubordinates = await getSubordinatesForUser(connection, delegator);
-        const targetSub = allowedSubordinates.find((s) => Number(s.id_pengguna) === id_penerima_delegasi);
-        if (!targetSub) {
+        // Ambil seluruh sub-tugas anak langsung untuk evaluasi Global Delegation Lock (#86 perluasan)
+        const [directChildren] = await connection.execute(
+            `SELECT c.*, p.nama AS nama_penerima
+             FROM penugasan c
+             LEFT JOIN pengguna p ON p.id_pengguna = c.id_penerima
+             WHERE c.id_penugasan_asal = ?`,
+            [id_penugasan]
+        );
+
+        // Ambil nama penerima tugas saat ini untuk pesan lock_reason yang jelas
+        const [[currentReceiverRow]] = await connection.execute(
+            "SELECT nama FROM pengguna WHERE id_pengguna = ? LIMIT 1",
+            [targetTask.id_penerima]
+        );
+        const targetTaskWithNames = {
+            ...targetTask,
+            nama_penerima: currentReceiverRow ? currentReceiverRow.nama : null,
+        };
+
+        const delegationState = evaluateDelegationState(targetTaskWithNames, delegator, directChildren);
+        if (!delegationState.can_delegate) {
             await connection.rollback();
-            return res.status(403).json({
-                message: "Penerima delegasi tidak valid atau berada di luar hierarki bawahan langsung Anda."
+            const isUnauthorizedActor =
+                Number(targetTask.id_pemberi) !== Number(actorId) &&
+                Number(targetTask.id_penerima) !== Number(actorId);
+            if (isUnauthorizedActor) {
+                return res.status(403).json({
+                    message: "Anda hanya dapat mendelegasikan penugasan yang menjadi kewenangan Anda."
+                });
+            }
+            if (delegationState.delegation_ui_state === "WAITING_RESPONSE") {
+                return res.status(400).json({
+                    message: "Tugas sudah didelegasikan dan masih menunggu respon bawahan. Delegasi ulang hanya dapat dilakukan jika bawahan menolak."
+                });
+            }
+            if (Number(targetTask.id_penerima) === Number(actorId) && targetTask.status === "Ditugaskan") {
+                return res.status(400).json({
+                    message: "Anda harus menerima (Terima) penugasan terlebih dahulu sebelum dapat mendelegasikannya."
+                });
+            }
+            return res.status(400).json({
+                message: "Tugas sudah diterima atau sedang diproses oleh bawahan sehingga tidak dapat didelegasikan kembali."
             });
         }
 
-        // Insert ke DELEGASI_PENUGASAN
+        // FR-04 (#89): Blokir delegasi/re-delegasi ke pengguna yang sebelumnya pernah menolak tugas ini
+        const rejectedIds = await getRejectedUserIdsForTask(connection, id_penugasan);
+        if (rejectedIds.includes(Number(id_penerima_delegasi))) {
+            await connection.rollback();
+            return res.status(400).json({
+                message: `${targetSub.nama} sebelumnya telah menolak penugasan ini dan tidak dapat dipilih kembali.`
+            });
+        }
+
+        // Kasus A: Delegasi Ulang langsung pada baris tugas yang sebelumnya diberikan oleh actorId (FR-03 #90 — UPDATE ID penugasan lama, TIDAK INSERT baru)
+        const isGiverRedelegatingOwnTask =
+            Number(targetTask.id_pemberi) === Number(actorId) &&
+            Number(targetTask.id_penerima) !== Number(actorId);
+
+        if (isGiverRedelegatingOwnTask) {
+            // Global Delegation Lock (#86): Hanya boleh delegasi ulang bila status saat ini adalah Ditolak
+            if (targetTask.status !== "Ditolak") {
+                await connection.rollback();
+                return res.status(400).json({
+                    message:
+                        targetTask.status === "Ditugaskan"
+                            ? "Tugas sudah didelegasikan dan masih menunggu respon bawahan. Delegasi ulang hanya dapat dilakukan jika bawahan menolak."
+                            : "Tugas sudah diterima atau sedang diproses oleh bawahan sehingga tidak dapat didelegasikan kembali."
+                });
+            }
+
+            const parentRecordId = targetTask.id_penugasan_asal
+                ? Number(targetTask.id_penugasan_asal)
+                : Number(targetTask.id_penugasan);
+
+            await connection.execute(
+                `INSERT INTO delegasi_penugasan
+                    (id_penugasan, id_pemberi_delegasi, id_penerima_delegasi, alasan_delegasi, status_delegasi, waktu)
+                 VALUES (?, ?, ?, ?, 'Ditugaskan', NOW())`,
+                [parentRecordId, actorId, id_penerima_delegasi, alasan_delegasi]
+            );
+
+            // UPDATE record penugasan dengan id_penugasan yang SAMA (#90)
+            await connection.execute(
+                `UPDATE penugasan
+                 SET id_penerima = ?,
+                     tenggat = ?,
+                     alasan_delegasi = ?,
+                     status = 'Ditugaskan',
+                     persen_progres = 0,
+                     alasan_penolakan = NULL,
+                     tgl_respons = NULL
+                 WHERE id_penugasan = ?`,
+                [id_penerima_delegasi, tenggat, alasan_delegasi, id_penugasan]
+            );
+
+            await connection.execute(
+                `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
+                 VALUES (?, ?, ?, 'Ditugaskan', 0, ?, NOW())`,
+                [
+                    id_penugasan,
+                    actorId,
+                    targetTask.status,
+                    `Didelegasikan ulang oleh ${delegator.nama} (${delegator.nama_jabatan}) kepada ${targetSub.nama} (${targetSub.nama_jabatan}). Instruksi: ${alasan_delegasi}`
+                ]
+            );
+
+            await connection.execute(
+                `INSERT INTO audit_trail (id_pengguna, jenis_aktivitas, objek_diubah, id_objek, data_sebelum, data_sesudah, keterangan)
+                 VALUES (?, 'REDELEGATE_PENUGASAN', 'PENUGASAN', ?, ?, ?, ?)`,
+                [
+                    actorId,
+                    id_penugasan,
+                    JSON.stringify({
+                        id_penerima_lama: targetTask.id_penerima,
+                        status_lama: targetTask.status,
+                    }),
+                    JSON.stringify({
+                        id_penerima_delegasi,
+                        alasan_delegasi,
+                        tenggat,
+                        status: "Ditugaskan",
+                    }),
+                    `Mendelegasikan ulang penugasan #${id_penugasan} ke ${targetSub.nama}`
+                ]
+            );
+
+            await createNotification(connection, {
+                id_penerima: id_penerima_delegasi,
+                id_pengirim: actorId,
+                id_penugasan: id_penugasan,
+                jenis: "DELEGASI_BARU",
+                judul: `Delegasi Ulang Tugas #PN-${String(id_penugasan).padStart(3, "0")} dari ${delegator.nama}`,
+                pesan: `${delegator.nama} (${delegator.nama_jabatan}) mendelegasikan ulang tugas "${targetTask.deskripsi}" kepada Anda. Instruksi: ${alasan_delegasi}`,
+            });
+
+            await connection.commit();
+            return res.status(200).json({
+                message: `Penugasan #PN-${String(id_penugasan).padStart(3, "0")} berhasil didelegasikan ulang kepada ${targetSub.nama} (ID tetap sama).`,
+                id_penugasan: id_penugasan,
+                id_penugasan_baru: id_penugasan,
+                is_redelegation: true
+            });
+        }
+
+        // Kasus B: Pendelegasian Berjenjang dari Tugas Masuk (actorId adalah penerima tugas induk)
+        // FR-01 (#85): Wajib status 'Diterima' (atau 'Dikerjakan') — TIDAK BOLEH mendelegasikan tugas yang masih 'Ditugaskan'
+        if (Number(targetTask.id_penerima) !== Number(actorId)) {
+            await connection.rollback();
+            return res.status(403).json({
+                message: "Anda hanya dapat mendelegasikan penugasan yang ditujukan kepada Anda."
+            });
+        }
+        if (targetTask.status !== "Diterima" && targetTask.status !== "Dikerjakan") {
+            await connection.rollback();
+            return res.status(400).json({
+                message: "Anda harus menerima (Terima) penugasan terlebih dahulu sebelum dapat mendelegasikannya."
+            });
+        }
+
+        // Cek apakah tugas induk ini memiliki sub-tugas anak yang sebelumnya DITOLAK (FR-03 #90)
+        // Jika ada, UPDATE record anak yang ditolak tersebut (pertahankan ID lama, jangan INSERT baru!)
+        const [[rejectedChild]] = await connection.execute(
+            `SELECT * FROM penugasan
+             WHERE id_penugasan_asal = ? AND status = 'Ditolak'
+             ORDER BY id_penugasan DESC LIMIT 1`,
+            [id_penugasan]
+        );
+
         await connection.execute(
             `INSERT INTO delegasi_penugasan
                 (id_penugasan, id_pemberi_delegasi, id_penerima_delegasi, alasan_delegasi, status_delegasi, waktu)
@@ -423,71 +1161,93 @@ async function delegatePenugasan(req, res) {
             [id_penugasan, actorId, id_penerima_delegasi, alasan_delegasi]
         );
 
-        // Jika tugas induk masih berstatus 'Ditugaskan', otomatis ubah ke 'Diterima' karena telah ditindaklanjuti dengan delegasi
-        if (parentTask.status === "Ditugaskan") {
+        let childId;
+        let isRedelegation = false;
+
+        if (rejectedChild) {
+            childId = Number(rejectedChild.id_penugasan);
+            isRedelegation = true;
+
             await connection.execute(
-                "UPDATE penugasan SET status = 'Diterima', tgl_respons = NOW() WHERE id_penugasan = ?",
-                [id_penugasan]
+                `UPDATE penugasan
+                 SET id_penerima = ?,
+                     tenggat = ?,
+                     alasan_delegasi = ?,
+                     status = 'Ditugaskan',
+                     persen_progres = 0,
+                     alasan_penolakan = NULL,
+                     tgl_respons = NULL
+                 WHERE id_penugasan = ?`,
+                [id_penerima_delegasi, tenggat, alasan_delegasi, childId]
+            );
+
+            await connection.execute(
+                `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
+                 VALUES (?, ?, 'Ditolak', 'Ditugaskan', 0, ?, NOW())`,
+                [
+                    childId,
+                    actorId,
+                    `Didelegasikan ulang oleh ${delegator.nama} (${delegator.nama_jabatan}) kepada ${targetSub.nama} (${targetSub.nama_jabatan}). Instruksi: ${alasan_delegasi}`
+                ]
+            );
+        } else {
+            const [childRes] = await connection.execute(
+                `INSERT INTO penugasan
+                    (id_pemberi, id_penerima, id_penugasan_asal, id_kepanitiaan, deskripsi, prioritas, tenggat, status, persen_progres, alasan_delegasi, tgl_penugasan)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, 'Ditugaskan', 0, ?, CURRENT_DATE)`,
+                [
+                    actorId,
+                    id_penerima_delegasi,
+                    id_penugasan,
+                    targetTask.id_kepanitiaan,
+                    targetTask.deskripsi,
+                    targetTask.prioritas,
+                    tenggat,
+                    alasan_delegasi
+                ]
+            );
+            childId = childRes.insertId;
+
+            await connection.execute(
+                `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
+                 VALUES (?, ?, NULL, 'Ditugaskan', 0, ?, NOW())`,
+                [
+                    childId,
+                    actorId,
+                    `Didelegasikan oleh ${delegator.nama} (${delegator.nama_jabatan}) kepada ${targetSub.nama} (${targetSub.nama_jabatan}) [Level ${hierarchyCheck.giverDef.level} → Level ${hierarchyCheck.receiverDef.level}]. Instruksi: ${alasan_delegasi}`
+                ]
             );
         }
 
-        // Buat record PENUGASAN baru untuk bawahan dengan mereferensikan id_penugasan_asal = id_penugasan induk
-        const [childRes] = await connection.execute(
-            `INSERT INTO penugasan
-                (id_pemberi, id_penerima, id_penugasan_asal, id_kepanitiaan, deskripsi, prioritas, tenggat, status, persen_progres, alasan_delegasi, tgl_penugasan)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'Ditugaskan', 0, ?, CURRENT_DATE)`,
-            [
-                actorId,
-                id_penerima_delegasi,
-                id_penugasan,
-                parentTask.id_kepanitiaan,
-                parentTask.deskripsi,
-                parentTask.prioritas,
-                tenggat,
-                alasan_delegasi
-            ]
-        );
-        const childId = childRes.insertId;
-
-        // Catat ke RIWAYAT_PENUGASAN pada tugas induk & tugas turunan
-        await connection.execute(
-            `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
-             VALUES (?, ?, ?, ?, ?, ?, NOW())`,
-            [
-                id_penugasan,
-                actorId,
-                parentTask.status,
-                parentTask.status === "Ditugaskan" ? "Diterima" : parentTask.status,
-                parentTask.persen_progres,
-                `Didelegasikan oleh ${delegator.nama} kepada ${targetSub.nama} (${targetSub.nama_jabatan}). Instruksi: ${alasan_delegasi}`
-            ]
-        );
-
-        await connection.execute(
-            `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
-             VALUES (?, ?, NULL, 'Ditugaskan', 0, ?, NOW())`,
-            [
-                childId,
-                actorId,
-                `Penugasan hasil delegasi dari #${id_penugasan} oleh ${delegator.nama}. Instruksi: ${alasan_delegasi}`
-            ]
-        );
-
         await connection.execute(
             `INSERT INTO audit_trail (id_pengguna, jenis_aktivitas, objek_diubah, id_objek, data_sesudah, keterangan)
-             VALUES (?, 'DELEGATE_PENUGASAN', 'PENUGASAN', ?, ?, ?)`,
+             VALUES (?, ?, 'PENUGASAN', ?, ?, ?)`,
             [
                 actorId,
-                id_penugasan,
-                JSON.stringify({ id_penugasan_baru: childId, id_penerima_delegasi, alasan_delegasi, tenggat }),
-                `Mendelegasikan penugasan #${id_penugasan} ke ${targetSub.nama}`
+                isRedelegation ? "REDELEGATE_PENUGASAN" : "DELEGATE_PENUGASAN",
+                childId,
+                JSON.stringify({ id_penugasan_induk: id_penugasan, id_penugasan_baru: childId, id_penerima_delegasi, alasan_delegasi, tenggat }),
+                `${isRedelegation ? "Mendelegasikan ulang" : "Mendelegasikan"} penugasan #${id_penugasan} ke ${targetSub.nama}`
             ]
         );
 
+        await createNotification(connection, {
+            id_penerima: id_penerima_delegasi,
+            id_pengirim: actorId,
+            id_penugasan: childId,
+            jenis: "DELEGASI_BARU",
+            judul: `Delegasi Tugas #PN-${String(childId).padStart(3, "0")} dari ${delegator.nama}`,
+            pesan: `${delegator.nama} (${delegator.nama_jabatan}) mendelegasikan tugas "${targetTask.deskripsi}" kepada Anda. Instruksi: ${alasan_delegasi}`,
+        });
+
         await connection.commit();
-        return res.status(201).json({
-            message: `Penugasan berhasil didelegasikan kepada ${targetSub.nama}.`,
-            id_penugasan_baru: childId
+        return res.status(isRedelegation ? 200 : 201).json({
+            message: isRedelegation
+                ? `Penugasan #PN-${String(childId).padStart(3, "0")} berhasil didelegasikan ulang kepada ${targetSub.nama} (ID tetap sama).`
+                : `Penugasan berhasil didelegasikan kepada ${targetSub.nama}.`,
+            id_penugasan: childId,
+            id_penugasan_baru: childId,
+            is_redelegation: isRedelegation
         });
     } catch (error) {
         await connection.rollback();
@@ -498,10 +1258,17 @@ async function delegatePenugasan(req, res) {
     }
 }
 
-// UC-06: POST /api/penugasan/:id/respons (Terima / Tolak Penugasan)
+/**
+ * UC-06: POST /api/penugasan/:id/respons (Terima / Tolak Penugasan)
+ * Ketika tugas ditolak:
+ * - Wajib menyertakan alasan_penolakan
+ * - Mengirim notifikasi beserta alasan_penolakan ke pemberi tugas/delegasi langsung (1 level di atasnya):
+ *   Staff -> Kasi, Kasi -> Kepala Kantor, Kepala Kantor -> Dekan/Wadek
+ * - Memperbarui status_delegasi dan riwayat pada tugas induk agar dapat didelegasikan ulang
+ */
 async function respondPenugasan(req, res) {
     const id_penugasan = Number(req.params.id);
-    const id_penerima = Number(req.body.id_penerima || req.headers["x-user-id"]);
+    const id_penerima = Number(req.user?.id_pengguna || req.headers["x-user-id"]);
     const keputusan = req.body.keputusan; // 'Terima' atau 'Tolak'
     const alasan_penolakan = (req.body.alasan_penolakan || "").trim();
 
@@ -530,7 +1297,27 @@ async function respondPenugasan(req, res) {
         }
 
         const actorId = id_penerima || task.id_penerima;
+        const responder = await getUserInfo(connection, actorId);
+        const responderLabel = responder
+            ? `${responder.nama} (${responder.nama_jabatan})`
+            : "Penerima Tugas";
         const statusBaru = keputusan === "Terima" ? "Diterima" : "Ditolak";
+
+        // Tentukan pemberi tugas/delegasi langsung (tepat 1 level di atas responder)
+        let directSupervisorId = Number(task.id_pemberi);
+        if (task.id_penugasan_asal) {
+            const [[delRow]] = await connection.execute(
+                `SELECT id_delegasi, id_pemberi_delegasi
+                 FROM delegasi_penugasan
+                 WHERE id_penugasan = ? AND id_penerima_delegasi = ?
+                 ORDER BY id_delegasi DESC LIMIT 1`,
+                [task.id_penugasan_asal, actorId]
+            );
+            if (delRow && delRow.id_pemberi_delegasi) {
+                directSupervisorId = Number(delRow.id_pemberi_delegasi);
+            }
+        }
+        const directSupervisor = await getUserInfo(connection, directSupervisorId);
 
         await connection.execute(
             `UPDATE penugasan
@@ -557,10 +1344,51 @@ async function respondPenugasan(req, res) {
                 statusBaru,
                 task.persen_progres,
                 keputusan === "Terima"
-                    ? "Penugasan diterima oleh penerima tugas."
-                    : `Penugasan ditolak. Alasan: ${alasan_penolakan}`
+                    ? `Penugasan diterima oleh ${responderLabel}.`
+                    : `Penugasan ditolak oleh ${responderLabel}. Alasan Penolakan: ${alasan_penolakan}`
             ]
         );
+
+        // Jika tugas ini merupakan hasil delegasi dari tugas induk (id_penugasan_asal),
+        // perbarui delegasi_penugasan & riwayat pada tugas induk agar atasan langsung (misal Kasi/Kepala Kantor) melihat status & alasan penolakannya di Penugasan Masuk
+        if (task.id_penugasan_asal) {
+            await connection.execute(
+                `UPDATE delegasi_penugasan
+                 SET status_delegasi = ?
+                 WHERE id_penugasan = ? AND id_penerima_delegasi = ?`,
+                [statusBaru, task.id_penugasan_asal, actorId]
+            );
+
+            const [[parentTask]] = await connection.execute(
+                "SELECT * FROM penugasan WHERE id_penugasan = ? LIMIT 1",
+                [task.id_penugasan_asal]
+            );
+
+            if (parentTask) {
+                if (keputusan === "Tolak") {
+                    await connection.execute(
+                        `INSERT INTO respons_penugasan (id_penugasan, id_penerima, keputusan, alasan_penolakan, tgl_respons)
+                         VALUES (?, ?, 'Tolak', ?, NOW())`,
+                        [task.id_penugasan_asal, actorId, alasan_penolakan]
+                    );
+                }
+
+                await connection.execute(
+                    `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
+                     VALUES (?, ?, ?, ?, ?, ?, NOW())`,
+                    [
+                        task.id_penugasan_asal,
+                        actorId,
+                        parentTask.status,
+                        parentTask.status,
+                        parentTask.persen_progres,
+                        keputusan === "Terima"
+                            ? `Delegasi diterima oleh ${responderLabel}.`
+                            : `Delegasi DITOLAK oleh ${responderLabel}. Alasan Penolakan: ${alasan_penolakan}. Tugas siap didelegasikan ulang.`
+                    ]
+                );
+            }
+        }
 
         await connection.execute(
             `INSERT INTO audit_trail (id_pengguna, jenis_aktivitas, objek_diubah, id_objek, data_sebelum, data_sesudah, keterangan)
@@ -569,15 +1397,58 @@ async function respondPenugasan(req, res) {
                 actorId,
                 id_penugasan,
                 JSON.stringify({ status: task.status }),
-                JSON.stringify({ status: statusBaru, keputusan, alasan_penolakan }),
-                `Merespons penugasan #${id_penugasan}: ${keputusan}`
+                JSON.stringify({
+                    status: statusBaru,
+                    keputusan,
+                    alasan_penolakan: keputusan === "Tolak" ? alasan_penolakan : null,
+                    id_pemberi_langsung: directSupervisorId,
+                }),
+                keputusan === "Tolak"
+                    ? `Menolak penugasan #${id_penugasan}. Alasan: ${alasan_penolakan}`
+                    : `Menerima penugasan #${id_penugasan}`
             ]
         );
 
+        // Kirim Notifikasi 1-Level Up ke Pemberi Tugas / Pendelegasi Langsung
+        let notificationId = null;
+        if (keputusan === "Tolak") {
+            notificationId = await createNotification(connection, {
+                id_penerima: directSupervisorId,
+                id_pengirim: actorId,
+                id_penugasan: task.id_penugasan_asal || id_penugasan,
+                jenis: "PENOLAKAN_TUGAS",
+                judul: `Penugasan #PN-${String(id_penugasan).padStart(3, "0")} Ditolak oleh ${responder ? responder.nama : "Bawahan"}`,
+                pesan: `${responderLabel} menolak tugas "${task.deskripsi}". Alasan Penolakan: "${alasan_penolakan}". Silakan lakukan delegasi ulang ke bawahan lain.`,
+                alasan_penolakan,
+            });
+        } else {
+            notificationId = await createNotification(connection, {
+                id_penerima: directSupervisorId,
+                id_pengirim: actorId,
+                id_penugasan: task.id_penugasan_asal || id_penugasan,
+                jenis: "PENERIMAAN_TUGAS",
+                judul: `Penugasan #PN-${String(id_penugasan).padStart(3, "0")} Diterima oleh ${responder ? responder.nama : "Bawahan"}`,
+                pesan: `${responderLabel} telah menerima penugasan "${task.deskripsi}" dan siap melaksanakan pekerjaan.`,
+            });
+        }
+
         await connection.commit();
         return res.json({
-            message: keputusan === "Terima" ? "Penugasan berhasil diterima." : "Penugasan telah ditolak.",
-            status: statusBaru
+            message:
+                keputusan === "Terima"
+                    ? "Penugasan berhasil diterima."
+                    : `Penugasan telah ditolak dan notifikasi beserta alasan penolakan telah dikirim kepada ${
+                          directSupervisor ? `${directSupervisor.nama} (${directSupervisor.nama_jabatan})` : "atasan langsung"
+                      }.`,
+            status: statusBaru,
+            alasan_penolakan: keputusan === "Tolak" ? alasan_penolakan : null,
+            notifikasi: {
+                id_notifikasi: notificationId,
+                id_penerima: directSupervisorId,
+                nama_penerima: directSupervisor ? directSupervisor.nama : null,
+                jabatan_penerima: directSupervisor ? directSupervisor.nama_jabatan : null,
+                alasan_penolakan: keputusan === "Tolak" ? alasan_penolakan : null,
+            },
         });
     } catch (error) {
         await connection.rollback();
@@ -588,13 +1459,15 @@ async function respondPenugasan(req, res) {
     }
 }
 
-// UC-08: PUT /api/penugasan/:id/progres (Memperbarui Status & Progres Pekerjaan)
+/**
+ * UC-08: PUT /api/penugasan/:id/progres (Memperbarui Status & Progres Pekerjaan + Auto Progress Roll-up ke Atasan)
+ */
 async function updateProgresPenugasan(req, res) {
     const id_penugasan = Number(req.params.id);
-    const id_pengguna = Number(req.body.id_pengguna || req.headers["x-user-id"]);
-    let persen_progres = Number(req.body.persen_progres);
-    const catatan_progres = (req.body.catatan_progres || "").trim();
-    let status = req.body.status || "Dikerjakan";
+    const id_pengguna = Number(req.user?.id_pengguna || req.headers["x-user-id"]);
+    let persen_progres = Number(req.body.persen_progres ?? req.body.progress_percentage);
+    const catatan_progres = (req.body.catatan_progres ?? req.body.notes ?? "").trim();
+    let status = req.body.status || (persen_progres === 100 ? "Selesai" : "Dikerjakan");
 
     if (Number.isNaN(persen_progres) || persen_progres < 0 || persen_progres > 100) {
         return res.status(400).json({ message: "Persentase progres harus berupa angka antara 0 hingga 100." });
@@ -602,8 +1475,9 @@ async function updateProgresPenugasan(req, res) {
     if (!["Dikerjakan", "Selesai"].includes(status)) {
         return res.status(400).json({ message: "Status progres harus bernilai 'Dikerjakan' atau 'Selesai'." });
     }
-    if (status === "Selesai") {
+    if (status === "Selesai" || persen_progres === 100) {
         persen_progres = 100;
+        status = "Selesai";
     }
 
     const connection = await db.getConnection();
@@ -618,14 +1492,16 @@ async function updateProgresPenugasan(req, res) {
             await connection.rollback();
             return res.status(404).json({ message: "Penugasan tidak ditemukan." });
         }
-        if (!["Diterima", "Dikerjakan"].includes(task.status)) {
+        if (!["Ditugaskan", "Diterima", "Dikerjakan"].includes(task.status)) {
             await connection.rollback();
             return res.status(400).json({
-                message: "Hanya penugasan berstatus 'Diterima' atau 'Dikerjakan' yang dapat diperbarui progresnya."
+                message: "Hanya penugasan aktif yang dapat diperbarui progresnya."
             });
         }
 
         const actorId = id_pengguna || task.id_penerima;
+        const actor = await getUserInfo(connection, actorId);
+        const actorLabel = actor ? `${actor.nama} (${actor.nama_jabatan})` : "Pelaksana";
 
         if (status === "Selesai") {
             await connection.execute(
@@ -657,7 +1533,7 @@ async function updateProgresPenugasan(req, res) {
                 task.status,
                 status,
                 persen_progres,
-                catatan_progres || `Pembaruan progres ke ${persen_progres}%`
+                catatan_progres || `Pembaruan progres oleh ${actorLabel} ke ${persen_progres}% (${status})`
             ]
         );
 
@@ -673,11 +1549,38 @@ async function updateProgresPenugasan(req, res) {
             ]
         );
 
+        // Kirim notifikasi update progres ke atasan langsung (id_pemberi)
+        await createNotification(connection, {
+            id_penerima: task.id_pemberi,
+            id_pengirim: actorId,
+            id_penugasan: task.id_penugasan_asal || id_penugasan,
+            jenis: status === "Selesai" ? "TUGAS_SELESAI" : "PROGRES_DIPERBARUI",
+            judul: `Progres Tugas #PN-${String(id_penugasan).padStart(3, "0")} Diperbarui ke ${persen_progres}% (${status})`,
+            pesan: `${actorLabel} memperbarui progres tugas "${task.deskripsi}" menjadi ${persen_progres}% (${status}).${
+                catatan_progres ? ` Catatan: ${catatan_progres}` : ""
+            }`,
+        });
+
+        // Sinkronisasi Progres Otomatis Berjenjang ke Tugas Induk Atasan (Kasi -> Kepala Kantor -> Dekan/Wadek)
+        const updatedChildTask = {
+            ...task,
+            status,
+            persen_progres,
+            catatan_progres,
+        };
+        const rolledUpParents = await rollUpParentProgress(
+            connection,
+            updatedChildTask,
+            actor,
+            catatan_progres
+        );
+
         await connection.commit();
         return res.json({
-            message: "Status dan progres pekerjaan berhasil diperbarui.",
+            message: "Status dan progres pekerjaan berhasil diperbarui serta disinkronkan ke atasan.",
             status,
-            persen_progres
+            persen_progres,
+            rolled_up_parents: rolledUpParents,
         });
     } catch (error) {
         await connection.rollback();
@@ -690,7 +1593,7 @@ async function updateProgresPenugasan(req, res) {
 
 // UC-09: GET /api/riwayat-penugasan (Daftar Riwayat Penugasan sesuai RBAC)
 async function listRiwayatPenugasan(req, res) {
-    const userId = Number(req.query.userId || req.headers["x-user-id"]);
+    const userId = Number(req.user?.id_pengguna || req.headers["x-user-id"] || req.query.userId);
     const connection = await db.getConnection();
     try {
         const user = await getUserInfo(connection, userId);
@@ -712,28 +1615,34 @@ async function listRiwayatPenugasan(req, res) {
              ORDER BY COALESCE(waktu_perubahan_terakhir, pg.tgl_penugasan) DESC, pg.id_penugasan DESC`
         );
 
-        let filtered = rows;
+        let filtered = attachActiveExecutorInfo(rows);
         if (user) {
-            if (user.nama_role === "Dekan / Wakil Dekan" || user.nama_role === "Superadmin") {
-                filtered = rows; // Seluruh riwayat fakultas
-            } else if (user.nama_role === "Kepala Kantor") {
-                filtered = rows.filter(
-                    (r) =>
-                        Number(r.id_pemberi) === Number(user.id_pengguna) ||
-                        Number(r.id_penerima) === Number(user.id_pengguna) ||
-                        Number(r.id_atasan_penerima) === Number(user.id_pengguna)
-                );
-            } else if (user.nama_role === "Kasi") {
-                filtered = rows.filter(
+            const userLevel = getHierarchyLevel(user);
+            if (userLevel === 1 || user.nama_role === "Superadmin") {
+                filtered = filtered; // Level 1 (Dekan) dan Superadmin: seluruh riwayat fakultas
+            } else if ([2, 3, 4].includes(userLevel)) {
+                // Level 2 (Wakil Dekan I/II), Level 3 (Kepala Kantor), Level 4 (Kasi): tugas yang dibuat, diterima, atau milik bawahannya
+                filtered = filtered.filter(
                     (r) =>
                         Number(r.id_pemberi) === Number(user.id_pengguna) ||
                         Number(r.id_penerima) === Number(user.id_pengguna) ||
                         Number(r.id_atasan_penerima) === Number(user.id_pengguna)
                 );
             } else {
-                // Tendik & Dosen: riwayat penugasan yang ditujukan kepadanya
-                filtered = rows.filter((r) => Number(r.id_penerima) === Number(user.id_pengguna));
+                // Level 5 (Staff / Tendik): riwayat penugasan yang ditujukan kepadanya, TANPA status 'Dibatalkan' (FR-07 #84)
+                filtered = filtered.filter(
+                    (r) =>
+                        Number(r.id_penerima) === Number(user.id_pengguna) &&
+                        r.status !== "Dibatalkan"
+                );
             }
+        }
+
+        // FR-05 (#48): Dukung filter query parameter opsional ?status=
+        const statusFilter = (req.query.status || "").trim();
+        if (statusFilter && statusFilter.toLowerCase() !== "semua") {
+            const targetLower = statusFilter.toLowerCase();
+            filtered = filtered.filter((r) => (r.status || "").toLowerCase() === targetLower);
         }
 
         return res.json({ data: filtered });
@@ -745,7 +1654,8 @@ async function listRiwayatPenugasan(req, res) {
     }
 }
 
-// UC-09: GET /api/riwayat-penugasan/:id (Detail Timeline Riwayat Penugasan & Rantai Delegasi)
+// UC-09 & FR-05 (#88): GET /api/riwayat-penugasan/:id & GET /api/penugasan/:id/timeline
+// Mengembalikan seluruh lini masa kronologis dari root pemberi tugas hingga pelaksana terakhir
 async function getDetailRiwayatPenugasan(req, res) {
     const id_penugasan = Number(req.params.id);
     const connection = await db.getConnection();
@@ -768,18 +1678,28 @@ async function getDetailRiwayatPenugasan(req, res) {
             return res.status(404).json({ message: "Penugasan tidak ditemukan." });
         }
 
-        // Ambil riwayat perubahan status & progres (RIWAYAT_PENUGASAN)
+        // Kumpulkan seluruh ID dalam rantai delegasi (dari root Dekan/Wadek hingga pelaksana terakhir Staff/Tendik)
+        const { chainIds } = await getChainTaskIds(connection, id_penugasan);
+        const placeholders = chainIds.map(() => "?").join(", ");
+
+        // Ambil seluruh riwayat kronologis lintas level delegasi (FR-05 #88)
         const [riwayat] = await connection.execute(
-            `SELECT rp.*, u.nama AS nama_pengguna, j.nama_jabatan
+            `SELECT rp.*, u.nama AS nama_pengguna, j.nama_jabatan,
+                    pg.id_penerima AS id_target_penugasan,
+                    ptarget.nama AS nama_target,
+                    jtarget.nama_jabatan AS jabatan_target
              FROM riwayat_penugasan rp
              INNER JOIN pengguna u ON u.id_pengguna = rp.id_pengguna
              INNER JOIN jabatan j ON j.id_jabatan = u.id_jabatan
-             WHERE rp.id_penugasan = ?
+             INNER JOIN penugasan pg ON pg.id_penugasan = rp.id_penugasan
+             INNER JOIN pengguna ptarget ON ptarget.id_pengguna = pg.id_penerima
+             INNER JOIN jabatan jtarget ON jtarget.id_jabatan = ptarget.id_jabatan
+             WHERE rp.id_penugasan IN (${placeholders})
              ORDER BY rp.waktu_perubahan ASC, rp.id_riwayat ASC`,
-            [id_penugasan]
+            chainIds
         );
 
-        // Ambil daftar delegasi dari tugas ini (DELEGASI_PENUGASAN)
+        // Ambil seluruh rantai delegasi lintas level (DELEGASI_PENUGASAN)
         const [delegasi] = await connection.execute(
             `SELECT dp.*,
                     pemberi.nama AS nama_pemberi_delegasi,
@@ -791,24 +1711,71 @@ async function getDetailRiwayatPenugasan(req, res) {
              INNER JOIN jabatan jpemberi ON jpemberi.id_jabatan = pemberi.id_jabatan
              INNER JOIN pengguna penerima ON penerima.id_pengguna = dp.id_penerima_delegasi
              INNER JOIN jabatan jpenerima ON jpenerima.id_jabatan = penerima.id_jabatan
-             WHERE dp.id_penugasan = ?
-             ORDER BY dp.waktu ASC`,
-            [id_penugasan]
+             WHERE dp.id_penugasan IN (${placeholders})
+             ORDER BY dp.waktu ASC, dp.id_delegasi ASC`,
+            chainIds
         );
 
-        // Ambil respons penerimaan/penolakan (RESPONS_PENUGASAN)
+        // Ambil seluruh respons penerimaan/penolakan lintas level (RESPONS_PENUGASAN)
         const [respons] = await connection.execute(
             `SELECT rsp.*, u.nama AS nama_penerima, j.nama_jabatan
              FROM respons_penugasan rsp
              INNER JOIN pengguna u ON u.id_pengguna = rsp.id_penerima
              INNER JOIN jabatan j ON j.id_jabatan = u.id_jabatan
-             WHERE rsp.id_penugasan = ?
-             ORDER BY rsp.tgl_respons ASC`,
-            [id_penugasan]
+             WHERE rsp.id_penugasan IN (${placeholders})
+             ORDER BY rsp.tgl_respons ASC, rsp.id_respons ASC`,
+            chainIds
         );
 
+        // Tentukan pelaksana aktif paling bawah di rantai ini
+        const [chainTasks] = await connection.execute(
+            `SELECT pg.id_penugasan, pg.id_penerima, pg.status, pg.persen_progres, pg.catatan_progres,
+                    penerima.nama AS nama_penerima, jpenerima.nama_jabatan AS jabatan_penerima
+             FROM penugasan pg
+             INNER JOIN pengguna penerima ON penerima.id_pengguna = pg.id_penerima
+             INNER JOIN jabatan jpenerima ON jpenerima.id_jabatan = penerima.id_jabatan
+             WHERE pg.id_penugasan IN (${placeholders})
+               AND pg.status NOT IN ('Dibatalkan', 'Ditolak')
+             ORDER BY pg.id_penugasan DESC LIMIT 1`,
+            chainIds
+        );
+        const pelaksanaAktif = chainTasks[0] || {
+            id_penugasan: task.id_penugasan,
+            id_penerima: task.id_penerima,
+            nama_penerima: task.nama_penerima,
+            jabatan_penerima: task.jabatan_penerima,
+            status: task.status,
+            persen_progres: task.persen_progres,
+            catatan_progres: task.catatan_progres,
+        };
+
+        // FR-04 (#42): Ekstrak daftar kronologis rincian aktivitas progress pelaksana (tanpa duplikasi auto-rollup)
+        const progressUpdates = riwayat
+            .filter(
+                (r) =>
+                    (["Dikerjakan", "Selesai"].includes(r.status_baru) || Number(r.progres || 0) > 0) &&
+                    !(r.catatan || "").startsWith("Sinkronisasi progres otomatis dari")
+            )
+            .map((r) => ({
+                id_riwayat: r.id_riwayat,
+                id_penugasan: r.id_penugasan,
+                progress_value: Number(r.progres || 0),
+                status: r.status_baru,
+                notes: r.catatan || "",
+                actor_name: r.nama_pengguna,
+                actor_jabatan: r.nama_jabatan,
+                created_at: r.waktu_perubahan,
+            }));
+
         return res.json({
-            penugasan: task,
+            penugasan: {
+                ...task,
+                pelaksana_aktif_nama: pelaksanaAktif.nama_penerima,
+                pelaksana_aktif_jabatan: pelaksanaAktif.jabatan_penerima,
+            },
+            pelaksana_aktif: pelaksanaAktif,
+            chain_task_ids: chainIds,
+            progress_updates: progressUpdates,
             riwayat,
             delegasi,
             respons
@@ -821,8 +1788,176 @@ async function getDetailRiwayatPenugasan(req, res) {
     }
 }
 
+// GET /api/notifikasi?userId=...
+async function listNotifikasi(req, res) {
+    const userId = Number(req.query.userId || req.headers["x-user-id"]);
+    if (!userId) {
+        return res.json({ data: [], unreadCount: 0 });
+    }
+    const connection = await db.getConnection();
+    try {
+        const [rows] = await connection.execute(
+            `SELECT n.*,
+                    pengirim.nama AS nama_pengirim,
+                    jpengirim.nama_jabatan AS jabatan_pengirim,
+                    pg.deskripsi AS deskripsi_penugasan,
+                    pg.status AS status_penugasan
+             FROM notifikasi n
+             LEFT JOIN pengguna pengirim ON pengirim.id_pengguna = n.id_pengirim
+             LEFT JOIN jabatan jpengirim ON jpengirim.id_jabatan = pengirim.id_jabatan
+             LEFT JOIN penugasan pg ON pg.id_penugasan = n.id_penugasan
+             WHERE n.id_penerima = ?
+             ORDER BY n.waktu DESC, n.id_notifikasi DESC
+             LIMIT 50`,
+            [userId]
+        );
+        const unreadCount = rows.filter((r) => !r.sudah_dibaca).length;
+        return res.json({ data: rows, unreadCount });
+    } catch (error) {
+        console.error("Gagal mengambil notifikasi:", error);
+        return res.status(500).json({ message: "Gagal mengambil notifikasi." });
+    } finally {
+        connection.release();
+    }
+}
+
+// PATCH /api/notifikasi/:id/baca
+async function markNotifikasiRead(req, res) {
+    const id_notifikasi = Number(req.params.id);
+    const connection = await db.getConnection();
+    try {
+        await connection.execute(
+            "UPDATE notifikasi SET sudah_dibaca = TRUE WHERE id_notifikasi = ?",
+            [id_notifikasi]
+        );
+        return res.json({ message: "Notifikasi ditandai sudah dibaca." });
+    } catch (error) {
+        console.error("Gagal memperbarui status notifikasi:", error);
+        return res.status(500).json({ message: "Gagal memperbarui status notifikasi." });
+    } finally {
+        connection.release();
+    }
+}
+
+// PATCH /api/notifikasi/baca-semua
+async function markAllNotifikasiRead(req, res) {
+    const userId = Number(req.body.userId || req.query.userId || req.headers["x-user-id"]);
+    if (!userId) {
+        return res.status(400).json({ message: "ID pengguna wajib diisi." });
+    }
+    const connection = await db.getConnection();
+    try {
+        await connection.execute(
+            "UPDATE notifikasi SET sudah_dibaca = TRUE WHERE id_penerima = ?",
+            [userId]
+        );
+        return res.json({ message: "Seluruh notifikasi ditandai sudah dibaca." });
+    } catch (error) {
+        console.error("Gagal menandai semua notifikasi:", error);
+        return res.status(500).json({ message: "Gagal menandai semua notifikasi." });
+    } finally {
+        connection.release();
+    }
+}
+
+// FR-02 (#82): GET /api/penugasan/:id/attachment (Ambil / preview lampiran terautentikasi)
+const MIME_BY_EXT = {
+    ".pdf": "application/pdf",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".doc": "application/msword",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xls": "application/vnd.ms-excel",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+};
+
+async function getPenugasanAttachment(req, res) {
+    const id_penugasan = Number(req.params.id);
+    const userId = Number(req.user?.id_pengguna || req.headers["x-user-id"] || req.query.userId);
+    if (!id_penugasan) {
+        return res.status(400).json({ message: "ID penugasan tidak valid." });
+    }
+
+    const connection = await db.getConnection();
+    try {
+        const user = await getUserInfo(connection, userId);
+        if (!user) {
+            return res.status(401).json({ message: "Sesi pengguna tidak valid." });
+        }
+
+        const [[task]] = await connection.execute(
+            "SELECT * FROM penugasan WHERE id_penugasan = ? LIMIT 1",
+            [id_penugasan]
+        );
+        if (!task) {
+            return res.status(404).json({ message: "Penugasan tidak ditemukan." });
+        }
+
+        // Cek otorisasi: Superadmin, Dekan (Level 1), atau siapa pun yang terlibat dalam rantai delegasi (pemberi/penerima, termasuk Staff/Tendik & Kasi)
+        const userLevel = getHierarchyLevel(user);
+        let isAuthorized = userLevel === 1 || user.nama_role === "Superadmin";
+
+        if (!isAuthorized) {
+            const { chainIds } = await getChainTaskIds(connection, id_penugasan);
+            const placeholders = chainIds.map(() => "?").join(", ");
+            const [chainRows] = await connection.execute(
+                `SELECT id_pemberi, id_penerima FROM penugasan WHERE id_penugasan IN (${placeholders})`,
+                chainIds
+            );
+            isAuthorized = chainRows.some(
+                (r) =>
+                    Number(r.id_pemberi) === Number(user.id_pengguna) ||
+                    Number(r.id_penerima) === Number(user.id_pengguna)
+            );
+        }
+
+        if (!isAuthorized) {
+            return res.status(403).json({
+                message: "Anda tidak memiliki izin untuk mengakses dokumen lampiran penugasan ini."
+            });
+        }
+
+        if (!task.attachment_url) {
+            return res.status(404).json({
+                message: "Penugasan ini tidak memiliki dokumen lampiran."
+            });
+        }
+
+        const uploadsRoot = path.resolve(__dirname, "..", "uploads");
+        const relativePath = String(task.attachment_url).replace(/^\/+/, "");
+        const resolvedPath = path.resolve(__dirname, "..", relativePath);
+
+        // Cegah path traversal di luar folder uploads
+        if (!resolvedPath.startsWith(uploadsRoot)) {
+            return res.status(400).json({ message: "Path dokumen lampiran tidak valid." });
+        }
+
+        if (!fs.existsSync(resolvedPath)) {
+            return res.status(404).json({
+                message: "File dokumen lampiran tidak ditemukan di server."
+            });
+        }
+
+        const ext = path.extname(resolvedPath).toLowerCase();
+        const contentType = MIME_BY_EXT[ext] || "application/octet-stream";
+        const safeFilename = (task.attachment_name || path.basename(resolvedPath))
+            .replace(/[\r\n"]/g, "_");
+
+        res.setHeader("Content-Type", contentType);
+        res.setHeader("Content-Disposition", `inline; filename="${safeFilename}"`);
+        return res.sendFile(resolvedPath);
+    } catch (error) {
+        console.error("Gagal mengambil lampiran penugasan:", error);
+        return res.status(500).json({ message: "Gagal mengambil dokumen lampiran penugasan." });
+    } finally {
+        connection.release();
+    }
+}
+
 module.exports = {
     listBawahan,
+    listCalonPenerima,
     listPenugasan,
     createPenugasan,
     updatePenugasan,
@@ -831,5 +1966,9 @@ module.exports = {
     respondPenugasan,
     updateProgresPenugasan,
     listRiwayatPenugasan,
-    getDetailRiwayatPenugasan
+    getDetailRiwayatPenugasan,
+    getPenugasanAttachment,
+    listNotifikasi,
+    markNotifikasiRead,
+    markAllNotifikasiRead,
 };

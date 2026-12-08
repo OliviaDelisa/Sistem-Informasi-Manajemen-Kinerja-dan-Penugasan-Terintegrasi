@@ -85,7 +85,8 @@ async function findDetail(idKepanitiaan) {
          ORDER BY (a.peran = 'Ketua') DESC, a.id_anggota`,
         [idKepanitiaan],
     );
-    return { ...kepanitiaan, adaBerkas: Boolean(Number(kepanitiaan.adaBerkas)), anggota };
+    const tugas = await findTugas(idKepanitiaan);
+    return { ...kepanitiaan, adaBerkas: Boolean(Number(kepanitiaan.adaBerkas)), anggota, tugas };
 }
 
 async function findBerkas(idKepanitiaan) {
@@ -316,6 +317,7 @@ async function findTugas(idKepanitiaan, idPenerima = null) {
                 penerima.nama AS namaPenerima,
                 pemberi.nama AS namaPemberi,
                 pg.deskripsi,
+                pg.rincian_tugas AS rincianTugasRaw,
                 pg.prioritas,
                 DATE_FORMAT(pg.tenggat, '%Y-%m-%d') AS tenggat,
                 DATE_FORMAT(pg.tgl_penugasan, '%Y-%m-%d') AS tglPenugasan,
@@ -329,11 +331,30 @@ async function findTugas(idKepanitiaan, idPenerima = null) {
          ORDER BY pg.id_penugasan DESC`,
         params,
     );
-    return rows.map((row) => ({
-        ...row,
-        idPenerima: Number(row.idPenerima),
-        persenProgres: Number(row.persenProgres),
-    }));
+    return rows.map((row) => {
+        let rincianTugas = [];
+        if (row.rincianTugasRaw) {
+            try {
+                const parsed =
+                    typeof row.rincianTugasRaw === "string"
+                        ? JSON.parse(row.rincianTugasRaw)
+                        : row.rincianTugasRaw;
+                if (Array.isArray(parsed)) {
+                    rincianTugas = parsed.map((x) => String(x || "").trim()).filter(Boolean);
+                }
+            } catch (_) {
+                rincianTugas = [];
+            }
+        }
+        const { rincianTugasRaw, ...rest } = row;
+        return {
+            ...rest,
+            rincianTugas,
+            task_items: rincianTugas,
+            idPenerima: Number(row.idPenerima),
+            persenProgres: Number(row.persenProgres),
+        };
+    });
 }
 
 async function findTugasById(idPenugasan) {
@@ -348,7 +369,7 @@ async function findTugasById(idPenugasan) {
     };
 }
 
-async function createTugas({ idKepanitiaan, idPemberi, namaPemberi, idPenerima, deskripsi, prioritas, tenggat }) {
+async function createTugas({ idKepanitiaan, idPemberi, namaPemberi, idPenerima, deskripsi, rincianTugas = null, prioritas, tenggat }) {
     const connection = await db.getConnection();
     try {
         await connection.beginTransaction();
@@ -358,12 +379,16 @@ async function createTugas({ idKepanitiaan, idPemberi, namaPemberi, idPenerima, 
         );
         if (!kepanitiaan) throw statusError(404, "Kepanitiaan tidak ditemukan.");
 
+        const rincianJson = Array.isArray(rincianTugas) && rincianTugas.length > 0
+            ? JSON.stringify(rincianTugas)
+            : null;
+
         const [result] = await connection.execute(
             `INSERT INTO penugasan
-                (id_pemberi, id_penerima, id_kepanitiaan, deskripsi, prioritas, tenggat,
+                (id_pemberi, id_penerima, id_kepanitiaan, deskripsi, rincian_tugas, prioritas, tenggat,
                  status, persen_progres, tgl_respons, tgl_penugasan)
-             VALUES (?, ?, ?, ?, ?, ?, 'Diterima', 0, NOW(), CURRENT_DATE)`,
-            [idPemberi, idPenerima, idKepanitiaan, deskripsi, prioritas, tenggat],
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'Diterima', 0, NOW(), CURRENT_DATE)`,
+            [idPemberi, idPenerima, idKepanitiaan, deskripsi, rincianJson, prioritas, tenggat],
         );
         const idPenugasan = result.insertId;
 

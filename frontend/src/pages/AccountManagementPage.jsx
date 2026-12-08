@@ -135,7 +135,7 @@ export default function AccountManagementPage() {
 
   const formValues = editingUser ? {
     nama: editingUser.nama,
-    username: editingUser.username.replace('@unand.ac.id', ''),
+    username: editingUser.username.replace(/@(fti\.)?unand\.ac\.id$/i, ''),
     password: '',
     jenisPengguna: editingUser.jenis_pengguna,
     nidn: editingUser.nidn || '',

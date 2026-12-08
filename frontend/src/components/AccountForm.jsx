@@ -71,7 +71,7 @@ export default function AccountForm({
     (unit.nama_unit !== 'Fakultas Teknologi Informasi' ||
       (editing && Number(unit.id_unit) === Number(initialValues.idUnit)))
   ))
-  const usernameValue = form.username.includes('@') ? form.username : `${form.username}@unand.ac.id`
+  const usernameValue = form.username.includes('@') ? form.username : `${form.username}@fti.unand.ac.id`
 
   useEffect(() => {
     if (!form.idJabatan || !form.idUnit) {
@@ -251,7 +251,7 @@ export default function AccountForm({
       <section className="account-form-section">
         <h3>3. Akun dan hak akses</h3>
         <label>Username *
-          <span className="org-username-input"><input name="username" value={form.username.replace(/@unand\.ac\.id$/i, '')} onChange={update} pattern="[A-Za-z0-9._-]+" required autoComplete="off" /><b>@unand.ac.id</b></span>
+          <span className="org-username-input"><input name="username" value={form.username.replace(/@(fti\.)?unand\.ac\.id$/i, '')} onChange={update} pattern="[A-Za-z0-9._-]+" required autoComplete="off" /><b>@fti.unand.ac.id</b></span>
           {form.username.trim() && <small className={usernameAvailable === true ? 'org-username-available' : usernameAvailable === false ? 'org-username-taken' : ''}>
             {checkingUsername ? 'Memeriksa username...' : usernameAvailable === true ? 'Username tersedia' : usernameAvailable === false ? 'Username sudah dipakai' : 'Username belum dapat diverifikasi'}
           </small>}
