@@ -271,7 +271,7 @@ export default function RekapKinerjaPage({ user }) {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="bg-slate-50/80 text-left text-[11px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200/70">
+              <thead className="bg-emerald-50/85 text-left text-[11px] font-bold text-[#0F5132] uppercase tracking-wider border-b border-emerald-200/80">
                 <tr>
                   <th className="px-5 py-3.5">Pegawai &amp; Unit</th>
                   <th className="px-4 py-3.5">Penugasan</th>
@@ -453,7 +453,7 @@ export default function RekapKinerjaPage({ user }) {
                   {detailTab === 'presensi' &&
                     (detailData.presensi?.length ? (
                       <table className="w-full text-xs">
-                        <thead className="bg-slate-50 text-left font-bold text-slate-500 uppercase">
+                        <thead className="bg-emerald-50/85 text-left font-bold text-[#0F5132] uppercase border-b border-emerald-200/80">
                           <tr>
                             <th className="p-2.5">Tanggal</th>
                             <th className="p-2.5">Mode</th>

@@ -1,3 +1,4 @@
+import { useNotification } from '../context/NotificationContext'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   createKepanitiaan,
@@ -361,7 +362,8 @@ export default function KepanitiaanPage({ user }) {
   const [detailError, setDetailError] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [showAddMember, setShowAddMember] = useState(false)
-  const [toast, setToast] = useState('')
+  const { showSuccess } = useNotification()
+  const setToast = (msg) => { if (msg) showSuccess(msg) }
 
   const loadList = useCallback(async () => {
     if (!userId) return
@@ -480,7 +482,7 @@ export default function KepanitiaanPage({ user }) {
             </div>
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto" tabIndex={0} role="region" aria-label="Daftar anggota kepanitiaan">
               <table className="w-full min-w-[720px] text-left text-xs">
-                <thead className="bg-slate-50/80 border-b border-slate-200/70 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
+                <thead className="bg-emerald-50/85 border-b border-emerald-200/80 text-[#0F5132] font-bold uppercase tracking-wider text-[11px]">
                   <tr>
                     <th className="px-4 py-3.5">Nama</th>
                     <th className="px-4 py-3.5">Jabatan / Unit</th>
@@ -526,7 +528,6 @@ export default function KepanitiaanPage({ user }) {
   // ─── Daftar ───
   return (
     <div className="admin-page-spacing p-6 sm:p-8 space-y-5">
-      {toast && <div className="fixed top-6 right-6 z-50 bg-[#0F5132] text-white px-5 py-3 rounded-xl shadow-lg text-sm font-semibold">✓ {toast}</div>}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">{title}</h1>
         {canCreate && (
@@ -552,7 +553,7 @@ export default function KepanitiaanPage({ user }) {
 
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto" tabIndex={0} role="region" aria-label="Daftar kepanitiaan">
         <table className="w-full min-w-[900px] text-left text-xs">
-          <thead className="bg-slate-50/80 border-b border-slate-200/70 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
+          <thead className="bg-emerald-50/85 border-b border-emerald-200/80 text-[#0F5132] font-bold uppercase tracking-wider text-[11px]">
             <tr>
               <th className="px-4 py-3.5">Nama Kepanitiaan</th>
               <th className="px-4 py-3.5">Periode</th>
@@ -599,7 +600,6 @@ export default function KepanitiaanPage({ user }) {
           onSaved={() => {
             setShowForm(false)
             setToast('Kepanitiaan berhasil dibuat.')
-            setTimeout(() => setToast(''), 3500)
             loadList()
           }}
         />

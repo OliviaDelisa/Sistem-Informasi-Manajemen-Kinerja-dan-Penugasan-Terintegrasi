@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { changePasswordRequest } from '../services/authApi'
+import { useNotification } from '../context/NotificationContext'
 import logoApp from '../assets/logoapp.png'
 
 export default function ChangePasswordPage({ user, onChanged }) {
@@ -8,12 +9,13 @@ export default function ChangePasswordPage({ user, onChanged }) {
   const [konfirmasi, setKonfirmasi] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const { showError, showWarning } = useNotification()
 
   async function submit(event) {
     event.preventDefault()
     setMessage('')
     if (passwordBaru !== konfirmasi) {
-      setMessage('Konfirmasi password baru belum sama.')
+      showWarning('Konfirmasi password baru belum sama.')
       return
     }
     setBusy(true)
@@ -25,7 +27,7 @@ export default function ChangePasswordPage({ user, onChanged }) {
       })
       onChanged()
     } catch (error) {
-      setMessage(error.message)
+      showError(error.message || 'Password tidak dapat diganti.', { title: 'Gagal Mengganti Password' })
     } finally {
       setBusy(false)
     }

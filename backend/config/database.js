@@ -292,6 +292,12 @@ async function migrateLegacySchema(connection) {
         if (!(await exists(connection, "logbook", "hash_sha256"))) {
             await connection.query("ALTER TABLE logbook ADD COLUMN hash_sha256 VARCHAR(64) NULL AFTER tgl_pengajuan");
         }
+        if (!(await exists(connection, "logbook", "kuantitas"))) {
+            await connection.query("ALTER TABLE logbook ADD COLUMN kuantitas INT UNSIGNED NULL AFTER hasil");
+        }
+        if (!(await exists(connection, "logbook", "satuan_kuantitas"))) {
+            await connection.query("ALTER TABLE logbook ADD COLUMN satuan_kuantitas VARCHAR(50) NULL AFTER kuantitas");
+        }
     }
 
     if (await tableExists(connection, "validasi_logbook")) {

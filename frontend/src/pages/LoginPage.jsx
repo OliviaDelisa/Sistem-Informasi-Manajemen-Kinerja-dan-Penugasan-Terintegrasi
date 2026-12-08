@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import logoApp from '../assets/logoapp.png'
+import { forgotPasswordRequest } from '../services/authApi'
+import { useNotification } from '../context/NotificationContext'
 
 function ParticleNetworkCanvas() {
   const canvasRef = useRef(null)
@@ -161,6 +163,11 @@ export default function LoginPage({ onLogin, error }) {
   const [showPassword, setShowPassword] = useState(false)
   const [showMoreAccounts, setShowMoreAccounts] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [forgotOpen, setForgotOpen] = useState(false)
+  const [forgotEmail, setForgotEmail] = useState('')
+  const [forgotNote, setForgotNote] = useState('')
+  const [forgotBusy, setForgotBusy] = useState(false)
+  const { showSuccess, showError } = useNotification()
   const quickLoginPassword = 'password12345'
 
   const primaryQuickLogins = [
@@ -204,6 +211,25 @@ export default function LoginPage({ onLogin, error }) {
       await onLogin({ username: username.trim(), password })
     } finally {
       setIsSubmitting(false)
+    }
+  }
+
+  const handleForgotSubmit = async (event) => {
+    event.preventDefault()
+    if (forgotBusy || !forgotEmail.trim()) return
+    setForgotBusy(true)
+    try {
+      const res = await forgotPasswordRequest({
+        username: forgotEmail.trim(),
+        catatan: forgotNote.trim(),
+      })
+      setForgotOpen(false)
+      setForgotNote('')
+      showSuccess(res.message, { title: 'Permintaan Terkirim' })
+    } catch (err) {
+      showError(err.message || 'Permintaan reset password gagal dikirim.', { title: 'Permintaan Gagal' })
+    } finally {
+      setForgotBusy(false)
     }
   }
 
@@ -277,9 +303,22 @@ export default function LoginPage({ onLogin, error }) {
           </div>
 
           <div>
-            <label htmlFor="password" className="block text-[11px] font-semibold text-slate-700 mb-1">
-              Password
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label htmlFor="password" className="block text-[11px] font-semibold text-slate-700">
+                Password
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setForgotEmail(username.trim())
+                  setForgotNote('')
+                  setForgotOpen(true)
+                }}
+                className="text-[10.5px] font-semibold text-[#0F5132] hover:text-[#146c43] hover:underline cursor-pointer"
+              >
+                Lupa password?
+              </button>
+            </div>
             <div className="relative">
               <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 pointer-events-none">
                 <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -363,6 +402,89 @@ export default function LoginPage({ onLogin, error }) {
           </div>
         </div>
       </section>
+
+      {forgotOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[3px]"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !forgotBusy) setForgotOpen(false)
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="forgot-title"
+            className="w-full max-w-[360px] rounded-2xl border border-emerald-200/70 bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-center gap-2.5 mb-3">
+              <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 text-[#0F5132] flex items-center justify-center shrink-0">
+                <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+              </div>
+              <div>
+                <h2 id="forgot-title" className="text-[15px] font-bold text-slate-900 leading-tight">
+                  Lupa Password?
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Superadmin akan mengirim password sementara ke email Anda.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleForgotSubmit} className="space-y-3 mt-4">
+              <div>
+                <label htmlFor="forgot-email" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Email Akun Terdaftar *
+                </label>
+                <input
+                  id="forgot-email"
+                  type="email"
+                  value={forgotEmail}
+                  onChange={(e) => setForgotEmail(e.target.value)}
+                  placeholder="contoh: nama@gmail.com"
+                  required
+                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 bg-slate-50/80 text-xs text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#0F5132] focus:outline-none focus:ring-3 focus:ring-[#0F5132]/15"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="forgot-note" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Catatan (opsional)
+                </label>
+                <input
+                  id="forgot-note"
+                  type="text"
+                  value={forgotNote}
+                  onChange={(e) => setForgotNote(e.target.value)}
+                  placeholder="Misal: Lupa password setelah ganti perangkat"
+                  maxLength={300}
+                  className="w-full h-9.5 px-3 rounded-xl border border-slate-200 bg-slate-50/80 text-xs text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#0F5132] focus:outline-none focus:ring-3 focus:ring-[#0F5132]/15"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={forgotBusy}
+                  onClick={() => setForgotOpen(false)}
+                  className="h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11.5px] font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={forgotBusy}
+                  className="h-9 px-4 rounded-xl bg-[#0F5132] hover:bg-[#146c43] text-white text-[11.5px] font-semibold shadow-sm cursor-pointer disabled:opacity-60"
+                >
+                  {forgotBusy ? 'Mengirim...' : 'Kirim Permintaan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </main>
   )
 }

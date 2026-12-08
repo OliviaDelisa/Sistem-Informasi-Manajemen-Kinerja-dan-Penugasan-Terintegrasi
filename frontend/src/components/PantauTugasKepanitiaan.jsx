@@ -96,7 +96,7 @@ export default function PantauTugasKepanitiaan({ idKepanitiaan, userId, anggota 
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto">
         <div className="px-4 py-3 text-sm font-bold text-slate-800 border-b border-slate-100">Progres per Anggota</div>
         <table className="w-full min-w-[640px] text-left text-xs">
-          <thead className="bg-slate-50/80 border-b border-slate-200/70 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
+          <thead className="bg-emerald-50/85 border-b border-emerald-200/80 text-[#0F5132] font-bold uppercase tracking-wider text-[11px]">
             <tr>
               <th className="px-4 py-3.5">Anggota</th>
               <th className="px-4 py-3.5">Peran</th>
@@ -127,7 +127,7 @@ export default function PantauTugasKepanitiaan({ idKepanitiaan, userId, anggota 
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto">
         <div className="px-4 py-3 text-sm font-bold text-slate-800 border-b border-slate-100">Daftar Tugas ({tugas.length})</div>
         <table className="w-full min-w-[900px] text-left text-xs">
-          <thead className="bg-slate-50/80 border-b border-slate-200/70 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
+          <thead className="bg-emerald-50/85 border-b border-emerald-200/80 text-[#0F5132] font-bold uppercase tracking-wider text-[11px]">
             <tr>
               <th className="px-4 py-3.5">Penerima</th>
               <th className="px-4 py-3.5">Tugas</th>

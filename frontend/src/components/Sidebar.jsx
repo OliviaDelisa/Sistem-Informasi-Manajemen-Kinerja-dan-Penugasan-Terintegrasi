@@ -34,16 +34,6 @@ export default function Sidebar({ role, collapsed, setCollapsed, activeMenu, set
           )}
         </div>
 
-        {/* Role Pill */}
-        {!collapsed && (
-          <div className="px-3.5 pt-3 pb-1">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 border border-white/12 text-emerald-100 text-[9.5px] font-bold tracking-wider uppercase">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-              <span>{role.label || 'Superadmin'}</span>
-            </span>
-          </div>
-        )}
-
         {/* Navigation */}
         <nav className="p-2.5 flex flex-col gap-0.5">
           {!collapsed && (

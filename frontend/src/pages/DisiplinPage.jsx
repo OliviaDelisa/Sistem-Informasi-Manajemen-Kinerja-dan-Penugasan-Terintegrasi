@@ -1,3 +1,4 @@
+import { useNotification } from '../context/NotificationContext';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   fetchDaftarDisiplin,
@@ -25,7 +26,8 @@ export default function DisiplinPage({ user }) {
   const [pegawaiList, setPegawaiList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [banner, setBanner] = useState('');
+  const { showSuccess } = useNotification();
+  const setBanner = (msg) => { if (msg) showSuccess(msg); };
 
   // Filter
   const [filterPegawai, setFilterPegawai] = useState('');
@@ -151,14 +153,6 @@ export default function DisiplinPage({ user }) {
         </button>
       </div>
 
-      {banner && (
-        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-[#0F5132] text-sm font-semibold flex items-center justify-between">
-          <span>✓ {banner}</span>
-          <button type="button" onClick={() => setBanner('')} className="text-xs font-bold cursor-pointer">
-            Tutup
-          </button>
-        </div>
-      )}
 
       {error && (
         <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm font-medium flex items-center justify-between">
@@ -216,7 +210,7 @@ export default function DisiplinPage({ user }) {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="bg-gray-50 text-left text-xs font-bold text-gray-500 uppercase border-b border-gray-200">
+              <thead className="bg-emerald-50/85 text-left text-[11px] font-bold text-[#0F5132] uppercase tracking-wider border-b border-emerald-200/80">
                 <tr>
                   <th className="px-5 py-3.5">Tanggal</th>
                   <th className="px-4 py-3.5">Pegawai</th>

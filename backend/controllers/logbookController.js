@@ -1,4 +1,6 @@
 const logbookModel = require("../models/logbookModel");
+const db = require("../config/database");
+const emailService = require("../services/emailService");
 const fs = require("fs/promises");
 
 async function listLogbooks(req, res) {
@@ -115,6 +117,9 @@ async function createLogbook(req, res) {
             nomorSk,
             uraian,
             target,
+            hasil: req.body.hasil,
+            kuantitas: req.body.kuantitas,
+            satuanKuantitas: req.body.satuanKuantitas || req.body.satuan,
             berkasNama,
             berkasUkuran,
             jenisBerkas,
@@ -185,14 +190,20 @@ async function getSubordinates(req, res) {
 
 async function getDekanAssignedLogbooks(req, res) {
     try {
-        const supervisorId = req.query.supervisorId || req.query.idPengguna;
+        const supervisorId = req.query.supervisorId || req.query.idPengguna || req.query.userId;
         if (!supervisorId) {
             return res.status(400).json({ success: false, message: "ID Dekan/Wakil Dekan wajib disertakan." });
         }
-        const data = await logbookModel.getDekanAssignedLogbooks(supervisorId);
-        return res.json({ success: true, data });
+        const filters = {
+            role: req.query.role,
+            periode: req.query.periode,
+            tanggal: req.query.tanggal,
+            search: req.query.search,
+        };
+        const data = await logbookModel.getDekanAssignedLogbooks(supervisorId, filters);
+        return res.json({ success: true, readOnly: true, data });
     } catch (error) {
-        console.error("Gagal mengambil logbook dalam kewenangan Dekanat:", error);
+        console.error("Gagal mengambil logbook monitoring Dekanat:", error);
         return res.status(error.statusCode || 500).json({ success: false, message: error.message });
     }
 }
@@ -262,6 +273,30 @@ async function reviewSubordinateLogbook(req, res) {
             : (action === 'simpan_catatan' || action === 'catatan')
             ? 'disimpan catatan evaluasinya'
             : 'diminta revisi';
+
+        // Notifikasi email hasil review/validasi/revisi logbook ke pemilik (non-blocking, fail-safe)
+        (async () => {
+            const [[row]] = await db.execute(
+                `SELECT l.judul, l.uraian, p.nama AS owner_name, p.username AS owner_email
+                 FROM logbook l
+                 INNER JOIN pengguna p ON p.id_pengguna = l.id_pengguna
+                 WHERE l.id_logbook = ? LIMIT 1`,
+                [idLogbook]
+            );
+            const [[reviewer]] = await db.execute("SELECT nama FROM pengguna WHERE id_pengguna = ? LIMIT 1", [reviewerId]);
+            if (row) {
+                emailService.sendLogbookReviewEmail({
+                    to: row.owner_email,
+                    ownerName: row.owner_name,
+                    reviewerName: reviewer?.nama || "Atasan",
+                    action,
+                    judul: row.judul || row.uraian || `Logbook #${idLogbook}`,
+                    catatan: catatanRevisi || komentar || "",
+                    tenggatRevisi,
+                });
+            }
+        })().catch(() => {});
+
         return res.json({
             success: true,
             message: `Logbook milik ${result.namaBawahan} berhasil ${actionText}.`,
@@ -325,10 +360,172 @@ async function getLogbookEvidence(req, res) {
     }
 }
 
+async function getDailyWorksheet(req, res) {
+    try {
+        const userId = req.query.targetUserId || req.user?.id_pengguna || req.query.userId || req.query.idPengguna;
+        const tanggal = req.query.tanggal || new Date().toISOString().slice(0, 10);
+        if (!userId) {
+            return res.status(400).json({ success: false, message: "ID Pengguna wajib disertakan." });
+        }
+        const data = await logbookModel.getDailyWorksheet(userId, tanggal);
+        return res.json({ success: true, data });
+    } catch (error) {
+        console.error("Gagal memuat worksheet harian:", error);
+        return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    }
+}
+
+async function reviewDailyWorksheet(req, res) {
+    try {
+        const reviewerId = req.user?.id_pengguna || req.body.idSupervisor;
+        const { idPengguna, tanggal, action, catatanRevisi, aspekRevisi, tenggatRevisi, komentar } = req.body;
+        const result = await logbookModel.reviewDailyWorksheet({
+            idPengguna,
+            tanggal,
+            idSupervisor: reviewerId,
+            action,
+            catatanRevisi,
+            aspekRevisi,
+            tenggatRevisi,
+            komentar,
+        });
+
+        emailService.sendLogbookReviewEmail({
+            to: result.ownerEmail,
+            ownerName: result.ownerName,
+            reviewerName: result.reviewerName,
+            action: result.action,
+            judul: `Worksheet Harian (${result.tanggal} · ${result.affectedCount} kegiatan)`,
+            catatan: catatanRevisi || komentar || "",
+            tenggatRevisi,
+        });
+
+        return res.json({
+            success: true,
+            message: result.action === "revisi"
+                ? `Worksheet tanggal ${result.tanggal} (${result.affectedCount} item) dikembalikan untuk revisi.`
+                : `Worksheet tanggal ${result.tanggal} (${result.affectedCount} item) berhasil divalidasi.`,
+            data: result,
+        });
+    } catch (error) {
+        console.error("Gagal memproses validasi worksheet harian:", error);
+        return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    }
+}
+
+async function saveWorksheetItem(req, res) {
+    try {
+        const ownerId = req.user?.id_pengguna || req.body.idPengguna;
+        if (!ownerId) {
+            return res.status(400).json({ success: false, message: "ID Pengguna wajib disertakan." });
+        }
+        const {
+            idLogbook, tglKegiatan, waktu, kategori, idTupoksi, idPenugasan,
+            sumberPenugasanTambahan, judul, uraian, target, hasil,
+            kuantitas, satuanKuantitas, satuan,
+            berkasNama, berkasUkuran, jenisBerkas, berkasDataBase64, keteranganEviden,
+        } = req.body;
+
+        if (!idLogbook && (!tglKegiatan || !judul?.trim() || !uraian?.trim())) {
+            return res.status(400).json({
+                success: false,
+                message: "Tanggal, judul/nama tugas, dan uraian kegiatan wajib diisi.",
+            });
+        }
+        if (kategori && kategori === "Kepanitiaan") {
+            return res.status(400).json({
+                success: false,
+                message: "Logbook Kepanitiaan dicatat pada modul Logbook Kepanitiaan.",
+            });
+        }
+
+        const result = await logbookModel.saveWorksheetItem({
+            idPengguna: ownerId,
+            idLogbook,
+            tglKegiatan,
+            waktu: waktu || "08:00 - 16:00",
+            kategori: kategori || (idPenugasan ? "Penugasan Tambahan" : "Penugasan Tupoksi"),
+            idTupoksi,
+            idPenugasan,
+            sumberPenugasanTambahan,
+            judul,
+            uraian,
+            target,
+            hasil,
+            kuantitas,
+            satuanKuantitas: satuanKuantitas || satuan,
+            berkasNama,
+            berkasUkuran,
+            jenisBerkas,
+            berkasDataBase64,
+            keteranganEviden,
+        });
+
+        return res.status(idLogbook ? 200 : 201).json({
+            success: true,
+            message: idLogbook
+                ? "Item worksheet harian berhasil diperbarui."
+                : "Item worksheet harian berhasil disimpan.",
+            id: result.idLogbook,
+        });
+    } catch (error) {
+        console.error("Gagal menyimpan item worksheet:", error);
+        return res.status(error.statusCode || 500).json({
+            success: false,
+            message: error.message || "Gagal menyimpan item worksheet harian.",
+        });
+    }
+}
+
+async function getMyCommitteeLogbooks(req, res) {
+    try {
+        const userId = req.user?.id_pengguna || req.query.userId;
+        if (!userId) {
+            return res.status(400).json({ success: false, message: "ID Pengguna wajib disertakan." });
+        }
+        const data = await logbookModel.getMyCommitteeLogbooks(userId);
+        return res.json({ success: true, data });
+    } catch (error) {
+        console.error("Gagal memuat logbook kepanitiaan pengguna:", error);
+        return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    }
+}
+
+async function uploadCommitteeEvidence(req, res) {
+    try {
+        const userId = req.user?.id_pengguna || req.body.idPengguna;
+        const idLogbook = Number(req.params.id);
+        if (!userId || !idLogbook) {
+            return res.status(400).json({ success: false, message: "ID logbook dan pengguna wajib disertakan." });
+        }
+        const result = await logbookModel.uploadCommitteeLogbookEvidence({
+            idLogbook,
+            idPengguna: userId,
+            hasil: req.body.hasil,
+            berkasDataBase64: req.body.berkasDataBase64,
+            jenisBerkas: req.body.jenisBerkas,
+            berkasNama: req.body.berkasNama,
+        });
+        return res.json({
+            success: true,
+            message: "Bukti dan pembaruan logbook kepanitiaan berhasil disimpan.",
+            data: result,
+        });
+    } catch (error) {
+        console.error("Gagal mengunggah bukti logbook kepanitiaan:", error);
+        return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    }
+}
+
 module.exports = {
     listLogbooks,
     getSummary,
     createLogbook,
+    getDailyWorksheet,
+    saveWorksheetItem,
+    reviewDailyWorksheet,
+    getMyCommitteeLogbooks,
+    uploadCommitteeEvidence,
     getLogbookAssignments,
     getCommitteeReviewQueue,
     submitRevision,

@@ -1,3 +1,4 @@
+import { useNotification } from '../context/NotificationContext'
 import { useEffect, useMemo, useState } from 'react'
 import AccountForm from '../components/AccountForm'
 import {
@@ -25,7 +26,7 @@ export default function AccountManagementPage({ actorId }) {
   const [roles, setRoles] = useState([])
   const [showForm, setShowForm] = useState(false)
   const [editingUser, setEditingUser] = useState(null)
-  const [message, setMessage] = useState('')
+  const { showSuccess, showError } = useNotification()
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState('all')
   const [unitFilter, setUnitFilter] = useState('all')
@@ -40,8 +41,8 @@ export default function AccountManagementPage({ actorId }) {
         setUnits(unitPayload.units || [])
         setPositions(positionPayload.positions || [])
       })
-      .catch((error) => setMessage(error.message))
-  }, [])
+      .catch((error) => showError(error.message))
+  }, [showError])
 
   const filteredUsers = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -73,18 +74,18 @@ export default function AccountManagementPage({ actorId }) {
           idJabatan: Number(form.idJabatan),
           statusAkun: form.statusAkun,
         }, actorId)
-        setMessage('Akun berhasil diperbarui.')
+        showSuccess('Akun berhasil diperbarui.')
       } else {
         setTemporaryCredential(null)
         await createUser(form, actorId)
         setTemporaryCredential({ username: form.username, password: form.password })
-        setMessage('Akun berhasil ditambahkan.')
+        showSuccess('Akun berhasil ditambahkan.')
       }
       setShowForm(false)
       setEditingUser(null)
       await refreshUsers()
     } catch (error) {
-      setMessage(error.message)
+      showError(error.message)
       throw error
     }
   }
@@ -94,9 +95,9 @@ export default function AccountManagementPage({ actorId }) {
     try {
       const result = await resetUserPassword(user.id_pengguna, actorId)
       setTemporaryCredential({ username: user.username, password: result.temporaryPassword })
-      setMessage(`Password sementara ${user.nama} dibuat. Salin sekarang karena hanya ditampilkan sekali.`)
+      showSuccess(`Password sementara ${user.nama} berhasil dibuat dan notifikasi dikirim ke email pengguna. Salin sekarang karena hanya ditampilkan sekali.`, { title: 'Reset Password Berhasil' })
     } catch (error) {
-      setMessage(error.message)
+      showError(error.message)
     }
   }
 
@@ -112,7 +113,7 @@ export default function AccountManagementPage({ actorId }) {
 
   const formValues = editingUser ? {
     nama: editingUser.nama,
-    username: editingUser.username.replace('@unand.ac.id', ''),
+    username: editingUser.username,
     password: '',
     jenisPengguna: editingUser.jenis_pengguna,
     nidn: editingUser.nidn || '',
@@ -131,7 +132,6 @@ export default function AccountManagementPage({ actorId }) {
         <button className="primary-button page-action" onClick={openCreateForm}>+ Tambah Akun</button>
       </div>
 
-      {message && <div className="page-message">{message}</div>}
 
       <div className="toolbar-panel">
         <input
@@ -156,7 +156,7 @@ export default function AccountManagementPage({ actorId }) {
 
       {temporaryCredential && <div className="org-temporary-password" role="status">
         <div><strong>Password sementara — salin sekarang</strong><span>{temporaryCredential.username} · {temporaryCredential.password}</span><small>Ini hanya ditampilkan satu kali. Pengguna wajib menggantinya saat masuk.</small></div>
-        <button type="button" className="outline-button" onClick={() => navigator.clipboard.writeText(temporaryCredential.password).then(() => setMessage('Password disalin.')).catch(() => setMessage('Password tidak dapat disalin dari browser ini.'))}>Salin password</button>
+        <button type="button" className="outline-button" onClick={() => navigator.clipboard.writeText(temporaryCredential.password).then(() => showSuccess('Password disalin ke clipboard.', { autoClose: 1500 })).catch(() => showError('Password tidak dapat disalin dari browser ini.'))}>Salin password</button>
         <button type="button" className="table-action" onClick={() => setTemporaryCredential(null)}>Tutup</button>
       </div>}
 

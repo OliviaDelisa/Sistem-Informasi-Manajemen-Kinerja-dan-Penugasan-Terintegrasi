@@ -1,3 +1,4 @@
+import { useNotification } from '../context/NotificationContext';
 import React, { useState, useEffect, useCallback } from 'react';
 import CreateAssignmentModal from '../components/CreateAssignmentModal';
 import DelegateModal from '../components/DelegateModal';
@@ -49,7 +50,8 @@ export default function PenugasanPimpinan({
   const [tasks, setTasks] = useState([]);
   const [subordinates, setSubordinates] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [banner, setBanner] = useState('');
+  const { showSuccess } = useNotification();
+  const setBanner = (msg) => { if (msg) showSuccess(msg); };
 
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('Semua');
@@ -166,14 +168,6 @@ export default function PenugasanPimpinan({
         </button>
       </div>
 
-      {banner && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[#0F5132] text-xs font-semibold flex items-center justify-between">
-          <span>✓ {banner}</span>
-          <button onClick={() => setBanner('')} className="font-bold hover:underline ml-4 cursor-pointer">
-            Tutup
-          </button>
-        </div>
-      )}
 
       {/* 4 KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -254,7 +248,7 @@ export default function PenugasanPimpinan({
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-slate-50/80 border-b border-slate-200/70 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+              <tr className="bg-emerald-50/85 border-b border-emerald-200/80 text-[11px] font-bold text-[#0F5132] uppercase tracking-wider">
                 <th className="py-3.5 px-5">ID</th>
                 <th className="py-3.5 px-4">Penerima</th>
                 <th className="py-3.5 px-4">Deskripsi</th>

@@ -196,14 +196,14 @@ html:has(.mobile-navigation[open]) {
 }
 
 .table-scroll th {
-  background: #F8FAF9;
-  color: #64748B;
+  background: rgba(236, 253, 245, 0.85);
+  color: #0F5132;
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   padding: 11px 16px;
-  border-bottom: 1px solid #EDF2EF;
+  border-bottom: 1px solid rgba(167, 243, 208, 0.85);
 }
 
 .table-scroll td {

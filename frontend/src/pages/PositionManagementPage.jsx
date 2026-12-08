@@ -1,3 +1,4 @@
+import { useNotification } from '../context/NotificationContext'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   createPosition,
@@ -70,7 +71,7 @@ export default function PositionManagementPage({ actorId }) {
   const [selectedPositionId, setSelectedPositionId] = useState(null)
   const [drawer, setDrawer] = useState('')
   const [editing, setEditing] = useState(null)
-  const [message, setMessage] = useState('')
+  const { showSuccess, showError } = useNotification()
   const [formError, setFormError] = useState('')
   const [busy, setBusy] = useState(false)
   const [unitForm, setUnitForm] = useState({ namaUnit: '', idInduk: '' })
@@ -93,7 +94,7 @@ export default function PositionManagementPage({ actorId }) {
   }, [])
 
   useEffect(() => {
-    Promise.resolve().then(loadData).catch((error) => setMessage(error.message))
+    Promise.resolve().then(loadData).catch((error) => showError(error.message))
   }, [loadData])
 
   const selectedPosition = useMemo(
@@ -134,7 +135,7 @@ export default function PositionManagementPage({ actorId }) {
       else await createUnit(payload, actorId)
       await loadData()
       setDrawer('')
-      setMessage(editing ? 'Unit kerja berhasil diperbarui.' : 'Unit kerja berhasil ditambahkan.')
+      showSuccess(editing ? 'Unit kerja berhasil diperbarui.' : 'Unit kerja berhasil ditambahkan.')
     } catch (error) {
       setFormError(error.message)
     } finally {
@@ -170,7 +171,7 @@ export default function PositionManagementPage({ actorId }) {
       await loadData()
       if (response.position?.untuk_jenis === 'tendik') setSelectedPositionId(response.position.id_jabatan)
       setDrawer('')
-      setMessage(editing ? 'Jabatan berhasil diperbarui.' : 'Jabatan berhasil ditambahkan.')
+      showSuccess(editing ? 'Jabatan berhasil diperbarui.' : 'Jabatan berhasil ditambahkan.')
     } catch (error) {
       setFormError(error.message)
     } finally {
@@ -188,7 +189,7 @@ export default function PositionManagementPage({ actorId }) {
       await setUnitActive(unit.id_unit, nextActive, actorId)
       await loadData()
     } catch (error) {
-      setMessage(error.message)
+      showError(error.message)
     }
   }
 
@@ -201,7 +202,7 @@ export default function PositionManagementPage({ actorId }) {
       await setPositionActive(position.id_jabatan, nextActive, actorId)
       await loadData()
     } catch (error) {
-      setMessage(error.message)
+      showError(error.message)
     }
   }
 
@@ -213,7 +214,7 @@ export default function PositionManagementPage({ actorId }) {
       setNewTupoksi('')
       await loadData()
     } catch (error) {
-      setMessage(error.message)
+      showError(error.message)
     }
   }
 
@@ -223,7 +224,7 @@ export default function PositionManagementPage({ actorId }) {
       setEditingTupoksiId(null)
       await loadData()
     } catch (error) {
-      setMessage(error.message)
+      showError(error.message)
     }
   }
 
@@ -235,7 +236,7 @@ export default function PositionManagementPage({ actorId }) {
       await setTupoksiActive(item.id_tupoksi, !item.aktif, actorId)
       await loadData()
     } catch (error) {
-      setMessage(error.message)
+      showError(error.message)
     }
   }
 
@@ -266,7 +267,6 @@ export default function PositionManagementPage({ actorId }) {
         <h1>Jabatan, Unit Kerja &amp; Tupoksi</h1>
       </div>
 
-      {message && <div className="page-message" role="status">{message}<button type="button" onClick={() => setMessage('')}>Tutup</button></div>}
 
       <div className="org-tabs" role="tablist" aria-label="Pengelolaan organisasi">
         {tabs.map((item) => (

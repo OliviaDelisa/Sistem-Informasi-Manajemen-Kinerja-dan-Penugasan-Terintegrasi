@@ -3,6 +3,8 @@ const path = require("path");
 const crypto = require("crypto");
 const db = require("../config/database");
 const kepanitiaanModel = require("../models/kepanitiaanModel");
+const logbookModel = require("../models/logbookModel");
+const emailService = require("../services/emailService");
 
 const ROLE_SUPERADMIN = "Superadmin";
 const ROLE_DEKAN = "Dekan / Wakil Dekan";
@@ -99,6 +101,24 @@ async function tambahAnggota(req, res) {
         }
 
         await kepanitiaanModel.addMember({ idKepanitiaan, idPengguna: idAnggota, peran, idPengundang: admin.id_pengguna });
+
+        // Notifikasi email undangan kepanitiaan ke anggota baru (non-blocking, fail-safe)
+        (async () => {
+            const [[member]] = await db.execute("SELECT nama, username FROM pengguna WHERE id_pengguna = ? LIMIT 1", [idAnggota]);
+            const [[k]] = await db.execute("SELECT nama_kegiatan, periode_mulai, periode_selesai FROM kepanitiaan WHERE id_kepanitiaan = ? LIMIT 1", [idKepanitiaan]);
+            if (member && k) {
+                emailService.sendCommitteeInvitationEmail({
+                    to: member.username,
+                    recipientName: member.nama,
+                    committeeName: k.nama_kegiatan,
+                    peran,
+                    periodeMulai: k.periode_mulai,
+                    periodeSelesai: k.periode_selesai,
+                    inviterName: admin.nama,
+                });
+            }
+        })().catch(() => {});
+
         res.status(201).json({
             success: true,
             message: "Anggota berhasil diundang. Menunggu respons anggota.",
@@ -210,6 +230,29 @@ async function create(req, res) {
             namaKegiatan, periodeMulai, periodeSelesai, dasarPenugasan,
             idPembuat: creator.id_pengguna, berkas: berkasInfo, anggota,
         });
+
+        // Notifikasi email undangan ke seluruh anggota kepanitiaan (non-blocking, fail-safe)
+        (async () => {
+            const ids = anggota.map((a) => a.idPengguna);
+            const placeholders = ids.map(() => "?").join(",");
+            const [users] = await db.execute(`SELECT id_pengguna, nama, username FROM pengguna WHERE id_pengguna IN (${placeholders})`, ids);
+            const userMap = new Map(users.map((u) => [Number(u.id_pengguna), u]));
+            for (const member of anggota) {
+                const u = userMap.get(Number(member.idPengguna));
+                if (u) {
+                    emailService.sendCommitteeInvitationEmail({
+                        to: u.username,
+                        recipientName: u.nama,
+                        committeeName: namaKegiatan,
+                        peran: member.peran,
+                        periodeMulai,
+                        periodeSelesai,
+                        inviterName: creator.nama,
+                    });
+                }
+            }
+        })().catch(() => {});
+
         res.status(201).json({ success: true, message: "Kepanitiaan berhasil dibuat.", data: { id } });
     } catch (error) {
         if (savedPath) await fs.unlink(savedPath).catch(() => {});
@@ -315,6 +358,29 @@ async function responSaya(req, res) {
             idKepanitiaan: id, idPengguna: user.id_pengguna, status, alasan,
         });
         if (!changed) throw httpError(409, "Anda sudah merespons penugasan ini.");
+
+        // Notifikasi email respons anggota ke pembuat kepanitiaan (non-blocking, fail-safe)
+        (async () => {
+            const [[row]] = await db.execute(
+                `SELECT k.nama_kegiatan, p.nama AS nama_pembuat, p.username AS email_pembuat
+                 FROM kepanitiaan k
+                 INNER JOIN pengguna p ON p.id_pengguna = k.id_pembuat
+                 WHERE k.id_kepanitiaan = ? LIMIT 1`,
+                [id]
+            );
+            if (row) {
+                emailService.sendCommitteeResponseEmail({
+                    to: row.email_pembuat,
+                    creatorName: row.nama_pembuat,
+                    memberName: user.nama,
+                    committeeName: row.nama_kegiatan,
+                    peran: saya.peran,
+                    status,
+                    alasan,
+                });
+            }
+        })().catch(() => {});
+
         res.json({
             success: true,
             message: status === "diterima" ? "Penugasan kepanitiaan diterima." : "Penugasan kepanitiaan ditolak.",
@@ -382,6 +448,25 @@ async function buatTugas(req, res) {
             prioritas,
             tenggat,
         });
+
+        // Notifikasi email tugas kepanitiaan baru ke anggota penerima (non-blocking, fail-safe)
+        (async () => {
+            const [[target]] = await db.execute("SELECT nama, username FROM pengguna WHERE id_pengguna = ? LIMIT 1", [idPenerima]);
+            const [[k]] = await db.execute("SELECT nama_kegiatan FROM kepanitiaan WHERE id_kepanitiaan = ? LIMIT 1", [id]);
+            if (target) {
+                emailService.sendCommitteeTaskEmail({
+                    to: target.username,
+                    recipientName: target.nama,
+                    giverName: user.nama,
+                    committeeName: k?.nama_kegiatan || "Kepanitiaan",
+                    deskripsi,
+                    prioritas,
+                    tenggat,
+                    idTugas,
+                });
+            }
+        })().catch(() => {});
+
         res.status(201).json({
             success: true,
             message: `Tugas berhasil diberikan kepada ${penerima.nama}.`,
@@ -418,10 +503,49 @@ async function updateProgresTugas(req, res) {
             persen,
             catatan,
         });
+
+        // Modul 7 (#73): Auto-sync tugas kepanitiaan 100% ke Logbook Kepanitiaan
+        let syncedLogbook = null;
+        if (hasil.status === "Selesai") {
+            const bukti = req.body?.berkasDataBase64 && req.body?.jenisBerkas
+                ? {
+                    berkasDataBase64: req.body.berkasDataBase64,
+                    jenisBerkas: req.body.jenisBerkas,
+                    berkasNama: req.body.berkasNama,
+                    keteranganEviden: catatan || tugas.deskripsi,
+                }
+                : null;
+            syncedLogbook = await logbookModel.syncCompletedCommitteeTaskToLogbook({
+                idKepanitiaan: id,
+                idTugas,
+                idPengguna: user.id_pengguna,
+                catatanProgres: catatan,
+                bukti,
+            });
+        }
+
+        // Notifikasi email tugas kepanitiaan selesai ke pemberi tugas / Ketua (non-blocking, fail-safe)
+        if (hasil.status === "Selesai" && tugas.idPemberi) {
+            (async () => {
+                const [[giver]] = await db.execute("SELECT nama, username FROM pengguna WHERE id_pengguna = ? LIMIT 1", [tugas.idPemberi]);
+                if (giver) {
+                    emailService.sendTaskCompletedEmail({
+                        to: giver.username,
+                        giverName: giver.nama,
+                        recipientName: user.nama,
+                        deskripsi: tugas.deskripsi,
+                        idPenugasan: idTugas,
+                    });
+                }
+            })().catch(() => {});
+        }
+
         res.json({
             success: true,
-            message: hasil.status === "Selesai" ? "Tugas ditandai selesai." : "Progres berhasil diperbarui.",
-            data: hasil,
+            message: hasil.status === "Selesai"
+                ? "Tugas ditandai selesai (100%) dan otomatis tercatat ke Logbook Kepanitiaan."
+                : "Progres berhasil diperbarui.",
+            data: { ...hasil, syncedLogbookId: syncedLogbook?.idLogbook || null },
         });
     } catch (error) {
         sendError(res, error);

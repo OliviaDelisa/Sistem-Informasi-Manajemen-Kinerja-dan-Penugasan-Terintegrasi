@@ -34,3 +34,7 @@ export async function loginRequest(credentials) {
 export async function changePasswordRequest({ idPengguna, passwordSaatIni, passwordBaru }) {
   return postAuth('/auth/change-password', { idPengguna, passwordSaatIni, passwordBaru }, 'Password tidak dapat diperbarui')
 }
+
+export async function forgotPasswordRequest({ username, catatan }) {
+  return postAuth('/auth/forgot-password', { username, catatan }, 'Permintaan reset password gagal dikirim')
+}

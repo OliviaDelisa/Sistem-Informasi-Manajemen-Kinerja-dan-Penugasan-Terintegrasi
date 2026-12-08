@@ -1,4 +1,7 @@
+const fs = require("fs/promises");
 const db = require("../config/database");
+const emailService = require("../services/emailService");
+const logbookModel = require("../models/logbookModel");
 
 // Helper: ambil informasi lengkap pengguna beserta role & jabatan
 async function getUserInfo(connection, userId) {
@@ -213,6 +216,21 @@ async function createPenugasan(req, res) {
         );
 
         await connection.commit();
+
+        // Notifikasi email (non-blocking, fail-safe)
+        const recipient = allowedSubordinates.find((sub) => Number(sub.id_pengguna) === id_penerima);
+        if (recipient) {
+            emailService.sendTaskAssignmentEmail({
+                to: recipient.username,
+                recipientName: recipient.nama,
+                giverName: `${giver.nama} (${giver.nama_jabatan})`,
+                deskripsi,
+                prioritas,
+                tenggat,
+                idPenugasan: newId
+            });
+        }
+
         return res.status(201).json({
             message: "Penugasan berhasil dibuat.",
             id_penugasan: newId
@@ -360,6 +378,23 @@ async function cancelPenugasan(req, res) {
         );
 
         await connection.commit();
+
+        // Notifikasi email pembatalan penugasan ke penerima (non-blocking, fail-safe)
+        (async () => {
+            const [[recipient]] = await db.execute("SELECT nama, username FROM pengguna WHERE id_pengguna = ? LIMIT 1", [existing.id_penerima]);
+            const [[actor]] = await db.execute("SELECT nama FROM pengguna WHERE id_pengguna = ? LIMIT 1", [actorId]);
+            if (recipient) {
+                emailService.sendTaskCancelledEmail({
+                    to: recipient.username,
+                    recipientName: recipient.nama,
+                    giverName: actor?.nama || "Pemberi Tugas",
+                    deskripsi: existing.deskripsi,
+                    alasanPembatalan: alasan_pembatalan,
+                    idPenugasan: id_penugasan
+                });
+            }
+        })().catch(() => {});
+
         return res.json({ message: "Penugasan berhasil dibatalkan." });
     } catch (error) {
         await connection.rollback();
@@ -485,6 +520,19 @@ async function delegatePenugasan(req, res) {
         );
 
         await connection.commit();
+
+        // Notifikasi email delegasi masuk (non-blocking, fail-safe)
+        emailService.sendTaskAssignmentEmail({
+            to: targetSub.username,
+            recipientName: targetSub.nama,
+            giverName: `${delegator.nama} (${delegator.nama_jabatan})`,
+            deskripsi: `${parentTask.deskripsi}${alasan_delegasi ? ` — Instruksi: ${alasan_delegasi}` : ""}`,
+            prioritas: parentTask.prioritas,
+            tenggat,
+            idPenugasan: childId,
+            isDelegation: true
+        });
+
         return res.status(201).json({
             message: `Penugasan berhasil didelegasikan kepada ${targetSub.nama}.`,
             id_penugasan_baru: childId
@@ -575,6 +623,24 @@ async function respondPenugasan(req, res) {
         );
 
         await connection.commit();
+
+        // Notifikasi email respons (Terima/Tolak) ke pemberi tugas (non-blocking, fail-safe)
+        (async () => {
+            const [[giver]] = await db.execute("SELECT nama, username FROM pengguna WHERE id_pengguna = ? LIMIT 1", [task.id_pemberi]);
+            const [[recipient]] = await db.execute("SELECT nama FROM pengguna WHERE id_pengguna = ? LIMIT 1", [actorId]);
+            if (giver) {
+                emailService.sendTaskResponseEmail({
+                    to: giver.username,
+                    giverName: giver.nama,
+                    recipientName: recipient?.nama || "Penerima Tugas",
+                    deskripsi: task.deskripsi,
+                    keputusan,
+                    alasanPenolakan: alasan_penolakan,
+                    idPenugasan: id_penugasan
+                });
+            }
+        })().catch(() => {});
+
         return res.json({
             message: keputusan === "Terima" ? "Penugasan berhasil diterima." : "Penugasan telah ditolak.",
             status: statusBaru
@@ -602,11 +668,22 @@ async function updateProgresPenugasan(req, res) {
     if (!["Dikerjakan", "Selesai"].includes(status)) {
         return res.status(400).json({ message: "Status progres harus bernilai 'Dikerjakan' atau 'Selesai'." });
     }
-    if (status === "Selesai") {
+    if (status === "Selesai" || persen_progres === 100) {
+        status = "Selesai";
         persen_progres = 100;
     }
 
+    const buktiPayload = req.body.berkasDataBase64 && req.body.jenisBerkas
+        ? {
+            berkasDataBase64: req.body.berkasDataBase64,
+            jenisBerkas: req.body.jenisBerkas,
+            berkasNama: req.body.berkasNama || `bukti-penugasan-${id_penugasan}`,
+            keteranganEviden: req.body.keteranganEviden || catatan_progres,
+        }
+        : null;
+
     const connection = await db.getConnection();
+    let syncedEvidencePath = null;
     try {
         await connection.beginTransaction();
 
@@ -673,16 +750,49 @@ async function updateProgresPenugasan(req, res) {
             ]
         );
 
+        let logbookSync = null;
+        if (status === "Selesai") {
+            logbookSync = await logbookModel.syncCompletedAssignmentToLogbook(connection, {
+                idPenugasan: id_penugasan,
+                idPengguna: actorId,
+                catatanProgres: catatan_progres,
+                bukti: buktiPayload,
+            });
+            syncedEvidencePath = logbookSync?.savedImagePath || null;
+        }
+
         await connection.commit();
+
+        // Notifikasi email tugas selesai ke pemberi tugas (non-blocking, fail-safe)
+        if (status === "Selesai") {
+            (async () => {
+                const [[giver]] = await db.execute("SELECT nama, username FROM pengguna WHERE id_pengguna = ? LIMIT 1", [task.id_pemberi]);
+                const [[recipient]] = await db.execute("SELECT nama FROM pengguna WHERE id_pengguna = ? LIMIT 1", [actorId]);
+                if (giver) {
+                    emailService.sendTaskCompletedEmail({
+                        to: giver.username,
+                        giverName: giver.nama,
+                        recipientName: recipient?.nama || "Penerima Tugas",
+                        deskripsi: task.deskripsi,
+                        idPenugasan: id_penugasan
+                    });
+                }
+            })().catch(() => {});
+        }
+
         return res.json({
-            message: "Status dan progres pekerjaan berhasil diperbarui.",
+            message: status === "Selesai" && logbookSync?.synced
+                ? "Penugasan selesai (100%) dan otomatis tercatat ke Logbook Kegiatan hari ini."
+                : "Status dan progres pekerjaan berhasil diperbarui.",
             status,
-            persen_progres
+            persen_progres,
+            syncedLogbookId: logbookSync?.idLogbook || null,
         });
     } catch (error) {
         await connection.rollback();
+        if (syncedEvidencePath) await fs.unlink(syncedEvidencePath).catch(() => {});
         console.error("Gagal memperbarui progres penugasan:", error);
-        return res.status(500).json({ message: "Gagal memperbarui progres penugasan." });
+        return res.status(error.statusCode || 500).json({ message: error.message || "Gagal memperbarui progres penugasan." });
     } finally {
         connection.release();
     }

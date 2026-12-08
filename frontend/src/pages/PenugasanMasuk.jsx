@@ -1,3 +1,4 @@
+import { useNotification } from '../context/NotificationContext';
 import React, { useState, useEffect, useCallback } from 'react';
 import DelegateModal from '../components/DelegateModal';
 import RejectAssignmentModal from '../components/RejectAssignmentModal';
@@ -43,7 +44,8 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
   const [tasks, setTasks] = useState([]);
   const [subordinates, setSubordinates] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [banner, setBanner] = useState('');
+  const { showSuccess, showError } = useNotification();
+  const setBanner = (msg) => { if (msg) showSuccess(msg); };
 
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('Semua');
@@ -100,7 +102,7 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
       setBanner(`Penugasan #PN-${String(task.id_penugasan).padStart(3, '0')} diterima.`);
       await loadData();
     } catch (err) {
-      alert(err.message);
+      showError(err.message);
     }
   };
 
@@ -127,11 +129,14 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
 
   const handleUpdateProgress = async (idPenugasan, payload) => {
     const uid = user?.id;
-    await updateProgresPenugasanApi(idPenugasan, {
+    const res = await updateProgresPenugasanApi(idPenugasan, {
       ...payload,
       id_pengguna: uid,
     });
-    setBanner(`Progres #PN-${String(idPenugasan).padStart(3, '0')} diperbarui (${payload.persen_progres}%).`);
+    setBanner(
+      res?.message ||
+      `Progres #PN-${String(idPenugasan).padStart(3, '0')} diperbarui (${payload.persen_progres}%).`
+    );
     await loadData();
   };
 
@@ -143,14 +148,6 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
         </h1>
       </div>
 
-      {banner && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[#0F5132] text-xs font-semibold flex items-center justify-between">
-          <span>✓ {banner}</span>
-          <button onClick={() => setBanner('')} className="font-bold hover:underline ml-4 cursor-pointer">
-            Tutup
-          </button>
-        </div>
-      )}
 
       {/* 3 KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -203,7 +200,7 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-slate-50/80 border-b border-slate-200/70 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+              <tr className="bg-emerald-50/85 border-b border-emerald-200/80 text-[11px] font-bold text-[#0F5132] uppercase tracking-wider">
                 <th className="py-3.5 px-5 w-12">No</th>
                 <th className="py-3.5 px-4">Deskripsi Penugasan</th>
                 <th className="py-3.5 px-4">Pemberi Tugas</th>

@@ -1,3 +1,4 @@
+import { useNotification } from '../context/NotificationContext'
 import { useCallback, useEffect, useState } from 'react'
 import {
   fetchBerkasSayaBlob,
@@ -111,7 +112,8 @@ export default function KepanitiaanSaya({ user, onResponded }) {
   const [saving, setSaving] = useState(false)
   const [actionError, setActionError] = useState('')
   const [sukses, setSukses] = useState(null)
-  const [toast, setToast] = useState('')
+  const { showSuccess } = useNotification()
+  const setToast = (msg) => { if (msg) showSuccess(msg) }
 
   const loadList = useCallback(async () => {
     if (!userId) return
@@ -166,7 +168,6 @@ export default function KepanitiaanSaya({ user, onResponded }) {
       } else {
         setSelectedId(null)
         setToast('Penolakan berhasil dikirim.')
-        setTimeout(() => setToast(''), 3500)
       }
     } catch (err) {
       setActionError(err.message)
@@ -242,7 +243,7 @@ export default function KepanitiaanSaya({ user, onResponded }) {
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto">
               <div className="px-4 py-3 text-sm font-bold text-slate-800 border-b border-slate-100">Daftar Anggota</div>
               <table className="w-full min-w-[680px] text-left text-xs">
-                <thead className="bg-slate-50/80 border-b border-slate-200/70 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
+                <thead className="bg-emerald-50/85 border-b border-emerald-200/80 text-[#0F5132] font-bold uppercase tracking-wider text-[11px]">
                   <tr>
                     <th className="px-4 py-3.5">Nama</th>
                     <th className="px-4 py-3.5">Jabatan / Unit</th>
@@ -318,7 +319,6 @@ export default function KepanitiaanSaya({ user, onResponded }) {
 
   return (
     <div className="p-6 sm:p-8 space-y-6">
-      {toast && <div className="fixed top-6 right-6 z-50 bg-[#0F5132] text-white px-5 py-3 rounded-xl shadow-lg text-sm font-semibold">✓ {toast}</div>}
 
       <div>
         <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">Kepanitiaan</h1>

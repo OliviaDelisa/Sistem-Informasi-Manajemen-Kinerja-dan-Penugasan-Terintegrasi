@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import logoApp from '../assets/logoapp.png';
 
 const MENU_BY_ROLE = {
@@ -6,9 +6,8 @@ const MENU_BY_ROLE = {
     { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
     { id: 'penugasan', label: 'Manajemen Penugasan', icon: 'clipboard' },
     { id: 'riwayat', label: 'Riwayat Penugasan', icon: 'history' },
-    { id: 'logbook', label: 'Validasi Logbook', icon: 'book' },
+    { id: 'logbook', label: 'Monitoring Logbook', icon: 'book' },
     { id: 'kepanitiaan', label: 'Kepanitiaan', icon: 'users' },
-    { id: 'validasi-kepanitiaan', label: 'Logbook Kepanitiaan', icon: 'check-badge' },
     { id: 'rekap', label: 'Rekap Kinerja', icon: 'bar-chart' },
   ],
   kepalaKantor: [
@@ -43,12 +42,8 @@ const MENU_BY_ROLE = {
     { id: 'rekap', label: 'Rekap Kinerja', icon: 'bar-chart' },
   ],
   dosen: [
-    { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
     { id: 'kepanitiaan', label: 'Kepanitiaan', icon: 'users' },
     { id: 'validasi-kepanitiaan', label: 'Logbook Kepanitiaan', icon: 'check-badge' },
-    { id: 'logbook', label: 'Logbook Kegiatan', icon: 'book' },
-    { id: 'riwayat', label: 'Riwayat Penugasan', icon: 'history' },
-    { id: 'rekap', label: 'Rekap Kinerja', icon: 'bar-chart' },
   ],
 };
 
@@ -156,7 +151,6 @@ function MenuIcon({ type }) {
 
 export default function PenugasanSidebar({
   roleKey = 'dekan',
-  userPosition = 'Dekan',
   activeMenu = 'penugasan',
   SubordinateSummary = 0,
   kepanitiaanPending = 0,
@@ -194,16 +188,6 @@ export default function PenugasanSidebar({
           )}
         </div>
 
-        {/* Role Badge */}
-        {!collapsed && (
-          <div className="px-3.5 pt-3 pb-1">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 border border-white/12 text-emerald-100 text-[9.5px] font-bold tracking-wider uppercase max-w-full truncate">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-              <span className="truncate">{roleKey === 'dosen' ? 'Dosen FTI' : userPosition}</span>
-            </span>
-          </div>
-        )}
-
         {/* Navigation */}
         <nav className="p-2.5 flex flex-col gap-0.5">
           {!collapsed && (
@@ -214,7 +198,7 @@ export default function PenugasanSidebar({
           {menuList.map((item) => {
             const isActive = activeMenu === item.id;
             const dynamicBadge =
-              item.id === 'logbook' && ['dekan', 'kepalaKantor', 'kasi'].includes(roleKey)
+              item.id === 'logbook' && ['kepalaKantor', 'kasi'].includes(roleKey)
                 ? numericQueue > 0
                   ? numericQueue
                   : null

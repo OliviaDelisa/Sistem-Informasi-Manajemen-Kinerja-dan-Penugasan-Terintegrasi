@@ -346,6 +346,8 @@ async function findByUserId(idPengguna, filters = {}) {
         SELECT 
             l.id_logbook AS id,
             l.id_pengguna,
+            l.id_tupoksi,
+            l.id_penugasan,
             l.id_kepanitiaan,
             committeeMember.peran AS jabatanKepanitiaan,
             committee.nama_kegiatan AS namaKepanitiaan,
@@ -363,10 +365,16 @@ async function findByUserId(idPengguna, filters = {}) {
             CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(l.hasil), l.hasil, '{}'), '$.__logbookRevisionFields')) = '1'
                  THEN JSON_UNQUOTE(JSON_EXTRACT(l.hasil, '$.hasil'))
                  ELSE COALESCE(l.hasil, l.target, 'Terlaksana') END AS outputShort,
-            CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(l.hasil), l.hasil, '{}'), '$.__logbookRevisionFields')) = '1'
-                 THEN JSON_UNQUOTE(JSON_EXTRACT(l.hasil, '$.kuantitas')) ELSE NULL END AS kuantitas,
-            CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(l.hasil), l.hasil, '{}'), '$.__logbookRevisionFields')) = '1'
-                 THEN JSON_UNQUOTE(JSON_EXTRACT(l.hasil, '$.satuan')) ELSE NULL END AS satuan,
+            COALESCE(
+                l.kuantitas,
+                CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(l.hasil), l.hasil, '{}'), '$.__logbookRevisionFields')) = '1'
+                     THEN JSON_UNQUOTE(JSON_EXTRACT(l.hasil, '$.kuantitas')) ELSE NULL END
+            ) AS kuantitas,
+            COALESCE(
+                l.satuan_kuantitas,
+                CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(l.hasil), l.hasil, '{}'), '$.__logbookRevisionFields')) = '1'
+                     THEN JSON_UNQUOTE(JSON_EXTRACT(l.hasil, '$.satuan')) ELSE NULL END
+            ) AS satuan,
             l.periode,
             l.status,
             CASE 
@@ -421,6 +429,11 @@ async function findByUserId(idPengguna, filters = {}) {
     `;
 
     const params = [Number(idPengguna)];
+
+    // Modul 5 (#67): Logbook Kegiatan hanya menampilkan Tupoksi & Penugasan Reguler/Tambahan (bukan Kepanitiaan)
+    if (filters.includeKepanitiaan !== true) {
+        sql += ` AND l.id_kepanitiaan IS NULL AND LOWER(l.kategori) <> 'kepanitiaan'`;
+    }
 
     const normalizedPeriode = normalizePeriode(filters.periode);
     if (normalizedPeriode) {
@@ -477,6 +490,8 @@ async function getSummary(idPengguna, periode = null) {
             SUM(CASE WHEN status = 'perlu_revisi' THEN 1 ELSE 0 END) AS revisi
         FROM logbook
         WHERE id_pengguna = ?
+          AND id_kepanitiaan IS NULL
+          AND LOWER(kategori) <> 'kepanitiaan'
     `;
     const params = [Number(idPengguna)];
     const normalizedPeriode = normalizePeriode(periode);
@@ -627,8 +642,9 @@ async function getCommitteeReviewQueue(reviewerId) {
         `SELECT l.id_logbook AS id, l.id_pengguna, l.id_kepanitiaan, l.id_peninjau_aktif, l.tgl_kegiatan,
                 DATE_FORMAT(l.tgl_kegiatan, '%Y-%m-%d') AS tglRaw,
                 DATE_FORMAT(l.tgl_kegiatan, '%d %b %Y') AS tanggal,
-                l.periode, l.status, l.judul, l.uraian, l.target, l.hasil,
+                l.periode, l.status, l.judul, l.uraian, l.target, l.hasil, l.nomor_sk AS nomorSk,
                 pemilik.nama AS namaPegawai, k.nama_kegiatan AS namaKepanitiaan,
+                k.dasar_penugasan AS dasarPenugasan,
                 k.periode_mulai, k.periode_selesai, member.peran AS jabatanKepanitiaan,
                 bukti.id_bukti AS berkasId, bukti.nama_berkas AS berkasNama,
                 bukti.jenis_berkas AS berkasJenis
@@ -641,12 +657,12 @@ async function getCommitteeReviewQueue(reviewerId) {
                     ROW_NUMBER() OVER (PARTITION BY id_logbook ORDER BY id_bukti DESC) AS rn
                     FROM bukti_logbook) bukti ON bukti.id_logbook = l.id_logbook AND bukti.rn = 1
          WHERE l.kategori = 'Kepanitiaan'
-           AND ((l.id_peninjau_aktif = ? AND l.status IN ('diajukan', 'direview'))
+           AND ((l.id_peninjau_aktif = ? AND l.status IN ('diajukan', 'direview', 'perlu_revisi'))
                 OR EXISTS (SELECT 1 FROM validasi_logbook history
                            WHERE history.id_logbook = l.id_logbook AND history.id_validator = ?))
            AND member.peran <> 'Ketua'
            AND chair.id_pengguna = ?
-         ORDER BY l.tgl_kegiatan DESC, l.id_logbook DESC`,
+         ORDER BY (l.status IN ('diajukan', 'direview')) DESC, l.tgl_kegiatan DESC, l.id_logbook DESC`,
         [Number(reviewerId), Number(reviewerId), Number(reviewerId)]);
     return rows;
 }
@@ -687,7 +703,7 @@ async function createLogbook(data) {
         if (data.kategori === "Penugasan Tupoksi") {
             const [[selected]] = await connection.execute(
                 `SELECT t.id_tupoksi FROM tupoksi t JOIN pengguna p ON p.id_jabatan = t.id_jabatan
-                 WHERE t.id_tupoksi = ? AND p.id_pengguna = ? AND p.jenis_pengguna = 'tendik' AND t.aktif = TRUE LIMIT 1 FOR UPDATE`,
+                 WHERE t.id_tupoksi = ? AND p.id_pengguna = ? AND t.aktif = TRUE LIMIT 1 FOR UPDATE`,
                 [Number(data.idTupoksi || data.idPenugasan), Number(data.idPengguna)]);
             if (!selected) {
                 const error = new Error("Tupoksi tidak ditemukan atau tidak terhubung dengan jabatan Anda.");
@@ -798,11 +814,19 @@ async function createLogbook(data) {
         }
         const initialStatus = reviewer ? "diajukan" : "divalidasi";
 
+        const parsedKuantitas = data.kuantitas !== undefined && data.kuantitas !== null && String(data.kuantitas).trim() !== ""
+            ? Math.max(0, Math.round(Number(data.kuantitas)))
+            : null;
+        const safeKuantitas = Number.isFinite(parsedKuantitas) ? parsedKuantitas : null;
+        const safeSatuan = data.satuanKuantitas || data.satuan
+            ? String(data.satuanKuantitas || data.satuan).trim().slice(0, 50)
+            : null;
+
         const [result] = await connection.execute(
             `INSERT INTO logbook
                 (id_pengguna, id_tupoksi, id_penugasan, id_kepanitiaan, tgl_kegiatan, waktu, kategori, judul, nomor_sk,
-                 uraian, target, hasil, status, id_peninjau_aktif, tgl_pengajuan)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+                 uraian, target, hasil, kuantitas, satuan_kuantitas, status, id_peninjau_aktif, tgl_pengajuan)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
             [
                 Number(data.idPengguna),
                 assignment.id_tupoksi ?? null,
@@ -810,12 +834,14 @@ async function createLogbook(data) {
                 assignment.id_kepanitiaan ?? null,
                 data.tglKegiatan,
                 data.waktu || "08:00 - 11:00",
-                data.kategori || "Pengajaran",
+                data.kategori || "Penugasan Tupoksi",
                 data.judul,
                 data.nomorSk || null,
                 data.uraian,
                 data.target || null,
                 data.hasil || data.target || null,
+                safeKuantitas,
+                safeSatuan,
                 initialStatus,
                 reviewer?.id_pengguna || null,
             ]
@@ -1200,57 +1226,63 @@ async function seedSampleLogbooks(connection) {
 }
 
 /**
- * Ambil pemilik logbook yang saat ini ditugaskan kepada pemeriksa ini.
+ * Modul 6 (#61): Ambil daftar bawahan yang dapat dipantau/divalidasi oleh atasan.
+ * - Bawahan langsung (1 tingkat di bawah, p.id_atasan = idSupervisor) -> canValidate = true
+ * - Bawahan tidak langsung (misal Tendik di bawah Kasi bagi Kepala Kantor) -> canValidate = false (Read-Only, hanya logbook tervalidasi)
  */
 async function getSubordinates(idSupervisor) {
+    const supId = Number(idSupervisor);
+    const supervisor = await getUserRole(db, supId);
+    if (!supervisor || supervisor.status_akun !== 'aktif') return [];
+
+    // Dekan tidak lagi memvalidasi logbook (#50)
+    if (supervisor.nama_role === 'Dekan / Wakil Dekan') return [];
+
     const sql = `
         SELECT 
             p.id_pengguna,
             p.nama,
             p.username,
             p.nidn,
+            p.id_atasan,
+            CASE WHEN p.id_atasan = ? THEN 1 ELSE 0 END AS can_validate,
             COALESCE(j.nama_jabatan, 'Pegawai') AS nama_jabatan,
             COALESCE(u.nama_unit, 'FTI UNAND') AS nama_unit,
             r.nama_role,
             p.jenis_pengguna,
-            COUNT(l.id_logbook) AS total_logbook,
+            SUM(CASE WHEN l.id_logbook IS NOT NULL AND (p.id_atasan = ? OR l.status = 'divalidasi') THEN 1 ELSE 0 END) AS total_logbook,
             SUM(CASE WHEN l.status = 'divalidasi' THEN 1 ELSE 0 END) AS disahkan,
-            SUM(CASE WHEN l.status IN ('diajukan', 'direview') THEN 1 ELSE 0 END) AS antrean,
-            SUM(CASE WHEN l.status = 'perlu_revisi' THEN 1 ELSE 0 END) AS revisi,
-            SUM(CASE WHEN l.id_peninjau_aktif = ? THEN 1 ELSE 0 END) AS menunggu_validasi
+            SUM(CASE WHEN p.id_atasan = ? AND l.status IN ('diajukan', 'direview') THEN 1 ELSE 0 END) AS antrean,
+            SUM(CASE WHEN p.id_atasan = ? AND l.status = 'perlu_revisi' THEN 1 ELSE 0 END) AS revisi,
+            SUM(CASE WHEN p.id_atasan = ? AND l.status IN ('diajukan', 'direview') THEN 1 ELSE 0 END) AS menunggu_validasi
         FROM pengguna p
         LEFT JOIN jabatan j ON j.id_jabatan = p.id_jabatan
         LEFT JOIN unit_kerja u ON u.id_unit = p.id_unit
-        LEFT JOIN role r ON r.id_role = p.id_role
+        LEFT JOIN \`role\` r ON r.id_role = p.id_role
         LEFT JOIN logbook l ON l.id_pengguna = p.id_pengguna
+            AND l.id_kepanitiaan IS NULL
+            AND LOWER(l.kategori) <> 'kepanitiaan'
         WHERE p.status_akun = 'aktif'
-          AND EXISTS (
-              SELECT 1 FROM logbook assignedLog
-              WHERE assignedLog.id_pengguna = p.id_pengguna
-                AND assignedLog.id_peninjau_aktif = ?
-                AND assignedLog.status IN ('diajukan', 'direview')
-          )
-          AND EXISTS (
-              SELECT 1
-              FROM pengguna assignedReviewer
-              JOIN \`role\` assignedReviewerRole ON assignedReviewerRole.id_role = assignedReviewer.id_role
-              WHERE assignedReviewer.id_pengguna = ?
-                AND assignedReviewer.id_unit = p.id_unit
-                AND assignedReviewerRole.nama_role = CASE r.nama_role
-                    WHEN 'Dosen' THEN 'Kasi'
-                    WHEN 'Tendik' THEN 'Kasi'
-                    WHEN 'Kasi' THEN 'Kepala Kantor'
-                    WHEN 'Kepala Kantor' THEN 'Dekan / Wakil Dekan'
-                END
+          AND p.id_pengguna <> ?
+          AND (
+              p.id_atasan = ?
+              OR p.id_atasan IN (SELECT directSub.id_pengguna FROM pengguna directSub WHERE directSub.id_atasan = ? AND directSub.status_akun = 'aktif')
           )
         GROUP BY p.id_pengguna
-        ORDER BY menunggu_validasi DESC, p.id_pengguna ASC
+        ORDER BY can_validate DESC, menunggu_validasi DESC, p.nama ASC
     `;
-    const [rows] = await db.execute(sql, [Number(idSupervisor), Number(idSupervisor), Number(idSupervisor)]);
-    return rows;
+    const [rows] = await db.execute(sql, [supId, supId, supId, supId, supId, supId, supId, supId]);
+    return rows.map((row) => ({
+        ...row,
+        canValidate: Boolean(Number(row.can_validate)),
+    }));
 }
 
-async function getDekanAssignedLogbooks(idSupervisor) {
+/**
+ * Modul 6 (#50 & #56): Monitoring Read-Only Logbook Kegiatan untuk Dekan / Wakil Dekan
+ * Menampilkan seluruh logbook bawahan (Kepala Kantor, Kasi, Tendik, dll.) dengan filter Role, Periode, Tanggal.
+ */
+async function getDekanAssignedLogbooks(idSupervisor, filters = {}) {
     const supervisor = await getUserRole(db, idSupervisor);
     if (!supervisor || supervisor.status_akun !== 'aktif' || supervisor.nama_role !== 'Dekan / Wakil Dekan') {
         const error = new Error('Akses hanya tersedia untuk Dekan/Wakil Dekan.');
@@ -1258,135 +1290,159 @@ async function getDekanAssignedLogbooks(idSupervisor) {
         throw error;
     }
 
-    const [rows] = await db.execute(
-        `SELECT l.id_logbook AS id, l.id_pengguna AS idPemilik,
-                p.nama AS namaBawahan, COALESCE(j.nama_jabatan, 'Kepala Kantor') AS jabatanBawahan,
-                u.id_unit AS idDivisi, COALESCE(u.nama_unit, 'Unit belum ditentukan') AS divisi,
-                DATE_FORMAT(l.tgl_kegiatan, '%d %b %Y') AS tanggal,
-                DATE_FORMAT(l.tgl_kegiatan, '%Y-%m-%d') AS tglRaw,
-                DATE_FORMAT(l.tgl_pengajuan, '%Y-%m-%d') AS tglPengajuan,
-                COALESCE(l.waktu, '08:00 - 11:00') AS waktu, l.periode,
-                l.kategori, COALESCE(l.judul, l.kategori) AS judul, l.uraian,
-                COALESCE(l.target, 'Terlaksana') AS targetOutput,
-                CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(l.hasil), l.hasil, '{}'), '$.__logbookRevisionFields')) = '1'
-                     THEN JSON_UNQUOTE(JSON_EXTRACT(l.hasil, '$.hasil'))
-                     ELSE COALESCE(l.hasil, l.target, 'Terlaksana') END AS outputShort,
-                l.status,
-                CASE WHEN l.status = 'divalidasi' THEN 'sah'
-                     WHEN l.status = 'perlu_revisi' THEN 'revisi'
-                     ELSE 'review' END AS statusKey,
-                CASE WHEN l.status = 'divalidasi' THEN 'Tervalidasi'
-                     WHEN l.status = 'perlu_revisi' THEN 'Revisi'
-                     ELSE 'Menunggu Validasi' END AS statusLabel,
-                b.nama_berkas AS berkasNama, b.jenis_berkas AS berkasJenis
-         FROM logbook l
-         JOIN pengguna p ON p.id_pengguna = l.id_pengguna
-         JOIN \`role\` ownerRole ON ownerRole.id_role = p.id_role
-         LEFT JOIN jabatan j ON j.id_jabatan = p.id_jabatan
-         LEFT JOIN unit_kerja u ON u.id_unit = p.id_unit
-         LEFT JOIN (
-             SELECT id_logbook, nama_berkas, jenis_berkas,
-                    ROW_NUMBER() OVER (PARTITION BY id_logbook ORDER BY id_bukti DESC) AS rn
-             FROM bukti_logbook
-         ) b ON b.id_logbook = l.id_logbook AND b.rn = 1
-         WHERE ownerRole.nama_role = 'Kepala Kantor'
-           AND p.status_akun = 'aktif'
-           AND l.status IN ('diajukan', 'direview', 'perlu_revisi', 'divalidasi')
-           AND (
-               l.id_peninjau_aktif = ?
-               OR EXISTS (SELECT 1 FROM review_logbook r WHERE r.id_logbook = l.id_logbook AND r.id_peninjau = ?)
-               OR EXISTS (SELECT 1 FROM validasi_logbook v WHERE v.id_logbook = l.id_logbook AND v.id_validator = ?)
-           )
-         ORDER BY l.tgl_kegiatan DESC, l.id_logbook DESC`,
-        [Number(idSupervisor), Number(idSupervisor), Number(idSupervisor)],
-    );
+    let sql = `
+        SELECT l.id_logbook AS id, l.id_pengguna AS idPemilik,
+               p.nama AS namaBawahan,
+               ownerRole.nama_role AS roleBawahan,
+               COALESCE(j.nama_jabatan, 'Pegawai') AS jabatanBawahan,
+               u.id_unit AS idDivisi, COALESCE(u.nama_unit, 'Unit belum ditentukan') AS divisi,
+               DATE_FORMAT(l.tgl_kegiatan, '%d %b %Y') AS tanggal,
+               DATE_FORMAT(l.tgl_kegiatan, '%Y-%m-%d') AS tglRaw,
+               DATE_FORMAT(l.tgl_pengajuan, '%Y-%m-%d') AS tglPengajuan,
+               COALESCE(l.waktu, '08:00 - 16:00') AS waktu, l.periode,
+               l.kategori, COALESCE(l.judul, l.kategori) AS judul, l.uraian,
+               COALESCE(l.target, 'Terlaksana') AS targetOutput,
+               COALESCE(l.hasil, l.target, 'Terlaksana') AS outputShort,
+               l.kuantitas,
+               l.satuan_kuantitas AS satuan,
+               l.status,
+               CASE WHEN l.status = 'divalidasi' THEN 'sah'
+                    WHEN l.status = 'perlu_revisi' THEN 'revisi'
+                    WHEN l.status = 'dikembalikan' THEN 'dikembalikan'
+                    ELSE 'review' END AS statusKey,
+               CASE WHEN l.status = 'divalidasi' THEN 'Tervalidasi'
+                    WHEN l.status = 'perlu_revisi' THEN 'Revisi'
+                    WHEN l.status = 'dikembalikan' THEN 'Ditolak'
+                    ELSE 'Menunggu Validasi' END AS statusLabel,
+               b.id_bukti AS berkasId, b.nama_berkas AS berkasNama, b.jenis_berkas AS berkasJenis
+        FROM logbook l
+        JOIN pengguna p ON p.id_pengguna = l.id_pengguna
+        JOIN \`role\` ownerRole ON ownerRole.id_role = p.id_role
+        LEFT JOIN jabatan j ON j.id_jabatan = p.id_jabatan
+        LEFT JOIN unit_kerja u ON u.id_unit = p.id_unit
+        LEFT JOIN (
+            SELECT id_logbook, id_bukti, nama_berkas, jenis_berkas,
+                   ROW_NUMBER() OVER (PARTITION BY id_logbook ORDER BY id_bukti DESC) AS rn
+            FROM bukti_logbook
+        ) b ON b.id_logbook = l.id_logbook AND b.rn = 1
+        WHERE p.status_akun = 'aktif'
+          AND ownerRole.nama_role IN ('Kepala Kantor', 'Kasi', 'Tendik', 'Dosen')
+          AND l.id_kepanitiaan IS NULL
+          AND LOWER(l.kategori) <> 'kepanitiaan'
+          AND l.status IN ('diajukan', 'direview', 'perlu_revisi', 'divalidasi', 'dikembalikan')
+    `;
+    const params = [];
+
+    if (filters.role && filters.role !== 'Semua') {
+        sql += ` AND ownerRole.nama_role = ?`;
+        params.push(filters.role);
+    }
+    const normalizedPeriode = normalizePeriode(filters.periode);
+    if (normalizedPeriode) {
+        sql += ` AND l.periode = ?`;
+        params.push(normalizedPeriode);
+    }
+    if (filters.tanggal && /^\d{4}-\d{2}-\d{2}$/.test(filters.tanggal)) {
+        sql += ` AND l.tgl_kegiatan = ?`;
+        params.push(filters.tanggal);
+    }
+    if (filters.search && filters.search.trim()) {
+        const kw = `%${filters.search.trim()}%`;
+        sql += ` AND (p.nama LIKE ? OR l.judul LIKE ? OR l.uraian LIKE ? OR u.nama_unit LIKE ?)`;
+        params.push(kw, kw, kw, kw);
+    }
+
+    sql += ` ORDER BY l.tgl_kegiatan DESC, l.id_logbook DESC`;
+    const [rows] = await db.execute(sql, params);
     return rows;
 }
 
 /**
- * Ambil entri logbook milik bawahan atau pemilik yang sedang ditugaskan kepada pemeriksa.
+ * Modul 6 (#61): Ambil entri logbook bawahan.
+ * - Jika bawahan langsung (1 tingkat): canValidate = true, tampilkan semua logbook kegiatan.
+ * - Jika bawahan tidak langsung (misal Tendik di bawah Kasi bagi Kepala Kantor): canValidate = false (Read-Only), hanya logbook tervalidasi.
+ * - Jika Dekan: canValidate = false (Read-Only monitoring).
  */
 async function getSubordinateLogbookData(idSupervisor, subordinateId, filters = {}) {
-    // 1. Verifikasi ketat relasi atasan-bawahan di database
-    const [subRows] = await db.execute(
-        `SELECT p.id_pengguna, p.nama, p.username,
+    const supId = Number(idSupervisor);
+    const subId = Number(subordinateId);
+    const supervisor = await getUserRole(db, supId);
+    if (!supervisor || supervisor.status_akun !== 'aktif') {
+        const error = new Error("Akun pemeriksa tidak ditemukan atau tidak aktif.");
+        error.statusCode = 403;
+        throw error;
+    }
+
+    const [[subordinate]] = await db.execute(
+        `SELECT p.id_pengguna, p.nama, p.username, p.id_atasan,
+                ownerRole.nama_role,
                 COALESCE(j.nama_jabatan, 'Pegawai') AS nama_jabatan,
                 COALESCE(u.nama_unit, 'FTI UNAND') AS nama_unit,
                 EXISTS (
-                    SELECT 1 FROM logbook assigned
-                    WHERE assigned.id_pengguna = p.id_pengguna
-                      AND (
-                          (assigned.id_peninjau_aktif = ? AND assigned.status IN ('diajukan', 'direview'))
-                          OR (assigned.status = 'divalidasi' AND EXISTS (
-                              SELECT 1 FROM validasi_logbook assignedValidation
-                              WHERE assignedValidation.id_logbook = assigned.id_logbook
-                                AND assignedValidation.id_validator = ?
-                                AND assignedValidation.keputusan = 'divalidasi'
-                          ))
-                      )
-                      AND EXISTS (
-                          SELECT 1
-                          FROM pengguna assignedReviewer
-                          JOIN \`role\` assignedReviewerRole ON assignedReviewerRole.id_role = assignedReviewer.id_role
-                          WHERE assignedReviewer.id_pengguna = ?
-                            AND assignedReviewer.id_unit = p.id_unit
-                            AND assignedReviewerRole.nama_role = CASE ownerRole.nama_role
-                                WHEN 'Dosen' THEN 'Kasi'
-                                WHEN 'Tendik' THEN 'Kasi'
-                                WHEN 'Kasi' THEN 'Kepala Kantor'
-                                WHEN 'Kepala Kantor' THEN 'Dekan / Wakil Dekan'
-                            END
-                      )
-                ) AS has_assigned_logbook
+                    SELECT 1 FROM pengguna directSub
+                    WHERE directSub.id_pengguna = p.id_atasan
+                      AND directSub.id_atasan = ?
+                      AND directSub.status_akun = 'aktif'
+                ) AS is_indirect_sub
          FROM pengguna p
          JOIN \`role\` ownerRole ON ownerRole.id_role = p.id_role
          LEFT JOIN jabatan j ON j.id_jabatan = p.id_jabatan
          LEFT JOIN unit_kerja u ON u.id_unit = p.id_unit
-         WHERE p.id_pengguna = ?`,
-        [Number(idSupervisor), Number(idSupervisor), Number(idSupervisor), Number(subordinateId)]
+         WHERE p.id_pengguna = ? LIMIT 1`,
+        [supId, subId]
     );
 
-    if (subRows.length === 0) {
+    if (!subordinate) {
         const error = new Error("Bawahan tidak ditemukan di sistem.");
         error.statusCode = 404;
         throw error;
     }
 
-    const subordinate = subRows[0];
-    if (!Number(subordinate.has_assigned_logbook)) {
-        const error = new Error("Akses ditolak: logbook ini tidak sedang ditugaskan kepada Anda untuk divalidasi.");
+    const isDekan = supervisor.nama_role === 'Dekan / Wakil Dekan';
+    const isDirectSub = Number(subordinate.id_atasan) === supId;
+    const isIndirectSub = Boolean(Number(subordinate.is_indirect_sub));
+
+    if (!isDekan && !isDirectSub && !isIndirectSub) {
+        const error = new Error("Akses ditolak: pegawai ini berada di luar lingkup hierarki Anda.");
         error.statusCode = 403;
         throw error;
     }
 
-    // 2. Ambil logbook milik bawahan tersebut
-    const entries = await findByUserId(subordinateId, {
-        ...filters,
-        idPeninjauAktif: idSupervisor,
-    });
-    const summary = await getSummary(subordinateId, filters.periode);
+    // Hanya atasan langsung (1 tingkat) dan bukan Dekan yang boleh memvalidasi (#61, #50)
+    const canValidate = !isDekan && isDirectSub;
 
-    // Hitung persentase realisasi
+    // Bawahan tidak langsung hanya boleh dilihat logbook yang sudah tervalidasi (#61)
+    const effectiveFilters = { ...filters };
+    if (!isDekan && isIndirectSub && !isDirectSub) {
+        effectiveFilters.status = 'Sah';
+    }
+
+    const entries = await findByUserId(subId, effectiveFilters);
+    const summary = await getSummary(subId, filters.periode);
+
     const totalSemua = summary.total || entries.length;
     const realisasiPersen = totalSemua > 0
         ? Math.min(100, Math.round(((summary.sah + summary.review) / totalSemua) * 100))
         : 100;
 
     return {
+        canValidate,
         subordinate: {
             id: subordinate.id_pengguna,
             name: subordinate.nama,
             username: subordinate.username,
+            role: subordinate.nama_role,
             position: subordinate.nama_jabatan,
             unit: subordinate.nama_unit,
+            canValidate,
             realisasiPersen: realisasiPersen || 98
         },
         entries,
         summary: {
             disahkan: summary.sah,
-            antrean: summary.review,
-            revisi: summary.revisi,
-            total: summary.total
+            antrean: canValidate ? summary.review : 0,
+            revisi: canValidate ? summary.revisi : 0,
+            total: canValidate ? summary.total : summary.sah,
         }
     };
 }
@@ -1403,7 +1459,7 @@ async function reviewAndValidateLogbook(idLogbook, idSupervisor, action, payload
         // 1. Verifikasi kepemilikan dan kewenangan atasan di database
         const [ownerRows] = await connection.execute(
             `SELECT l.id_logbook, l.id_pengguna, l.id_penugasan, l.id_kepanitiaan, l.status, l.id_peninjau_aktif,
-                    p.nama AS nama_bawahan, ownerRole.nama_role AS role_pemilik,
+                    p.id_atasan AS id_atasan_pemilik, p.nama AS nama_bawahan, ownerRole.nama_role AS role_pemilik,
                     member.peran AS peran_kepanitiaan, chair.id_pengguna AS id_ketua,
                     assignment.id_pemberi AS id_pemberi_penugasan
              FROM logbook l
@@ -1426,25 +1482,37 @@ async function reviewAndValidateLogbook(idLogbook, idSupervisor, action, payload
         }
 
         const logbookData = ownerRows[0];
-        const activeReviewerId = Number(logbookData.id_peninjau_aktif) || null;
-        if (!activeReviewerId || activeReviewerId !== Number(idSupervisor)) {
-            const error = new Error("Akses ditolak: logbook ini tidak sedang ditugaskan kepada Anda untuk divalidasi.");
+        const reviewer = await getUserRole(connection, idSupervisor);
+        if (!reviewer || reviewer.status_akun !== 'aktif') {
+            const error = new Error("Akun pemeriksa tidak aktif.");
             error.statusCode = 403;
             throw error;
         }
-        const reviewer = await getUserRole(connection, idSupervisor);
-        const owner = await getUserRole(connection, logbookData.id_pengguna);
-        const authorizedCommitteeReviewer = logbookData.id_kepanitiaan
-            ? (logbookData.peran_kepanitiaan === 'Ketua'
-                ? reviewer?.nama_role === 'Superadmin'
-                : Number(logbookData.id_ketua) === Number(idSupervisor))
-            : logbookData.id_penugasan
-                ? Number(logbookData.id_pemberi_penugasan) === Number(idSupervisor)
-                : reviewerRoleByOwnerRole[logbookData.role_pemilik] === reviewer?.nama_role;
-        if (reviewer?.status_akun !== 'aktif' || !authorizedCommitteeReviewer) {
-            const error = new Error("Role Anda tidak sesuai dengan tingkat jabatan pemilik logbook.");
+
+        // Modul 6 (#50): Dekan/Wakil Dekan hanya memiliki akses monitoring (Read-Only) pada Logbook Kegiatan
+        if (!logbookData.id_kepanitiaan && reviewer.nama_role === 'Dekan / Wakil Dekan') {
+            const error = new Error("Akses ditolak: Dekan/Wakil Dekan hanya memiliki akses monitoring (Read-Only) pada Logbook Kegiatan.");
             error.statusCode = 403;
             throw error;
+        }
+
+        // Modul 6 (#61): Untuk Logbook Kegiatan, hanya atasan langsung (1 tingkat di atasnya: p.id_atasan === idSupervisor) yang berhak memvalidasi/revisi
+        if (logbookData.id_kepanitiaan) {
+            const authorizedCommittee = logbookData.peran_kepanitiaan === 'Ketua'
+                ? reviewer.nama_role === 'Superadmin'
+                : Number(logbookData.id_ketua) === Number(idSupervisor);
+            if (!authorizedCommittee) {
+                const error = new Error("Akses ditolak: Anda bukan peninjau yang berwenang untuk logbook kepanitiaan ini.");
+                error.statusCode = 403;
+                throw error;
+            }
+        } else {
+            const isDirectSupervisor = Number(logbookData.id_atasan_pemilik) === Number(idSupervisor);
+            if (!isDirectSupervisor) {
+                const error = new Error("Akses ditolak: hanya atasan langsung (1 tingkat di atasnya) yang berhak memvalidasi atau meminta revisi logbook ini.");
+                error.statusCode = 403;
+                throw error;
+            }
         }
         if (!['simpan_catatan', 'catatan'].includes(action) &&
             !['diajukan', 'direview'].includes(logbookData.status)) {
@@ -1498,19 +1566,17 @@ async function reviewAndValidateLogbook(idLogbook, idSupervisor, action, payload
                 offsetBottom: payload.offsetBottom,
             });
         } else if (action === 'revisi') {
-            if (!noteText || noteText.length < 20 || noteText.length > 1000) {
-                const error = new Error("Uraian revisi wajib diisi minimal 20 dan maksimal 1000 karakter.");
+            // Modul 6 (#69): Aspek revisi berupa input teks manual (tanpa nama dokumen), wajib catatan + tenggat
+            if (!noteText || noteText.length < 5 || noteText.length > 1000) {
+                const error = new Error("Catatan revisi wajib diisi minimal 5 dan maksimal 1000 karakter.");
                 error.statusCode = 400;
                 throw error;
             }
-            const allowedAspects = new Set([
-                'eviden', 'kesesuaian', 'target', 'deskripsi',
-            ]);
-            const selectedAspects = Array.isArray(aspekRevisi)
-                ? [...new Set(aspekRevisi.filter((aspect) => allowedAspects.has(aspect)))]
-                : [];
-            if (!selectedAspects.length) {
-                const error = new Error("Pilih minimal satu aspek yang perlu diperbaiki.");
+            const aspekText = Array.isArray(aspekRevisi)
+                ? aspekRevisi.map((a) => String(a || '').trim()).filter(Boolean).join(', ')
+                : String(aspekRevisi || '').trim();
+            if (!aspekText || aspekText.length > 255) {
+                const error = new Error("Aspek revisi wajib diisi secara manual (maksimal 255 karakter).");
                 error.statusCode = 400;
                 throw error;
             }
@@ -1530,16 +1596,15 @@ async function reviewAndValidateLogbook(idLogbook, idSupervisor, action, payload
                 [Number(idSupervisor), Number(idLogbook)]
             );
 
-            // Rekam di review_logbook
+            // Rekam di review_logbook (tanpa nama dokumen wajib)
             await connection.execute(
                 `INSERT INTO review_logbook
                     (id_logbook, id_peninjau, komentar, catatan_revisi, aspek_revisi,
                      tenggat_revisi, nama_berkas_revisi, status_review, waktu)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, 'revisi', NOW())`,
+                 VALUES (?, ?, ?, ?, ?, ?, NULL, 'revisi', NOW())`,
                 [
                     Number(idLogbook), Number(idSupervisor), noteText, noteText,
-                    JSON.stringify(selectedAspects), tenggatRevisi,
-                    typeof namaBerkasRevisi === 'string' ? namaBerkasRevisi.trim().slice(0, 255) || null : null,
+                    aspekText, tenggatRevisi,
                 ]
             );
         } else if (action === 'tolak' || action === 'kembalikan') {
@@ -1802,10 +1867,705 @@ async function getLogbookDetail(idLogbook, idSupervisor = null) {
     };
 }
 
+/**
+ * Helper reusable: simpan file bukti base64 (JPG/PNG/PDF) ke disk & tabel bukti_logbook.
+ */
+async function saveEvidenceBuffer(connection, idLogbook, { berkasDataBase64, jenisBerkas, berkasNama, keteranganEviden } = {}) {
+    if (!berkasDataBase64 || !jenisBerkas) return { savedImagePath: null, idBukti: null };
+    const imageBuffer = decodeLogbookImage(berkasDataBase64, jenisBerkas);
+    await fs.mkdir(logbookImageDirectory, { recursive: true });
+    const extension = jenisBerkas === "image/png" ? ".png" : jenisBerkas === "application/pdf" ? ".pdf" : ".jpg";
+    const storedFileName = `${crypto.randomUUID()}${extension}`;
+    const savedImagePath = path.join(logbookImageDirectory, storedFileName);
+    await fs.writeFile(savedImagePath, imageBuffer, { flag: "wx" });
+    const fileName = path.basename(String(berkasNama || "bukti-kegiatan"), path.extname(String(berkasNama || "")))
+        .replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 180) || "bukti-kegiatan";
+    const storedName = `${fileName}${extension}`;
+    const relativeLocation = `/uploads/logbook/${storedFileName}`;
+
+    const [ins] = await connection.execute(
+        `INSERT INTO bukti_logbook
+            (id_logbook, nama_berkas, jenis_berkas, ukuran_berkas, lokasi_berkas, keterangan)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+            Number(idLogbook),
+            storedName,
+            jenisBerkas,
+            `${(imageBuffer.length / (1024 * 1024)).toFixed(2)} MB`,
+            relativeLocation,
+            keteranganEviden || storedName,
+        ]
+    );
+    return { savedImagePath, idBukti: ins.insertId };
+}
+
+/**
+ * Modul 5 (#59 & #64): Auto-sync penugasan yang diselesaikan (100%) ke tabel logbook.
+ * Dipanggil di dalam transaksi updateProgresPenugasan agar konsisten & bebas duplikasi.
+ */
+async function syncCompletedAssignmentToLogbook(connection, { idPenugasan, idPengguna, catatanProgres = "", bukti = null }) {
+    const [[task]] = await connection.execute(
+        `SELECT id_penugasan, id_pemberi, id_penerima, id_kepanitiaan, deskripsi, prioritas, tenggat
+         FROM penugasan
+         WHERE id_penugasan = ? AND id_penerima = ?
+         LIMIT 1`,
+        [Number(idPenugasan), Number(idPengguna)]
+    );
+    // Hanya penugasan reguler/tambahan (bukan kepanitiaan)
+    if (!task || task.id_kepanitiaan !== null) {
+        return { synced: false, reason: "NOT_REGULAR_ASSIGNMENT" };
+    }
+
+    const [[existing]] = await connection.execute(
+        `SELECT id_logbook, status
+         FROM logbook
+         WHERE id_penugasan = ? AND id_pengguna = ? AND id_kepanitiaan IS NULL
+         ORDER BY id_logbook DESC
+         LIMIT 1`,
+        [Number(idPenugasan), Number(idPengguna)]
+    );
+
+    const hasilText = String(catatanProgres || "").trim() || "Penugasan diselesaikan (100%).";
+    let idLogbook;
+    let created = false;
+
+    if (existing) {
+        idLogbook = existing.id_logbook;
+        await connection.execute(
+            `UPDATE logbook
+             SET hasil = ?, tgl_pengajuan = COALESCE(tgl_pengajuan, NOW())
+             WHERE id_logbook = ?`,
+            [hasilText, idLogbook]
+        );
+    } else {
+        const judul = String(task.deskripsi || `Penugasan #${idPenugasan}`).trim().slice(0, 255);
+        const [ins] = await connection.execute(
+            `INSERT INTO logbook
+                (id_pengguna, id_tupoksi, id_penugasan, id_kepanitiaan, tgl_kegiatan, waktu, kategori, judul, nomor_sk,
+                 uraian, target, hasil, kuantitas, satuan_kuantitas, status, id_peninjau_aktif, tgl_pengajuan)
+             VALUES (?, NULL, ?, NULL, CURRENT_DATE, '08:00 - 16:00', 'Penugasan Tambahan', ?, ?, ?, 'Selesai 100%', ?, 1, 'tugas', 'diajukan', ?, NOW())`,
+            [
+                Number(idPengguna),
+                Number(idPenugasan),
+                judul,
+                `Penugasan #PN-${String(idPenugasan).padStart(3, "0")}`,
+                task.deskripsi || judul,
+                hasilText,
+                task.id_pemberi || null,
+            ]
+        );
+        idLogbook = ins.insertId;
+        created = true;
+    }
+
+    let savedImagePath = null;
+    if (bukti && bukti.berkasDataBase64 && bukti.jenisBerkas) {
+        const saved = await saveEvidenceBuffer(connection, idLogbook, {
+            berkasDataBase64: bukti.berkasDataBase64,
+            jenisBerkas: bukti.jenisBerkas,
+            berkasNama: bukti.berkasNama || `bukti-penugasan-${idPenugasan}`,
+            keteranganEviden: bukti.keteranganEviden || `Bukti penyelesaian Penugasan #${idPenugasan}`,
+        });
+        savedImagePath = saved.savedImagePath;
+    }
+
+    return { synced: true, created, idLogbook, savedImagePath };
+}
+
+/**
+ * Modul 5 (#65, #66, #70): Ambil Worksheet Harian untuk (idPengguna, tanggal YYYY-MM-DD).
+ * Memuat Tupoksi Wajib jabatan pengguna + Penugasan Tambahan + entri logbook & bukti + status approval.
+ */
+async function getDailyWorksheet(idPengguna, tanggal) {
+    const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(String(tanggal || ""))
+        ? String(tanggal)
+        : new Date().toISOString().slice(0, 10);
+
+    const [[user]] = await db.execute(
+        `SELECT p.id_pengguna, p.nama, p.id_jabatan, j.nama_jabatan, u.nama_unit, r.nama_role
+         FROM pengguna p
+         INNER JOIN jabatan j ON j.id_jabatan = p.id_jabatan
+         INNER JOIN unit_kerja u ON u.id_unit = p.id_unit
+         INNER JOIN \`role\` r ON r.id_role = p.id_role
+         WHERE p.id_pengguna = ? LIMIT 1`,
+        [Number(idPengguna)]
+    );
+    if (!user) {
+        const err = new Error("Pengguna tidak ditemukan.");
+        err.statusCode = 404;
+        throw err;
+    }
+
+    // 1. Daftar Tupoksi wajib jabatan pengguna
+    const [tupoksiList] = await db.execute(
+        `SELECT id_tupoksi, uraian_tupoksi AS nama_tupoksi, uraian_tupoksi AS deskripsi
+         FROM tupoksi
+         WHERE id_jabatan = ? AND aktif = TRUE
+         ORDER BY id_tupoksi ASC`,
+        [user.id_jabatan]
+    );
+
+    // 2. Daftar Penugasan Tambahan (non-kepanitiaan) milik pengguna yang aktif/selesai
+    const [penugasanList] = await db.execute(
+        `SELECT pg.id_penugasan, pg.deskripsi, pg.prioritas, pg.status, pg.persen_progres,
+                DATE_FORMAT(pg.tenggat, '%Y-%m-%d') AS tenggat,
+                DATE_FORMAT(pg.tgl_selesai, '%Y-%m-%d') AS tgl_selesai,
+                pemberi.nama AS nama_pemberi
+         FROM penugasan pg
+         INNER JOIN pengguna pemberi ON pemberi.id_pengguna = pg.id_pemberi
+         WHERE pg.id_penerima = ?
+           AND pg.id_kepanitiaan IS NULL
+           AND (
+               pg.status IN ('Diterima', 'Dikerjakan')
+               OR (pg.status IN ('Selesai', 'Diverifikasi') AND (pg.tgl_selesai = ? OR EXISTS (
+                   SELECT 1 FROM logbook lb WHERE lb.id_penugasan = pg.id_penugasan AND lb.id_pengguna = ? AND lb.tgl_kegiatan = ?
+               )))
+           )
+         ORDER BY pg.id_penugasan DESC`,
+        [Number(idPengguna), safeDate, Number(idPengguna), safeDate]
+    );
+
+    // 3. Entri logbook non-kepanitiaan yang sudah ada pada tanggal ini
+    const [entries] = await db.execute(
+        `SELECT l.id_logbook AS id, l.id_tupoksi, l.id_penugasan, l.kategori, l.judul, l.uraian,
+                l.waktu, l.hasil, l.kuantitas, l.satuan_kuantitas AS satuan, l.status,
+                DATE_FORMAT(l.tgl_kegiatan, '%Y-%m-%d') AS tglRaw,
+                b.id_bukti AS berkasId, b.nama_berkas AS berkasNama, b.jenis_berkas AS berkasJenis,
+                b.ukuran_berkas AS berkasUkuran,
+                v.keputusan AS validasiKeputusan,
+                DATE_FORMAT(v.waktu_validasi, '%d %b %Y %H:%i') AS waktuValidasi,
+                v.status_tanda_tangan AS statusTte,
+                validator.nama AS namaValidator,
+                jval.nama_jabatan AS jabatanValidator,
+                rev.catatan_revisi AS catatanRevisi,
+                rev.aspek_revisi AS aspekRevisi,
+                DATE_FORMAT(rev.tenggat_revisi, '%Y-%m-%d') AS tenggatRevisi
+         FROM logbook l
+         LEFT JOIN (
+             SELECT id_logbook, id_bukti, nama_berkas, jenis_berkas, ukuran_berkas,
+                    ROW_NUMBER() OVER (PARTITION BY id_logbook ORDER BY id_bukti DESC) AS rn
+             FROM bukti_logbook
+         ) b ON b.id_logbook = l.id_logbook AND b.rn = 1
+         LEFT JOIN (
+             SELECT id_logbook, id_validator, keputusan, waktu_validasi, status_tanda_tangan,
+                    ROW_NUMBER() OVER (PARTITION BY id_logbook ORDER BY id_validasi DESC) AS rn
+             FROM validasi_logbook
+         ) v ON v.id_logbook = l.id_logbook AND v.rn = 1
+         LEFT JOIN (
+             SELECT id_logbook, catatan_revisi, aspek_revisi, tenggat_revisi,
+                    ROW_NUMBER() OVER (PARTITION BY id_logbook ORDER BY id_review DESC) AS rn
+             FROM review_logbook
+             WHERE status_review = 'revisi'
+         ) rev ON rev.id_logbook = l.id_logbook AND rev.rn = 1
+         LEFT JOIN pengguna validator ON validator.id_pengguna = v.id_validator
+         LEFT JOIN jabatan jval ON jval.id_jabatan = validator.id_jabatan
+         WHERE l.id_pengguna = ?
+           AND l.tgl_kegiatan = ?
+           AND l.id_kepanitiaan IS NULL
+           AND LOWER(l.kategori) <> 'kepanitiaan'
+         ORDER BY l.id_logbook ASC`,
+        [Number(idPengguna), safeDate]
+    );
+
+    // Ringkasan approval harian untuk cap di bagian bawah worksheet (#70)
+    const validatedEntries = entries.filter((e) => e.status === "divalidasi");
+    const latestValidated = validatedEntries[validatedEntries.length - 1] || null;
+    const approvalInfo = {
+        totalEntries: entries.length,
+        validatedCount: validatedEntries.length,
+        allValidated: entries.length > 0 && validatedEntries.length === entries.length,
+        validatorName: latestValidated?.namaValidator || null,
+        validatorPosition: latestValidated?.jabatanValidator || null,
+        validatedAt: latestValidated?.waktuValidasi || null,
+        statusTte: latestValidated?.statusTte || (validatedEntries.length > 0 ? "Sah / Tervalidasi" : null),
+    };
+
+    return {
+        tanggal: safeDate,
+        user,
+        tupoksiList,
+        penugasanList,
+        entries,
+        approvalInfo,
+    };
+}
+
+/**
+ * Modul 5 (#65, #66, #70): Simpan / perbarui satu baris Worksheet Harian
+ * (mendukung update entri existing, unggah bukti menyusul, dan buat entri baru).
+ */
+async function saveWorksheetItem(data) {
+    const idPengguna = Number(data.idPengguna);
+    const idLogbookExisting = data.idLogbook ? Number(data.idLogbook) : null;
+    const parsedKuantitas = data.kuantitas !== undefined && data.kuantitas !== null && String(data.kuantitas).trim() !== ""
+        ? Math.max(0, Math.round(Number(data.kuantitas)))
+        : null;
+    const safeKuantitas = Number.isFinite(parsedKuantitas) ? parsedKuantitas : null;
+    const safeSatuan = data.satuanKuantitas || data.satuan
+        ? String(data.satuanKuantitas || data.satuan).trim().slice(0, 50)
+        : null;
+
+    if (!idLogbookExisting) {
+        return createLogbook({
+            ...data,
+            idPengguna,
+            kuantitas: safeKuantitas,
+            satuanKuantitas: safeSatuan,
+        });
+    }
+
+    const connection = await db.getConnection();
+    let savedImagePath = null;
+    try {
+        await connection.beginTransaction();
+        const [[existing]] = await connection.execute(
+            `SELECT id_logbook, id_pengguna, status, judul, uraian, hasil
+             FROM logbook
+             WHERE id_logbook = ? AND id_pengguna = ? AND id_kepanitiaan IS NULL
+             LIMIT 1 FOR UPDATE`,
+            [idLogbookExisting, idPengguna]
+        );
+        if (!existing) {
+            const err = new Error("Entri logbook tidak ditemukan.");
+            err.statusCode = 404;
+            throw err;
+        }
+        if (existing.status === "divalidasi") {
+            const err = new Error("Entri logbook yang sudah tervalidasi tidak dapat diubah.");
+            err.statusCode = 400;
+            throw err;
+        }
+
+        const nextUraian = String(data.uraian || existing.uraian || "").trim();
+        const nextHasil = String(data.hasil ?? existing.hasil ?? "").trim() || null;
+        const nextWaktu = data.waktu ? String(data.waktu).trim().slice(0, 100) : "08:00 - 16:00";
+
+        await connection.execute(
+            `UPDATE logbook
+             SET uraian = ?, hasil = ?, waktu = ?, kuantitas = ?, satuan_kuantitas = ?,
+                 tgl_pengajuan = COALESCE(tgl_pengajuan, NOW())
+             WHERE id_logbook = ?`,
+            [nextUraian, nextHasil, nextWaktu, safeKuantitas, safeSatuan, idLogbookExisting]
+        );
+
+        if (data.berkasDataBase64 && data.jenisBerkas) {
+            const saved = await saveEvidenceBuffer(connection, idLogbookExisting, {
+                berkasDataBase64: data.berkasDataBase64,
+                jenisBerkas: data.jenisBerkas,
+                berkasNama: data.berkasNama || `bukti-logbook-${idLogbookExisting}`,
+                keteranganEviden: data.keteranganEviden || existing.judul,
+            });
+            savedImagePath = saved.savedImagePath;
+        }
+
+        await connection.commit();
+        return { idLogbook: idLogbookExisting, updated: true };
+    } catch (err) {
+        await connection.rollback();
+        if (savedImagePath) await fs.unlink(savedImagePath).catch(() => {});
+        throw err;
+    } finally {
+        connection.release();
+    }
+}
+
+/**
+ * Modul 6 (#61 & #69): Validasi atau Minta Revisi satu Worksheet Harian sekaligus (per tanggal).
+ * Hanya atasan langsung 1 tingkat di atasnya (bukan Dekan) yang berhak.
+ */
+async function reviewDailyWorksheet({ idPengguna, tanggal, idSupervisor, action, catatanRevisi, aspekRevisi, tenggatRevisi, komentar }) {
+    const ownerId = Number(idPengguna);
+    const supId = Number(idSupervisor);
+    const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(String(tanggal || "")) ? String(tanggal) : null;
+    if (!ownerId || !supId || !safeDate) {
+        const err = new Error("ID pegawai, ID atasan, dan tanggal worksheet (YYYY-MM-DD) wajib diisi.");
+        err.statusCode = 400;
+        throw err;
+    }
+
+    const connection = await db.getConnection();
+    try {
+        await connection.beginTransaction();
+
+        const reviewer = await getUserRole(connection, supId);
+        if (!reviewer || reviewer.status_akun !== "aktif") {
+            const err = new Error("Akun pemeriksa tidak aktif.");
+            err.statusCode = 403;
+            throw err;
+        }
+        if (reviewer.nama_role === "Dekan / Wakil Dekan") {
+            const err = new Error("Akses ditolak: Dekan/Wakil Dekan hanya memiliki akses monitoring (Read-Only) pada Logbook Kegiatan.");
+            err.statusCode = 403;
+            throw err;
+        }
+
+        const [[owner]] = await connection.execute(
+            `SELECT id_pengguna, id_atasan, nama, username FROM pengguna WHERE id_pengguna = ? LIMIT 1`,
+            [ownerId]
+        );
+        if (!owner) {
+            const err = new Error("Pegawai pemilik worksheet tidak ditemukan.");
+            err.statusCode = 404;
+            throw err;
+        }
+        if (Number(owner.id_atasan) !== supId) {
+            const err = new Error("Akses ditolak: hanya atasan langsung (1 tingkat di atasnya) yang berhak memvalidasi atau meminta revisi worksheet ini.");
+            err.statusCode = 403;
+            throw err;
+        }
+
+        const [entries] = await connection.execute(
+            `SELECT id_logbook, status, judul
+             FROM logbook
+             WHERE id_pengguna = ? AND tgl_kegiatan = ?
+               AND id_kepanitiaan IS NULL AND LOWER(kategori) <> 'kepanitiaan'
+               AND status IN ('diajukan', 'direview', 'perlu_revisi')
+             FOR UPDATE`,
+            [ownerId, safeDate]
+        );
+
+        if (!entries.length) {
+            const err = new Error("Tidak ada entri logbook yang menunggu validasi pada tanggal tersebut.");
+            err.statusCode = 409;
+            throw err;
+        }
+
+        const noteText = (komentar && komentar.trim())
+            ? komentar.trim()
+            : (catatanRevisi && catatanRevisi.trim())
+            ? catatanRevisi.trim()
+            : null;
+
+        if (action === "validasi" || action === "sah") {
+            for (const item of entries) {
+                await connection.execute(
+                    `UPDATE logbook SET status = 'divalidasi', id_peninjau_aktif = NULL WHERE id_logbook = ?`,
+                    [item.id_logbook]
+                );
+                await connection.execute(
+                    `INSERT INTO validasi_logbook (id_logbook, id_validator, keputusan, status_tanda_tangan, waktu_validasi)
+                     VALUES (?, ?, 'divalidasi', 'Tervalidasi', NOW())`,
+                    [item.id_logbook, supId]
+                );
+                if (noteText) {
+                    await connection.execute(
+                        `INSERT INTO review_logbook (id_logbook, id_peninjau, komentar, catatan_revisi, status_review, waktu)
+                         VALUES (?, ?, ?, ?, 'disetujui', NOW())`,
+                        [item.id_logbook, supId, noteText, noteText]
+                    );
+                }
+            }
+        } else if (action === "revisi") {
+            if (!noteText || noteText.length < 5 || noteText.length > 1000) {
+                const err = new Error("Catatan revisi wajib diisi minimal 5 dan maksimal 1000 karakter.");
+                err.statusCode = 400;
+                throw err;
+            }
+            const aspekText = Array.isArray(aspekRevisi)
+                ? aspekRevisi.map((a) => String(a || "").trim()).filter(Boolean).join(", ")
+                : String(aspekRevisi || "").trim();
+            if (!aspekText || aspekText.length > 255) {
+                const err = new Error("Aspek revisi wajib diisi secara manual.");
+                err.statusCode = 400;
+                throw err;
+            }
+            const deadlineDate = typeof tenggatRevisi === "string" && /^\d{4}-\d{2}-\d{2}$/.test(tenggatRevisi)
+                ? new Date(`${tenggatRevisi}T00:00:00Z`)
+                : null;
+            if (!deadlineDate || Number.isNaN(deadlineDate.getTime()) || deadlineDate.toISOString().slice(0, 10) !== tenggatRevisi) {
+                const err = new Error("Tenggat waktu revisi wajib diisi dengan tanggal yang valid.");
+                err.statusCode = 400;
+                throw err;
+            }
+
+            for (const item of entries) {
+                await connection.execute(
+                    `UPDATE logbook SET status = 'perlu_revisi', id_peninjau_aktif = ? WHERE id_logbook = ?`,
+                    [supId, item.id_logbook]
+                );
+                await connection.execute(
+                    `INSERT INTO review_logbook
+                        (id_logbook, id_peninjau, komentar, catatan_revisi, aspek_revisi,
+                         tenggat_revisi, nama_berkas_revisi, status_review, waktu)
+                     VALUES (?, ?, ?, ?, ?, ?, NULL, 'revisi', NOW())`,
+                    [item.id_logbook, supId, noteText, noteText, aspekText, tenggatRevisi]
+                );
+            }
+        } else {
+            const err = new Error("Aksi worksheet harus 'validasi' atau 'revisi'.");
+            err.statusCode = 400;
+            throw err;
+        }
+
+        await catatAudit({
+            id_pengguna: supId,
+            jenis_aktivitas: action === "revisi" ? "REVISI_WORKSHEET_LOGBOOK" : "VALIDASI_WORKSHEET_LOGBOOK",
+            objek_diubah: "logbook",
+            id_objek: entries[0].id_logbook,
+            data_sesudah: { tanggal: safeDate, jumlah_entri: entries.length, action, catatan: noteText },
+            keterangan: `${action === "revisi" ? "Meminta revisi" : "Memvalidasi"} worksheet tanggal ${safeDate} (${entries.length} entri) milik ${owner.nama}.`,
+        }, connection);
+
+        await connection.commit();
+        return {
+            ownerName: owner.nama,
+            ownerEmail: owner.username,
+            reviewerName: reviewer.nama,
+            tanggal: safeDate,
+            affectedCount: entries.length,
+            action,
+        };
+    } catch (err) {
+        await connection.rollback();
+        throw err;
+    } finally {
+        connection.release();
+    }
+}
+
+/**
+ * Modul 7 (#73): Auto-sync tugas kepanitiaan yang mencapai progres 100% ke tabel logbook (kategori 'Kepanitiaan').
+ * Cegah duplikasi per (id_penugasan, id_pengguna, id_kepanitiaan), penuhi constraint fk_logbook_penugasan,
+ * fk_logbook_anggota, dan ck_logbook_ajukan.
+ */
+async function syncCompletedCommitteeTaskToLogbook({ idKepanitiaan, idTugas, idPengguna, catatanProgres = "", bukti = null }) {
+    const connection = await db.getConnection();
+    let savedImagePath = null;
+    try {
+        await connection.beginTransaction();
+
+        const [[task]] = await connection.execute(
+            `SELECT pg.id_penugasan, pg.id_pemberi, pg.id_penerima, pg.id_kepanitiaan, pg.deskripsi,
+                    k.nama_kegiatan, k.dasar_penugasan,
+                    ak.peran AS peran_anggota,
+                    chair.id_pengguna AS id_ketua
+             FROM penugasan pg
+             INNER JOIN kepanitiaan k ON k.id_kepanitiaan = pg.id_kepanitiaan
+             INNER JOIN anggota_kepanitiaan ak ON ak.id_kepanitiaan = pg.id_kepanitiaan AND ak.id_pengguna = pg.id_penerima
+             LEFT JOIN anggota_kepanitiaan chair ON chair.id_kepanitiaan = pg.id_kepanitiaan AND chair.peran = 'Ketua'
+             WHERE pg.id_penugasan = ? AND pg.id_kepanitiaan = ? AND pg.id_penerima = ?
+             LIMIT 1 FOR UPDATE`,
+            [Number(idTugas), Number(idKepanitiaan), Number(idPengguna)]
+        );
+        if (!task) {
+            await connection.rollback();
+            return { synced: false, reason: "TASK_NOT_FOUND" };
+        }
+
+        const [[existing]] = await connection.execute(
+            `SELECT id_logbook, status
+             FROM logbook
+             WHERE id_penugasan = ? AND id_pengguna = ? AND id_kepanitiaan = ?
+             ORDER BY id_logbook DESC LIMIT 1`,
+            [Number(idTugas), Number(idPengguna), Number(idKepanitiaan)]
+        );
+
+        const hasilText = String(catatanProgres || "").trim() || "Tugas kepanitiaan diselesaikan (100%).";
+        let idLogbook;
+        let created = false;
+
+        if (existing) {
+            idLogbook = existing.id_logbook;
+            await connection.execute(
+                `UPDATE logbook
+                 SET hasil = ?, tgl_pengajuan = COALESCE(tgl_pengajuan, NOW())
+                 WHERE id_logbook = ?`,
+                [hasilText, idLogbook]
+            );
+        } else {
+            const isKetua = task.peran_anggota === "Ketua";
+            const initialStatus = isKetua ? "divalidasi" : "diajukan";
+            const reviewerId = isKetua ? null : (task.id_ketua || task.id_pemberi || null);
+            const judul = String(task.deskripsi || `Tugas Kepanitiaan #${idTugas}`).trim().slice(0, 255);
+            const nomorSk = String(task.dasar_penugasan || task.nama_kegiatan || "Kepanitiaan").slice(0, 255);
+
+            const [ins] = await connection.execute(
+                `INSERT INTO logbook
+                    (id_pengguna, id_tupoksi, id_penugasan, id_kepanitiaan, tgl_kegiatan, waktu, kategori, judul, nomor_sk,
+                     uraian, target, hasil, kuantitas, satuan_kuantitas, status, id_peninjau_aktif, tgl_pengajuan)
+                 VALUES (?, NULL, ?, ?, CURRENT_DATE, '08:00 - 16:00', 'Kepanitiaan', ?, ?, ?, 'Selesai 100%', ?, 1, 'tugas', ?, ?, NOW())`,
+                [
+                    Number(idPengguna),
+                    Number(idTugas),
+                    Number(idKepanitiaan),
+                    judul,
+                    nomorSk,
+                    task.deskripsi || judul,
+                    hasilText,
+                    initialStatus,
+                    reviewerId,
+                ]
+            );
+            idLogbook = ins.insertId;
+            created = true;
+        }
+
+        if (bukti && bukti.berkasDataBase64 && bukti.jenisBerkas) {
+            const saved = await saveEvidenceBuffer(connection, idLogbook, {
+                berkasDataBase64: bukti.berkasDataBase64,
+                jenisBerkas: bukti.jenisBerkas,
+                berkasNama: bukti.berkasNama || `bukti-kepanitiaan-${idTugas}`,
+                keteranganEviden: bukti.keteranganEviden || `Bukti tugas kepanitiaan #${idTugas}`,
+            });
+            savedImagePath = saved.savedImagePath;
+        }
+
+        await connection.commit();
+        return { synced: true, created, idLogbook };
+    } catch (err) {
+        await connection.rollback();
+        if (savedImagePath) await fs.unlink(savedImagePath).catch(() => {});
+        throw err;
+    } finally {
+        connection.release();
+    }
+}
+
+/**
+ * Modul 7 (#73 & #78): Ambil daftar Logbook Kepanitiaan milik pengguna dikelompokkan per kepanitiaan.
+ * Berlaku untuk semua anggota kepanitiaan (termasuk Dosen, Tendik, Kasi, Kepala Kantor).
+ */
+async function getMyCommitteeLogbooks(idPengguna) {
+    const uid = Number(idPengguna);
+    const [committees] = await db.execute(
+        `SELECT k.id_kepanitiaan, k.nama_kegiatan, k.dasar_penugasan,
+                DATE_FORMAT(k.periode_mulai, '%Y-%m-%d') AS periode_mulai,
+                DATE_FORMAT(k.periode_selesai, '%Y-%m-%d') AS periode_selesai,
+                k.status_kepanitiaan,
+                ak.peran, ak.status_respons,
+                chairUser.nama AS nama_ketua
+         FROM anggota_kepanitiaan ak
+         INNER JOIN kepanitiaan k ON k.id_kepanitiaan = ak.id_kepanitiaan
+         LEFT JOIN anggota_kepanitiaan chair ON chair.id_kepanitiaan = k.id_kepanitiaan AND chair.peran = 'Ketua'
+         LEFT JOIN pengguna chairUser ON chairUser.id_pengguna = chair.id_pengguna
+         WHERE ak.id_pengguna = ?
+           AND (ak.peran = 'Ketua' OR ak.status_respons = 'diterima')
+         ORDER BY (k.status_kepanitiaan = 'aktif') DESC, k.id_kepanitiaan DESC`,
+        [uid]
+    );
+
+    const [entries] = await db.execute(
+        `SELECT l.id_logbook AS id, l.id_kepanitiaan, l.id_penugasan,
+                DATE_FORMAT(l.tgl_kegiatan, '%d %b %Y') AS tanggal,
+                DATE_FORMAT(l.tgl_kegiatan, '%Y-%m-%d') AS tglRaw,
+                l.judul, l.nomor_sk AS nomorSk, l.uraian, l.target, l.hasil, l.status,
+                b.id_bukti AS berkasId, b.nama_berkas AS berkasNama, b.jenis_berkas AS berkasJenis,
+                v.keputusan AS validasiKeputusan,
+                DATE_FORMAT(v.waktu_validasi, '%d %b %Y %H:%i') AS waktuValidasi,
+                validator.nama AS namaValidator,
+                rev.catatan_revisi AS catatanRevisi,
+                rev.aspek_revisi AS aspekRevisi,
+                DATE_FORMAT(rev.tenggat_revisi, '%Y-%m-%d') AS tenggatRevisi
+         FROM logbook l
+         LEFT JOIN (
+             SELECT id_logbook, id_bukti, nama_berkas, jenis_berkas,
+                    ROW_NUMBER() OVER (PARTITION BY id_logbook ORDER BY id_bukti DESC) AS rn
+             FROM bukti_logbook
+         ) b ON b.id_logbook = l.id_logbook AND b.rn = 1
+         LEFT JOIN (
+             SELECT id_logbook, id_validator, keputusan, waktu_validasi,
+                    ROW_NUMBER() OVER (PARTITION BY id_logbook ORDER BY id_validasi DESC) AS rn
+             FROM validasi_logbook
+         ) v ON v.id_logbook = l.id_logbook AND v.rn = 1
+         LEFT JOIN pengguna validator ON validator.id_pengguna = v.id_validator
+         LEFT JOIN (
+             SELECT id_logbook, catatan_revisi, aspek_revisi, tenggat_revisi,
+                    ROW_NUMBER() OVER (PARTITION BY id_logbook ORDER BY id_review DESC) AS rn
+             FROM review_logbook
+             WHERE status_review = 'revisi'
+         ) rev ON rev.id_logbook = l.id_logbook AND rev.rn = 1
+         WHERE l.id_pengguna = ?
+           AND l.id_kepanitiaan IS NOT NULL
+         ORDER BY l.tgl_kegiatan DESC, l.id_logbook DESC`,
+        [uid]
+    );
+
+    const isKetuaOfAny = committees.some((c) => c.peran === "Ketua");
+    const grouped = committees.map((c) => {
+        const items = entries.filter((e) => Number(e.id_kepanitiaan) === Number(c.id_kepanitiaan));
+        return {
+            ...c,
+            items,
+            totalItems: items.length,
+            validatedItems: items.filter((i) => i.status === "divalidasi").length,
+            pendingItems: items.filter((i) => ["diajukan", "direview"].includes(i.status)).length,
+            revisiItems: items.filter((i) => i.status === "perlu_revisi").length,
+        };
+    });
+
+    return { isKetuaOfAny, committees: grouped };
+}
+
+/**
+ * Modul 7 (#73): Unggah bukti pendukung menyusul (atau kirim ulang revisi) pada Logbook Kepanitiaan.
+ */
+async function uploadCommitteeLogbookEvidence({ idLogbook, idPengguna, hasil, berkasDataBase64, jenisBerkas, berkasNama }) {
+    const connection = await db.getConnection();
+    let savedImagePath = null;
+    try {
+        await connection.beginTransaction();
+        const [[existing]] = await connection.execute(
+            `SELECT l.id_logbook, l.id_kepanitiaan, l.status, l.judul, l.hasil,
+                    chair.id_pengguna AS id_ketua
+             FROM logbook l
+             LEFT JOIN anggota_kepanitiaan chair ON chair.id_kepanitiaan = l.id_kepanitiaan AND chair.peran = 'Ketua'
+             WHERE l.id_logbook = ? AND l.id_pengguna = ? AND l.id_kepanitiaan IS NOT NULL
+             LIMIT 1 FOR UPDATE`,
+            [Number(idLogbook), Number(idPengguna)]
+        );
+        if (!existing) {
+            const err = new Error("Entri logbook kepanitiaan tidak ditemukan.");
+            err.statusCode = 404;
+            throw err;
+        }
+        if (existing.status === "divalidasi") {
+            const err = new Error("Logbook kepanitiaan yang sudah tervalidasi tidak dapat diubah.");
+            err.statusCode = 400;
+            throw err;
+        }
+
+        const nextHasil = typeof hasil === "string" && hasil.trim() ? hasil.trim() : existing.hasil;
+        const nextStatus = existing.status === "perlu_revisi" ? "diajukan" : existing.status;
+
+        await connection.execute(
+            `UPDATE logbook
+             SET hasil = ?, status = ?, id_peninjau_aktif = COALESCE(id_peninjau_aktif, ?), tgl_pengajuan = COALESCE(tgl_pengajuan, NOW())
+             WHERE id_logbook = ?`,
+            [nextHasil, nextStatus, existing.id_ketua || null, Number(idLogbook)]
+        );
+
+        if (berkasDataBase64 && jenisBerkas) {
+            const saved = await saveEvidenceBuffer(connection, Number(idLogbook), {
+                berkasDataBase64,
+                jenisBerkas,
+                berkasNama: berkasNama || `bukti-kepanitiaan-${idLogbook}`,
+                keteranganEviden: existing.judul,
+            });
+            savedImagePath = saved.savedImagePath;
+        }
+
+        await connection.commit();
+        return { idLogbook: Number(idLogbook), status: nextStatus };
+    } catch (err) {
+        await connection.rollback();
+        if (savedImagePath) await fs.unlink(savedImagePath).catch(() => {});
+        throw err;
+    } finally {
+        connection.release();
+    }
+}
+
 module.exports = {
     findByUserId,
     getSummary,
     createLogbook,
+    getDailyWorksheet,
+    saveWorksheetItem,
+    reviewDailyWorksheet,
+    syncCompletedAssignmentToLogbook,
+    syncCompletedCommitteeTaskToLogbook,
+    getMyCommitteeLogbooks,
+    uploadCommitteeLogbookEvidence,
     getCompletedAssignments,
     getLogbookAssignments,
     getCommitteeReviewQueue,

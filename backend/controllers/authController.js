@@ -1,6 +1,8 @@
 const bcrypt = require("bcryptjs");
+const db = require("../config/database");
 const penggunaModel = require("../models/penggunaModel");
 const { catatAudit } = require("../services/auditService");
+const emailService = require("../services/emailService");
 
 function roleSlug(roleName) {
     return {
@@ -103,4 +105,62 @@ async function changePassword(req, res) {
     }
 }
 
-module.exports = { login, changePassword };
+async function requestPasswordReset(req, res) {
+    try {
+        const rawUsername = typeof req.body?.username === "string" ? req.body.username.trim().toLowerCase() : "";
+        const catatan = typeof req.body?.catatan === "string" ? req.body.catatan.trim().slice(0, 300) : "";
+
+        if (!rawUsername) {
+            return res.status(400).json({ message: "Email / username wajib diisi." });
+        }
+
+        let user = await penggunaModel.findByUsername(rawUsername);
+        if (!user && !rawUsername.includes("@")) {
+            user = await penggunaModel.findByUsername(`${rawUsername}@unand.ac.id`);
+        }
+
+        if (!user || user.status_akun !== "aktif") {
+            return res.status(404).json({ message: "Akun dengan email tersebut tidak ditemukan atau tidak aktif." });
+        }
+
+        await catatAudit({
+            id_pengguna: user.id_pengguna,
+            jenis_aktivitas: "REQUEST_RESET_PASSWORD",
+            objek_diubah: "pengguna",
+            id_objek: user.id_pengguna,
+            data_sebelum: null,
+            data_sesudah: { username: user.username, catatan: catatan || null },
+            keterangan: `${user.nama} (${user.username}) mengajukan permintaan reset password.${catatan ? ` Catatan: ${catatan}` : ""}`,
+        });
+
+        // Kirim notifikasi email ke seluruh Superadmin aktif (non-blocking, fail-safe)
+        (async () => {
+            const [admins] = await db.execute(
+                `SELECT p.nama, p.username
+                 FROM pengguna p
+                 INNER JOIN \`role\` r ON r.id_role = p.id_role
+                 WHERE r.nama_role = 'Superadmin' AND p.status_akun = 'aktif'`
+            );
+            for (const admin of admins) {
+                emailService.sendForgotPasswordRequestToAdminEmail({
+                    to: admin.username,
+                    adminName: admin.nama,
+                    requesterName: user.nama,
+                    requesterUsername: user.username,
+                    requesterUnit: user.nama_unit,
+                    requesterPosition: user.nama_jabatan,
+                    note: catatan,
+                });
+            }
+        })().catch(() => {});
+
+        return res.json({
+            message: "Permintaan reset password berhasil dikirim ke Superadmin. Password sementara akan dikirim ke email Anda setelah diproses.",
+        });
+    } catch (error) {
+        console.error("Gagal memproses permintaan lupa password:", error);
+        return res.status(500).json({ message: "Permintaan reset password belum dapat diproses." });
+    }
+}
+
+module.exports = { login, changePassword, requestPasswordReset };
