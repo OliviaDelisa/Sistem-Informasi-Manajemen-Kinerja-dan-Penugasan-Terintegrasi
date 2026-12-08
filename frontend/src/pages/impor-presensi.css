@@ -237,4 +237,20 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
+  .attendance-table-tools > :is(input, select, .attendance-date-filter) {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .attendance-table-tools .attendance-date-filter input {
+    width: 100%;
+    min-width: 0;
+  }
+  .attendance-table-tools :is(input, select) {
+    min-height: 44px;
+  }
+  .attendance-upload-copy strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }

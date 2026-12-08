@@ -218,7 +218,7 @@ export const roleConfig = {
     color: 'green',
     title: 'Dashboard',
     description: 'Pantau aktivitas dan kinerja sistem secara menyeluruh.',
-    menu: [['Dashboard', 'grid'], ['Manajemen Akun & Hak Akses', 'users'], ['Jabatan, Unit Kerja & Tupoksi', 'briefcase'], ['Penugasan', 'briefcase'], ['Penugasan Masuk', 'briefcase'], ['Kepanitiaan', 'calendar'], ['Impor Presensi', 'upload'], ['Audit Trail', 'shield']],
+    menu: [['Dashboard', 'grid'], ['Manajemen Akun & Hak Akses', 'users'], ['Jabatan, Unit Kerja & Tupoksi', 'briefcase'], ['Kepanitiaan', 'calendar'], ['Impor Presensi', 'upload'], ['Audit Trail', 'shield']],
   },
   dekan: {
     roleKey: 'dekan',
@@ -228,7 +228,7 @@ export const roleConfig = {
     color: 'green',
     title: 'Dashboard',
     description: 'Pantau capaian kinerja dan persetujuan di lingkungan fakultas.',
-    menu: [['Dashboard', 'grid'], ['Penugasan', 'briefcase'], ['Kinerja Fakultas', 'activity'], ['Persetujuan Kinerja', 'file'], ['Dosen & Tendik', 'users'], ['Laporan', 'file']],
+    menu: [['Dashboard', 'grid'], ['Penugasan', 'briefcase'], ['Kinerja Fakultas', 'activity'], ['Persetujuan Kinerja', 'file'], ['Dosen & Tendik', 'users'], ['Validasi Logbook Kepanitiaan', 'file']],
   },
   kepalaKantor: {
     roleKey: 'kepalaKantor',
@@ -238,7 +238,7 @@ export const roleConfig = {
     color: 'green',
     title: 'Dashboard',
     description: 'Kelola target, penugasan, dan evaluasi unit kerja Anda.',
-    menu: [['Dashboard', 'grid'], ['Kinerja Unit', 'activity'], ['Penugasan', 'briefcase'], ['Persetujuan', 'file'], ['Laporan', 'file']],
+    menu: [['Dashboard', 'grid'], ['Kinerja Unit', 'activity'], ['Penugasan', 'briefcase'], ['Persetujuan', 'file'], ['Validasi Logbook Kepanitiaan', 'file']],
   },
   kasi: {
     roleKey: 'kasi',
@@ -258,7 +258,7 @@ export const roleConfig = {
     color: 'green',
     title: 'Dashboard',
     description: 'Catat progres dan lihat perkembangan kinerja akademik Anda.',
-    menu: [['Dashboard', 'grid'], ['Kinerja Saya', 'activity'], ['Penugasan Saya', 'briefcase'], ['Presensi', 'calendar'], ['Laporan', 'file']],
+    menu: [['Dashboard', 'grid'], ['Kepanitiaan', 'calendar'], ['Logbook Kegiatan', 'file'], ['Validasi Logbook Kepanitiaan', 'file'], ['Riwayat Penugasan', 'briefcase']],
   },
   tendik: {
     roleKey: 'tendik',
@@ -268,6 +268,6 @@ export const roleConfig = {
     color: 'green',
     title: 'Dashboard',
     description: 'Catat progres dan lihat perkembangan kinerja Anda.',
-    menu: [['Dashboard', 'grid'], ['Kinerja Saya', 'activity'], ['Penugasan Saya', 'briefcase'], ['Presensi', 'calendar'], ['Laporan', 'file']],
+    menu: [['Dashboard', 'grid'], ['Penugasan Masuk', 'briefcase'], ['Logbook Kegiatan', 'file'], ['Validasi Logbook Kepanitiaan', 'file'], ['Riwayat Penugasan', 'briefcase']],
   },
 }

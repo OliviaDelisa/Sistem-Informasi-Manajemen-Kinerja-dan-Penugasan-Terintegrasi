@@ -12,7 +12,6 @@ const MENU_BY_ROLE = {
     { id: 'rekap', label: 'Rekap Kinerja', icon: 'bar-chart' },
     { id: 'spk', label: 'Rekomendasi SPK', icon: 'search-user' },
     { id: 'catatan-disiplin', label: 'Catatan Disiplin', icon: 'alert' },
-    { id: 'laporan', label: 'Laporan', icon: 'file-text' },
   ],
   kepalaKantor: [
     { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
@@ -23,9 +22,7 @@ const MENU_BY_ROLE = {
     { id: 'validasi-kepanitiaan', label: 'Logbook Kepanitiaan', icon: 'check-badge' },
     { id: 'logbook', label: 'Logbook Kegiatan', icon: 'book' },
     { id: 'rekap', label: 'Rekap Kinerja', icon: 'bar-chart' },
-    { id: 'spk', label: 'Rekomendasi SPK', icon: 'search-user' },
     { id: 'disiplin', label: 'Catatan Disiplin', icon: 'alert' },
-    { id: 'laporan', label: 'Laporan', icon: 'file-text' },
   ],
   kasi: [
     { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
@@ -37,7 +34,6 @@ const MENU_BY_ROLE = {
     { id: 'logbook', label: 'Logbook Kegiatan', icon: 'book' },
     { id: 'rekap', label: 'Rekap Kinerja', icon: 'bar-chart' },
     { id: 'spk', label: 'Rekomendasi SPK', icon: 'search-user' },
-    { id: 'laporan', label: 'Laporan', icon: 'file-text' },
   ],
   tendik: [
     { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
@@ -47,7 +43,6 @@ const MENU_BY_ROLE = {
     { id: 'validasi-kepanitiaan', label: 'Logbook Kepanitiaan', icon: 'check-badge' },
     { id: 'logbook', label: 'Logbook Kegiatan', icon: 'book' },
     { id: 'rekap', label: 'Rekap Kinerja', icon: 'bar-chart' },
-    { id: 'laporan', label: 'Laporan', icon: 'file-text' },
   ],
   dosen: [
     { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
@@ -55,7 +50,7 @@ const MENU_BY_ROLE = {
     { id: 'validasi-kepanitiaan', label: 'Logbook Kepanitiaan', icon: 'check-badge' },
     { id: 'logbook', label: 'Logbook Kegiatan', icon: 'book' },
     { id: 'riwayat', label: 'Riwayat Penugasan', icon: 'history' },
-    { id: 'laporan', label: 'Laporan', icon: 'file-text' },
+    { id: 'rekap', label: 'Rekap Kinerja', icon: 'bar-chart' },
   ],
 };
 

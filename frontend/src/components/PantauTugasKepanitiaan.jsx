@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { fetchTugasPantau, tutupKepanitiaan } from '../services/kepanitiaanApi'
+import { fetchTugasPantau } from '../services/kepanitiaanApi'
 
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 const STATUS_STYLE = {
@@ -35,13 +35,10 @@ function ProgressBar({ value }) {
   )
 }
 
-export default function PantauTugasKepanitiaan({ idKepanitiaan, userId, anggota = [], selesai = false, canClose = false, onChanged }) {
+export default function PantauTugasKepanitiaan({ idKepanitiaan, userId, anggota = [] }) {
   const [tugas, setTugas] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [closeError, setCloseError] = useState('')
-  const [showCloseConfirm, setShowCloseConfirm] = useState(false)
-  const [closing, setClosing] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -74,66 +71,12 @@ export default function PantauTugasKepanitiaan({ idKepanitiaan, userId, anggota 
     ? Math.round(validAll.reduce((s, t) => s + t.persenProgres, 0) / validAll.length)
     : 0
 
-  const belumSelesai = tugas.filter((t) => !['Selesai', 'Dibatalkan'].includes(t.status)).length
-
-  async function handleTutup() {
-    setClosing(true)
-    setCloseError('')
-    try {
-      await tutupKepanitiaan(idKepanitiaan, userId)
-      setShowCloseConfirm(false)
-      await onChanged?.()
-    } catch (err) {
-      setCloseError(err.message)
-    } finally {
-      setClosing(false)
-    }
-  }
-
   if (loading) return <div className="h-24 bg-white rounded-2xl border border-gray-200 animate-pulse" />
   if (error) return <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">{error}</div>
 
   return (
     <section className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-base font-bold text-slate-900">Progres Tugas Kepanitiaan</h2>
-        {canClose && !selesai && (
-          <div className="flex flex-col items-end gap-1">
-            <button
-              type="button"
-              onClick={() => { setCloseError(''); setShowCloseConfirm(true) }}
-              disabled={belumSelesai > 0}
-              className="px-4 py-2 rounded-xl border border-[#004F28] text-[#004F28] hover:bg-[#F2F7F3] text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              Selesaikan Kepanitiaan
-            </button>
-            {belumSelesai > 0 && <span className="text-[11px] text-gray-500">{belumSelesai} tugas belum selesai.</span>}
-          </div>
-        )}
-      </div>
-
-      {showCloseConfirm && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="close-kepanitiaan-title" className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
-            <div className="px-6 py-4 bg-[#0F5132] text-white">
-              <h3 id="close-kepanitiaan-title" className="font-bold text-base">Selesaikan Kepanitiaan</h3>
-            </div>
-            <div className="p-6 space-y-3 text-xs text-gray-600">
-              <p>Setelah diselesaikan, kepanitiaan menjadi hanya baca dan tidak dapat dibuka kembali.</p>
-              <p>Pastikan semua tugas sudah selesai atau dibatalkan sebelum melanjutkan.</p>
-              {closeError && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700">{closeError}</div>}
-            </div>
-            <div className="px-6 py-3 bg-gray-50 border-t border-gray-100 flex justify-end gap-2">
-              <button type="button" onClick={() => setShowCloseConfirm(false)} disabled={closing} className="px-4 py-2 rounded-lg border border-gray-300 bg-white text-gray-700 text-xs font-semibold disabled:opacity-60">
-                Batal
-              </button>
-              <button type="button" onClick={handleTutup} disabled={closing} className="px-5 py-2 rounded-lg bg-[#0F5132] hover:bg-[#14532D] text-white text-xs font-bold disabled:opacity-60">
-                {closing ? 'Menyelesaikan...' : 'Ya, Selesaikan'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <h2 className="text-base font-bold text-slate-900">Progres Tugas Kepanitiaan</h2>
 
       <div className="grid grid-cols-3 gap-3">
         <div className="rounded-2xl border border-gray-200 bg-white p-4">

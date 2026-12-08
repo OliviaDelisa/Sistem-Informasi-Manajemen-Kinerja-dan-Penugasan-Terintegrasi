@@ -36,20 +36,28 @@ async function createMany(idJabatan, descriptions, connection = db) {
     return created;
 }
 
-async function update(id, uraianTupoksi) {
+async function findById(id, connection = db, lock = false) {
+    const [rows] = await connection.execute(
+        `SELECT id_tupoksi, id_jabatan, uraian_tupoksi, aktif FROM tupoksi WHERE id_tupoksi = ?${lock ? " FOR UPDATE" : ""}`,
+        [id],
+    );
+    return rows[0] || null;
+}
+
+async function update(id, uraianTupoksi, connection = db) {
     if (typeof uraianTupoksi !== "string" || !uraianTupoksi.trim()) {
         throw new Error("Uraian tupoksi wajib diisi.");
     }
-    await db.execute(
+    await connection.execute(
         "UPDATE tupoksi SET uraian_tupoksi = ? WHERE id_tupoksi = ?",
         [uraianTupoksi.trim(), id],
     );
-    const [rows] = await db.execute("SELECT id_tupoksi FROM tupoksi WHERE id_tupoksi = ?", [id]);
+    const [rows] = await connection.execute("SELECT id_tupoksi FROM tupoksi WHERE id_tupoksi = ?", [id]);
     return rows.length > 0;
 }
 
-async function setActive(id, active) {
-    const [result] = await db.execute(
+async function setActive(id, active, connection = db) {
+    const [result] = await connection.execute(
         "UPDATE tupoksi SET aktif = ? WHERE id_tupoksi = ?",
         [Boolean(active), id],
     );
@@ -64,4 +72,4 @@ async function countUsedByLogbook(id) {
     return Number(row.total);
 }
 
-module.exports = { findByJabatanId, create, createMany, update, setActive, countUsedByLogbook };
+module.exports = { findById, findByJabatanId, create, createMany, update, setActive, countUsedByLogbook };

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { checkUsername, getEligibleSupervisors } from '../services/managementApi'
 
 const initialForm = {
@@ -9,8 +9,6 @@ const initialForm = {
   nidn: '',
   idUnit: '',
   idJabatan: '',
-  idAtasan: '',
-  idRole: '',
   statusAkun: 'aktif',
 }
 
@@ -48,53 +46,59 @@ export default function AccountForm({
     jenisPengguna: initialValues.jenisPengguna || initialForm.jenisPengguna,
     password: initialValues.password ?? '',
   })
-  const [supervisors, setSupervisors] = useState([])
-  const [parentJobs, setParentJobs] = useState([])
+  const [supervisorResult, setSupervisorResult] = useState(null)
   const [usernameAvailable, setUsernameAvailable] = useState(null)
   const [checkingUsername, setCheckingUsername] = useState(false)
   const [passwordGenerated, setPasswordGenerated] = useState(false)
   const [passwordVisible, setPasswordVisible] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [localError, setLocalError] = useState('')
-  const [supervisorManual, setSupervisorManual] = useState(false)
-
-  const matchingPositions = useMemo(
-    () => positions.filter((position) => (
-      (position.aktif && position.untuk_jenis === form.jenisPengguna) ||
-      (editing && Number(position.id_jabatan) === Number(initialValues.idJabatan)
-        && position.untuk_jenis === form.jenisPengguna)
-    )),
-    [positions, form.jenisPengguna, editing, initialValues.idJabatan],
-  )
   const activeUnits = units.filter((unit) => (
     (unit.aktif || (editing && Number(unit.id_unit) === Number(initialValues.idUnit))) &&
-    (unit.nama_unit !== 'Fakultas Teknologi Informasi' ||
+    (unit.kode_unit !== 'fakultas_fti' ||
       (editing && Number(unit.id_unit) === Number(initialValues.idUnit)))
   ))
+  const tendikOffice = activeUnits.find((unit) => unit.kode_unit === 'kantor_fti')
+  const keepsExistingTendikUnit = editing && initialValues.jenisPengguna === 'tendik'
+    && String(form.idUnit) === String(initialValues.idUnit)
+  const unitId = form.jenisPengguna === 'tendik' && !keepsExistingTendikUnit
+    ? tendikOffice?.id_unit ?? ''
+    : form.idUnit
+  const selectedUnit = activeUnits.find((unit) => String(unit.id_unit) === String(unitId))
+  const inDepartment = form.jenisPengguna === 'dosen'
+    && (selectedUnit?.kode_unit?.startsWith('departemen_') || /^Departemen\b/i.test(selectedUnit?.nama_unit ?? ''))
+  const academicAtOffice = form.jenisPengguna === 'dosen' && selectedUnit?.kode_unit === 'kantor_fti'
+  const matchingPositions = positions.filter((position) => {
+    if (position.untuk_jenis !== form.jenisPengguna) return false
+    if (editing && Number(position.id_jabatan) === Number(initialValues.idJabatan)
+      && Number(unitId) === Number(initialValues.idUnit)) return true
+    return position.aktif && (!inDepartment || position.untuk_departemen)
+      && (!academicAtOffice || position.nama_role_bawaan === 'Dekan / Wakil Dekan')
+  })
+  const selectedPosition = matchingPositions.find((position) => String(position.id_jabatan) === String(form.idJabatan))
+  const roleName = roles.some((role) => role.id_role === initialValues.idRole && role.nama_role === 'Superadmin')
+    && selectedPosition?.id_jabatan === initialValues.idJabatan
+    ? 'Superadmin'
+    : selectedPosition?.nama_role_bawaan
+  const supervisorKey = selectedPosition && unitId ? `${selectedPosition.id_jabatan}:${unitId}` : ''
+  const supervisor = supervisorResult?.key === supervisorKey ? supervisorResult : null
+  const directSupervisor = supervisor?.automaticSupervisor
+  const missingRequiredSupervisor = !editing && !directSupervisor && supervisor?.parentJobs?.length > 0
   const usernameValue = form.username.includes('@') ? form.username : `${form.username}@fti.unand.ac.id`
 
   useEffect(() => {
-    if (!form.idJabatan || !form.idUnit) {
-      return
-    }
+    if (!supervisorKey) return
     let active = true
-    getEligibleSupervisors(form.idJabatan, form.idUnit, initialValues.idPengguna)
-      .then(({ supervisors: choices = [], parentJobs: jobs = [] }) => {
-        if (!active) return
-        setSupervisors(choices)
-        setParentJobs(jobs)
-        setForm((current) => {
-          if (choices.length === 1) return { ...current, idAtasan: String(choices[0].id_pengguna) }
-          return choices.some((choice) => String(choice.id_pengguna) === String(current.idAtasan))
-            ? current
-            : { ...current, idAtasan: '' }
-        })
+    const [positionId, selectedUnitId] = supervisorKey.split(':')
+    getEligibleSupervisors(positionId, selectedUnitId, initialValues.idPengguna)
+      .then((result) => {
+        if (active) setSupervisorResult({ key: supervisorKey, ...result })
       })
       .catch((error) => {
-        if (active) setLocalError(error.message)
+        if (active) setSupervisorResult({ key: supervisorKey, error: error.message })
       })
     return () => { active = false }
-  }, [form.idJabatan, form.idUnit, initialValues.idPengguna])
+  }, [supervisorKey, initialValues.idPengguna])
 
   useEffect(() => {
     const raw = form.username.trim()
@@ -120,21 +124,15 @@ export default function AccountForm({
 
   const update = (event) => {
     const { name, value } = event.target
+    if (['jenisPengguna', 'idUnit', 'idJabatan'].includes(name)) setSupervisorResult(null)
     setForm((current) => {
       const next = { ...current, [name]: value }
       if (name === 'jenisPengguna') {
         next.nidn = value === 'dosen' ? current.nidn : ''
-        next.idJabatan = ''
-        next.idAtasan = ''
-        setSupervisors([])
-        setParentJobs([])
-        setSupervisorManual(false)
+        next.idUnit = ''
       }
-      if (name === 'idUnit' || name === 'idJabatan') {
-        next.idAtasan = ''
-        setSupervisors([])
-        setParentJobs([])
-        setSupervisorManual(false)
+      if (name === 'jenisPengguna' || name === 'idUnit') {
+        next.idJabatan = ''
       }
       if (name === 'username') {
         setUsernameAvailable(null)
@@ -154,7 +152,7 @@ export default function AccountForm({
   const eligible = usernameAvailable === true && !checkingUsername
 
   function supervisorChain() {
-    const first = users.find((item) => String(item.id_pengguna) === String(form.idAtasan))
+    const first = users.find((item) => item.id_pengguna === directSupervisor.id_pengguna)
     if (!first) return ''
     const chain = []
     let current = first
@@ -170,6 +168,14 @@ export default function AccountForm({
   async function submit(event) {
     event.preventDefault()
     setLocalError('')
+    if (missingRequiredSupervisor && !supervisor.ambiguous) {
+      setLocalError('Akun ini membutuhkan atasan langsung yang aktif sebelum bisa disimpan.')
+      return
+    }
+    if (!unitId || !selectedPosition || !roleName || !supervisor || supervisor.error || supervisor.ambiguous) {
+      setLocalError('Periksa unit kerja, jabatan, hak akses, dan atasan langsung sebelum menyimpan akun.')
+      return
+    }
     if (!eligible) {
       if (checkingUsername) {
         setLocalError('Sedang memeriksa username. Tunggu sebentar lalu simpan kembali.')
@@ -182,7 +188,7 @@ export default function AccountForm({
     }
     setSubmitting(true)
     try {
-      await onSubmit({ ...form, username: usernameValue })
+      await onSubmit({ ...form, idUnit: unitId, username: usernameValue })
     } catch (error) {
       setLocalError(error.message)
     } finally {
@@ -224,28 +230,36 @@ export default function AccountForm({
 
       <section className="account-form-section">
         <h3>2. Posisi di organisasi</h3>
-        <label>Unit kerja *<select name="idUnit" value={form.idUnit} onChange={update} required>
-          <option value="">Pilih unit kerja</option>
-          {activeUnits.map((unit) => <option key={unit.id_unit} value={unit.id_unit}>{unit.nama_unit}</option>)}
-        </select></label>
+        <label>Unit kerja *
+          <select name="idUnit" value={unitId} onChange={update} required disabled={form.jenisPengguna === 'tendik'}>
+            <option value="">{form.jenisPengguna === 'tendik' ? 'Kantor FTI belum tersedia' : 'Pilih unit kerja'}</option>
+            {activeUnits.map((unit) => <option key={unit.id_unit} value={unit.id_unit}>{unit.nama_unit}</option>)}
+          </select>
+        </label>
         <label>Jabatan *<select name="idJabatan" value={form.idJabatan} onChange={update} required>
           <option value="">Pilih jabatan sesuai jenis pengguna</option>
           {matchingPositions.map((position) => <option key={position.id_jabatan} value={position.id_jabatan}>{position.nama_jabatan}</option>)}
         </select></label>
         <label>Atasan langsung
-          {supervisors.length === 1 && !supervisorManual
-            ? <div className="org-supervisor-single">Atasan: {supervisors[0].nama} ({supervisors[0].nama_jabatan}) <button type="button" className="table-action" onClick={() => { setSupervisorManual(true); setForm({ ...form, idAtasan: '' }) }}>Ubah</button></div>
-            : <select name="idAtasan" value={form.idAtasan} onChange={update}>
-              <option value="">Tidak ditentukan</option>
-              {supervisors.map((person) => <option key={person.id_pengguna} value={person.id_pengguna}>{person.nama} — {person.nama_jabatan}{person.nama_unit ? ` · ${person.nama_unit}` : ''}</option>)}
-            </select>}
+          <input
+            readOnly
+            value={directSupervisor ? `${directSupervisor.nama} (${directSupervisor.nama_jabatan})` : ''}
+            placeholder={supervisorKey ? 'Belum ada atasan langsung' : 'Pilih unit kerja dan jabatan'}
+          />
         </label>
-        {form.idJabatan && parentJobs.length > 0 && supervisors.length === 0 && (
-          <div className="org-supervisor-warning">
-            {parentJobs.map((parent) => parent.nama_jabatan).join(' atau ')} belum dibuat untuk aturan unit ini. Akun tetap bisa disimpan, atasan dapat diisi nanti.
-          </div>
+        {supervisorKey && !supervisor && <small className="form-hint">Mencari atasan langsung...</small>}
+        {supervisor?.error && <div className="org-supervisor-warning">{supervisor.error}</div>}
+        {supervisor?.ambiguous && (
+          <div className="org-supervisor-warning">Ada beberapa calon atasan langsung. Periksa aturan jabatan sebelum menyimpan akun.</div>
         )}
-        {form.idAtasan && <div className="org-chain-preview"><strong>Pratinjau rantai atasan</strong><span>{supervisorChain()}</span></div>}
+        {supervisor && !supervisor.error && !supervisor.ambiguous && !directSupervisor && (
+          <small className="form-hint">
+            {missingRequiredSupervisor
+              ? 'Tambahkan atau aktifkan akun atasannya sebelum menyimpan akun ini.'
+              : 'Belum ada atasan langsung yang ditentukan.'}
+          </small>
+        )}
+        {directSupervisor && <div className="org-chain-preview"><strong>Pratinjau rantai atasan</strong><span>{supervisorChain()}</span></div>}
       </section>
 
       <section className="account-form-section">
@@ -258,20 +272,17 @@ export default function AccountForm({
         </label>
         {editing && <label>Status akun<select name="statusAkun" value={form.statusAkun} onChange={(event) => {
           if (event.target.value === 'nonaktif' && Number(initialValues.bawahanAktif) > 0) {
-            setLocalError('Pindahkan bawahan aktif terlebih dahulu melalui aksi Pindahkan bawahan.')
+            setLocalError('Akun yang masih memiliki bawahan aktif belum dapat dinonaktifkan.')
             return
           }
           if (event.target.value === 'nonaktif' && !window.confirm('Akun dinonaktifkan dan tidak dapat digunakan untuk login. Lanjutkan?')) return
           update(event)
         }}><option value="aktif">Aktif</option><option value="nonaktif" disabled={Number(initialValues.bawahanAktif) > 0}>Nonaktif</option></select>
-          {Number(initialValues.bawahanAktif) > 0 && <small className="form-hint">Pindahkan {initialValues.bawahanAktif} bawahan aktif sebelum menonaktifkan akun ini.</small>}
+          {Number(initialValues.bawahanAktif) > 0 && <small className="form-hint">Akun ini masih memiliki {initialValues.bawahanAktif} bawahan aktif.</small>}
         </label>}
-        <label>Hak akses *
-          <select name="idRole" value={form.idRole} onChange={update} required>
-            <option value="">Pilih hak akses</option>
-            {roles.map((role) => <option key={role.id_role} value={role.id_role}>{role.nama_role}</option>)}
-          </select>
-          <small className="form-hint">Hak akses menentukan menu apa yang dapat dibuka.</small>
+        <label>Hak akses
+          <input readOnly value={roleName || ''} placeholder="Pilih jabatan untuk menentukan hak akses" />
+          <small className="form-hint">Hak akses otomatis mengikuti jabatan.</small>
         </label>
         <label>{editing ? 'Password baru (opsional)' : 'Password sementara *'}
           <div className="org-password-field">

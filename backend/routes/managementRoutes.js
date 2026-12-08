@@ -1,15 +1,19 @@
 const express = require("express");
 const controller = require("../controllers/managementController");
+const { authenticate, authorizeRoles } = require("../middleware/authMiddleware");
 
 const router = express.Router();
+const superadminOnly = authorizeRoles("superadmin");
+
+router.use((req, res, next) => {
+    if (!["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) return next();
+    return authenticate(req, res, () => superadminOnly(req, res, next));
+});
 
 router.get("/users", controller.listUsers);
 router.post("/users", controller.createUser);
 router.put("/users/:id", controller.updateUser);
 router.post("/users/:id/reset-password", controller.resetUserPassword);
-router.get("/users/:id/subordinates", controller.listSubordinates);
-router.get("/users/:id/supervisor-options", controller.listSupervisorOptions);
-router.post("/users/:id/transfer-subordinates", controller.transferSubordinates);
 router.get("/usernames/available", controller.checkUsername);
 router.get("/units", controller.listUnits);
 router.post("/units", controller.createUnit);

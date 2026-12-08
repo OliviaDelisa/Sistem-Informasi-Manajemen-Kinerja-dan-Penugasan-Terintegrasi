@@ -1,10 +1,10 @@
 const defaultPasswordHash = "$2b$10$54tXygE7XRyOQqb7iy7LfeMuSEy5oUdtO0SCmuEZNvxx.3G27eXMG";
 const units = [
-    { name: "Fakultas Teknologi Informasi", parent: null },
-    { name: "Kantor FTI", parent: "Fakultas Teknologi Informasi" },
-    { name: "Departemen Sistem Informasi", parent: "Fakultas Teknologi Informasi" },
-    { name: "Departemen Teknik Komputer", parent: "Fakultas Teknologi Informasi" },
-    { name: "Departemen Informatika", parent: "Fakultas Teknologi Informasi" },
+    { code: "fakultas_fti", name: "Fakultas Teknologi Informasi", parent: null },
+    { code: "kantor_fti", name: "Kantor FTI", parent: "Fakultas Teknologi Informasi" },
+    { code: "departemen_si", name: "Departemen Sistem Informasi", parent: "Fakultas Teknologi Informasi" },
+    { code: "departemen_tk", name: "Departemen Teknik Komputer", parent: "Fakultas Teknologi Informasi" },
+    { code: "departemen_if", name: "Departemen Informatika", parent: "Fakultas Teknologi Informasi" },
 ];
 const roles = ["Superadmin", "Dekan / Wakil Dekan", "Kepala Kantor", "Kasi", "Dosen", "Tendik"];
 const positions = [
@@ -43,8 +43,9 @@ async function findPosition(connection, name) {
 }
 
 async function migrateLegacyUnits(connection) {
-    const oldFaculty = await findUnit(connection, "Dekanat FTI");
-    const newFaculty = await findUnit(connection, "Fakultas Teknologi Informasi");
+    const [[facultyByCode]] = await connection.execute("SELECT id_unit FROM unit_kerja WHERE kode_unit = 'fakultas_fti'");
+    const oldFaculty = facultyByCode ? null : await findUnit(connection, "Dekanat FTI");
+    const newFaculty = facultyByCode || await findUnit(connection, "Fakultas Teknologi Informasi");
     if (oldFaculty && !newFaculty) {
         await connection.execute(
             "UPDATE unit_kerja SET nama_unit = ? WHERE id_unit = ?",
@@ -64,22 +65,24 @@ async function migrateLegacyUnits(connection) {
         await connection.execute("DELETE FROM unit_kerja WHERE id_unit = ?", [oldFaculty.id_unit]);
     }
 
-    for (const unit of units) {
-        await connection.execute(
-            "INSERT IGNORE INTO unit_kerja (nama_unit, aktif) VALUES (?, TRUE)",
-            [unit.name],
-        );
-    }
     const unitIds = new Map();
     for (const unit of units) {
-        unitIds.set(unit.name, (await findUnit(connection, unit.name)).id_unit);
-    }
-    for (const unit of units.filter((item) => item.parent)) {
-        await connection.execute(
-            `UPDATE unit_kerja SET id_induk = ?
-             WHERE id_unit = ?`,
-            [unitIds.get(unit.parent), unitIds.get(unit.name)],
+        const [[existing]] = await connection.execute(
+            "SELECT id_unit, kode_unit FROM unit_kerja WHERE kode_unit = ? OR (kode_unit IS NULL AND nama_unit = ?) ORDER BY kode_unit IS NULL LIMIT 1",
+            [unit.code, unit.name],
         );
+        if (existing) {
+            if (!existing.kode_unit) {
+                await connection.execute("UPDATE unit_kerja SET kode_unit = ? WHERE id_unit = ?", [unit.code, existing.id_unit]);
+            }
+            unitIds.set(unit.name, existing.id_unit);
+        } else {
+            const [created] = await connection.execute(
+                "INSERT INTO unit_kerja (kode_unit, nama_unit, id_induk, aktif) VALUES (?, ?, ?, TRUE)",
+                [unit.code, unit.name, unitIds.get(unit.parent) ?? null],
+            );
+            unitIds.set(unit.name, created.insertId);
+        }
     }
     return unitIds;
 }
@@ -248,8 +251,8 @@ async function seedDatabase(connection) {
     }
     await migrateLegacyPositions(connection);
     await seedHierarchy(connection);
-    await assignLegacyUsers(connection, unitIds);
     await repairLegacySupervisors(connection);
+    await assignLegacyUsers(connection, unitIds);
 
     const legacyDummyUsernames = [
         "superadmin@unand.ac.id",
@@ -324,33 +327,26 @@ async function seedDatabase(connection) {
         ["Derison", "tendik", null, "derison@fti.unand.ac.id", "Kantor FTI", "Staf Administrasi dan Umum", "Tendik", "yuhendra@fti.unand.ac.id"],
         ["Zufrial", "tendik", null, "zufrial@fti.unand.ac.id", "Kantor FTI", "Staf Administrasi dan Umum", "Tendik", "yuhendra@fti.unand.ac.id"],
     ];
+    const newAccounts = new Set();
     for (const [nama, jenis, nidn, email, unitName, posName, roleName] of defaultAccounts) {
+        const [[existing]] = await connection.execute("SELECT id_pengguna FROM pengguna WHERE username = ?", [email]);
+        if (existing) continue;
         const [[rRow]] = await connection.execute("SELECT id_role FROM `role` WHERE nama_role = ?", [roleName]);
         const posRow = await findPosition(connection, posName);
         if (rRow && posRow && unitIds.get(unitName)) {
             await connection.execute(
                 `INSERT INTO pengguna
                     (nama, jenis_pengguna, nidn, username, password_hash, wajib_ganti_password, status_akun, id_unit, id_jabatan, id_role)
-                 VALUES (?, ?, ?, ?, ?, FALSE, 'aktif', ?, ?, ?)
-                 ON DUPLICATE KEY UPDATE
-                    nama = VALUES(nama),
-                    jenis_pengguna = VALUES(jenis_pengguna),
-                    nidn = VALUES(nidn),
-                    id_unit = VALUES(id_unit),
-                    id_jabatan = VALUES(id_jabatan),
-                    id_role = VALUES(id_role),
-                    wajib_ganti_password = FALSE,
-                    status_akun = 'aktif',
-                    gagal_login = 0,
-                    terkunci_sampai = NULL`,
+                 VALUES (?, ?, ?, ?, ?, FALSE, 'aktif', ?, ?, ?)`,
                 [nama, jenis, nidn, email, defaultPasswordHash, unitIds.get(unitName), posRow.id_jabatan, rRow.id_role],
             );
+            newAccounts.add(email);
         }
     }
 
     for (const [, , , email, , , , supervisorEmail] of defaultAccounts) {
-        if (supervisorEmail) {
-            const [[sup]] = await connection.execute("SELECT id_pengguna FROM pengguna WHERE username = ?", [supervisorEmail]);
+        if (supervisorEmail && newAccounts.has(email)) {
+            const [[sup]] = await connection.execute("SELECT id_pengguna FROM pengguna WHERE username = ? AND status_akun = 'aktif'", [supervisorEmail]);
             if (sup) {
                 await connection.execute("UPDATE pengguna SET id_atasan = ? WHERE username = ?", [sup.id_pengguna, email]);
             }
@@ -694,29 +690,10 @@ async function seedDatabase(connection) {
         `UPDATE tupoksi SET aktif = FALSE
          WHERE LOWER(TRIM(uraian_tupoksi)) = 'tes'`,
     );
-    const allowedUnitNames = units.map((unit) => unit.name.toLowerCase());
     await connection.execute(
-        `UPDATE unit_kerja u
-        LEFT JOIN (
-            SELECT DISTINCT id_induk
-            FROM unit_kerja
-            WHERE aktif = TRUE AND id_induk IS NOT NULL
-        ) child ON child.id_induk = u.id_unit
-        SET u.aktif = FALSE
-        WHERE LOWER(u.nama_unit) NOT IN (?, ?, ?, ?, ?)
-        AND NOT EXISTS (SELECT 1 FROM pengguna p WHERE p.id_unit = u.id_unit AND p.status_akun = 'aktif')
-        AND child.id_induk IS NULL`,
-        allowedUnitNames,
+        `UPDATE tupoksi t JOIN jabatan j ON j.id_jabatan = t.id_jabatan
+         SET t.aktif = FALSE WHERE j.untuk_jenis <> 'tendik' AND t.aktif = TRUE`,
     );
-    const allowedPositionNames = positions.map((position) => position.name.toLowerCase());
-    await connection.execute(
-        `UPDATE jabatan j
-         SET j.aktif = FALSE
-         WHERE LOWER(j.nama_jabatan) NOT IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           AND NOT EXISTS (SELECT 1 FROM pengguna p WHERE p.id_jabatan = j.id_jabatan AND p.status_akun = 'aktif')`,
-        allowedPositionNames,
-    );
-
     // Seed sample logbook data jika tabel kosong
     try {
         const { seedSampleLogbooks } = require('../models/logbookModel');

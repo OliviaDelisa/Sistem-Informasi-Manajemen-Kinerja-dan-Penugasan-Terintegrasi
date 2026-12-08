@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { fetchRekapKinerja, fetchRekapDetailPegawai } from '../services/kinerjaApi';
+import UnduhLaporanDialog from '../components/UnduhLaporanDialog';
 
 function formatDate(val) {
   if (!val) return '-';
@@ -23,7 +24,8 @@ function WorkloadPill({ kategori, indeks, isOverload }) {
   );
 }
 
-export default function RekapKinerjaPage({ user, onOpenLaporan }) {
+export default function RekapKinerjaPage({ user }) {
+  const [reportOpen, setReportOpen] = useState(false);
   const [filterMode, setFilterMode] = useState('all');
   const [periodeMonth, setPeriodeMonth] = useState('');
   const [startDate, setStartDate] = useState('');
@@ -112,20 +114,19 @@ export default function RekapKinerjaPage({ user, onOpenLaporan }) {
           <span className="text-[11.5px] font-medium text-slate-500">Periode: {periodeLabel}</span>
         </div>
 
-        {onOpenLaporan && (
-          <button
-            type="button"
-            onClick={onOpenLaporan}
-            className="h-8.5 px-3.5 rounded-xl bg-gradient-to-b from-[#115e36] to-[#0b4627] hover:from-[#157041] hover:to-[#0e5430] text-white text-[11.5px] font-semibold shadow-xs flex items-center gap-1.5 self-start sm:self-auto cursor-pointer transition-all"
-          >
-            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" y1="15" x2="12" y2="3" />
-            </svg>
-            <span>Unduh Laporan</span>
-          </button>
-        )}
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => setReportOpen(true)}
+          className="h-8.5 px-3.5 rounded-xl bg-gradient-to-b from-[#115e36] to-[#0b4627] hover:from-[#157041] hover:to-[#0e5430] text-white text-[11.5px] font-semibold shadow-xs flex items-center gap-1.5 self-start sm:self-auto cursor-pointer transition-all"
+        >
+          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          <span>Unduh Laporan</span>
+        </button>
       </div>
 
       {/* Filter Bar */}
@@ -245,7 +246,7 @@ export default function RekapKinerjaPage({ user, onOpenLaporan }) {
 
       {/* Summary Strip */}
       {ringkasan && !loading && (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs">
             <div className="text-[11px] font-semibold text-slate-500">Total Pegawai</div>
             <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">{ringkasan.totalPegawai}</div>
@@ -253,18 +254,6 @@ export default function RekapKinerjaPage({ user, onOpenLaporan }) {
           <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs">
             <div className="text-[11px] font-semibold text-slate-500">Overload</div>
             <div className="text-2xl font-extrabold text-rose-600 mt-1 tabular-nums">{ringkasan.totalOverload}</div>
-          </div>
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs">
-            <div className="text-[11px] font-semibold text-slate-500">Indeks Beban</div>
-            <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">{ringkasan.rataIndeksBeban}</div>
-          </div>
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs">
-            <div className="text-[11px] font-semibold text-slate-500">Rata Progres</div>
-            <div className="text-2xl font-extrabold text-[#0F5132] mt-1 tabular-nums">{ringkasan.rataProgresTugas}%</div>
-          </div>
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs">
-            <div className="text-[11px] font-semibold text-slate-500">Logbook Valid</div>
-            <div className="text-2xl font-extrabold text-[#0F5132] mt-1 tabular-nums">{ringkasan.totalLogbookTervalidasi}</div>
           </div>
           <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs">
             <div className="text-[11px] font-semibold text-slate-500">Kehadiran</div>
@@ -357,6 +346,8 @@ export default function RekapKinerjaPage({ user, onOpenLaporan }) {
       </div>
 
       {/* Drill-down Detail Modal */}
+      {reportOpen && <UnduhLaporanDialog user={user} onClose={() => setReportOpen(false)} />}
+
       {detailData && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden">

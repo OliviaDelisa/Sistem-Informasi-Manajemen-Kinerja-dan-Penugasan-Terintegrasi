@@ -17,7 +17,6 @@ const MENU_TITLES = {
   spk: 'Rekomendasi SPK',
   disiplin: 'Catatan Disiplin',
   'catatan-disiplin': 'Catatan Disiplin Pegawai',
-  laporan: 'Laporan Kinerja',
 };
 
 export default function PenugasanHeader({

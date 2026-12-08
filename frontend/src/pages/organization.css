@@ -67,6 +67,22 @@
   padding-left: calc(var(--org-depth) * 20px);
 }
 
+.org-unit-table table {
+  min-width: 580px;
+}
+
+.org-unit-table th:nth-child(2),
+.org-unit-table td:nth-child(2) {
+  width: 112px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.org-unit-table th:last-child,
+.org-unit-table td:last-child {
+  width: 186px;
+}
+
 .org-tree-name small,
 .org-tupoksi-copy small {
   color: #64748B;
@@ -620,17 +636,6 @@
   font-size: 11px;
 }
 
-.org-unassigned {
-  display: inline-block;
-  border-radius: 999px;
-  background: #FFFBEB;
-  border: 1px solid #FDE68A;
-  padding: 3px 9px;
-  color: #B45309;
-  font-size: 10.5px;
-  font-weight: 600;
-}
-
 .account-unassigned-filter {
   display: inline-flex;
   align-items: center;
@@ -645,35 +650,6 @@
   width: 15px;
   height: 15px;
   accent-color: #0F5132;
-}
-
-.org-transfer-content {
-  display: grid;
-  gap: 14px;
-  padding: 20px 24px;
-}
-
-.org-transfer-content p {
-  margin: 0;
-  color: #475569;
-  font-size: 13px;
-}
-
-.org-transfer-content ul {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding-left: 18px;
-  color: #0F172A;
-  font-size: 12.5px;
-}
-
-.org-transfer-content select {
-  height: 42px;
-  border: 1px solid #E2E8F0;
-  border-radius: 11px;
-  background: #F8FAFC;
-  padding: 0 12px;
 }
 
 @media (max-width: 720px) {
@@ -692,5 +668,57 @@
   }
   .org-position-list button {
     min-width: 165px;
+  }
+}
+
+@media (max-width: 640px) {
+  .org-tabs button {
+    min-height: 44px;
+    flex: 1 1 auto;
+    padding-inline: 8px;
+  }
+
+  .org-panel-heading,
+  .org-temporary-password {
+    flex-wrap: wrap;
+  }
+
+  .org-tupoksi-row,
+  .org-tupoksi-actions,
+  .org-add-tupoksi {
+    flex-wrap: wrap;
+  }
+
+  .org-tupoksi-copy,
+  .org-tupoksi-row > input,
+  .org-add-tupoksi input {
+    flex-basis: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .org-modal-backdrop,
+  .org-drawer-backdrop {
+    padding: 8px;
+  }
+
+  .org-modal,
+  .org-drawer {
+    max-height: calc(100dvh - 16px);
+  }
+
+  .org-modal-heading,
+  .org-drawer-heading {
+    padding: 12px;
+  }
+
+  .org-modal .management-form,
+  .org-drawer .management-form {
+    padding: 12px;
+  }
+
+  .account-form-actions {
+    bottom: -12px;
+    margin: 0 -12px -12px;
+    padding: 10px 12px;
   }
 }

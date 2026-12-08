@@ -22,7 +22,6 @@ import RekapKinerjaPage from './pages/RekapKinerjaPage'
 import RekomendasiSpkPage from './pages/RekomendasiSpkPage'
 import DisiplinPage from './pages/DisiplinPage'
 import CatatanDisiplinPage from './pages/CatatanDisiplinPage'
-import LaporanPage from './pages/LaporanPage'
 import AuditTrailPage from './pages/AuditTrailPage'
 import ValidasiLogbookKepanitiaanPage from './pages/ValidasiLogbookKepanitiaanPage'
 import { fetchJumlahMenunggu } from './services/kepanitiaanApi'
@@ -246,9 +245,9 @@ function App() {
             <KepanitiaanSaya user={user} onResponded={refreshKepanitiaanPending} />
           )}
           {activeMenu === 'rekap' && (
-            <RekapKinerjaPage user={user} onOpenLaporan={() => setActiveMenu('laporan')} />
+            <RekapKinerjaPage user={user} />
           )}
-          {activeMenu === 'spk' && ['dekan', 'kepalaKantor', 'kasi'].includes(user.roleKey) && (
+          {activeMenu === 'spk' && user.roleKey === 'kasi' && (
             <RekomendasiSpkPage
               user={user}
               onSelectCandidateForAssignment={handleSelectSpkCandidate}
@@ -260,10 +259,7 @@ function App() {
           {activeMenu === 'catatan-disiplin' && user.roleKey === 'dekan' && (
             <CatatanDisiplinPage user={user} />
           )}
-          {activeMenu === 'laporan' && (
-            <LaporanPage user={user} />
-          )}
-          {!['dashboard', 'penugasan', 'penugasan-masuk', 'riwayat', 'logbook', 'validasi-kepanitiaan', 'rekap', 'spk', 'disiplin', 'catatan-disiplin', 'laporan'].includes(activeMenu) && !showKepanitiaanDekan && !showKepanitiaanSaya && (
+          {!['dashboard', 'penugasan', 'penugasan-masuk', 'riwayat', 'logbook', 'validasi-kepanitiaan', 'rekap', 'spk', 'disiplin', 'catatan-disiplin'].includes(activeMenu) && !showKepanitiaanDekan && !showKepanitiaanSaya && (
             <div className="p-12 flex flex-col items-center justify-center min-h-[360px] text-center">
               <h2 className="text-lg font-bold text-slate-900">
                 {activeMenu.charAt(0).toUpperCase() + activeMenu.slice(1)}
@@ -291,14 +287,14 @@ function App() {
 
   let page
   if (activeMenu === 'Dashboard') page = <DashboardKinerjaPage user={user} onNavigate={setActiveMenu} />
-  if (activeMenu === 'Manajemen Akun & Hak Akses') page = <AccountManagementPage />
-  if (activeMenu === 'Jabatan, Unit Kerja & Tupoksi') page = <PositionManagementPage />
+  if (activeMenu === 'Manajemen Akun & Hak Akses') page = <AccountManagementPage actorId={user.id} />
+  if (activeMenu === 'Jabatan, Unit Kerja & Tupoksi') page = <PositionManagementPage actorId={user.id} />
   if (activeMenu === 'Impor Presensi') page = <ImporPresensiPage user={user} />
   if (activeMenu === 'Kepanitiaan') page = <KepanitiaanPage user={user} />
   if (activeMenu === 'Validasi Logbook Kepanitiaan' && user?.roleKey !== 'superadmin') page = <ValidasiLogbookKepanitiaanPage user={user} />
   if (activeMenu === 'Audit Trail') page = <AuditTrailPage user={user} />
-  if (activeMenu === 'Penugasan' || activeMenu === 'Penugasan Saya') page = <PenugasanPimpinan user={user} />
-  if (activeMenu === 'Penugasan Masuk') page = <PenugasanMasuk user={user} />
+  if (user.roleKey !== 'superadmin' && (activeMenu === 'Penugasan' || activeMenu === 'Penugasan Saya')) page = <PenugasanPimpinan user={user} />
+  if (user.roleKey !== 'superadmin' && activeMenu === 'Penugasan Masuk') page = <PenugasanMasuk user={user} />
   if (activeMenu === 'Riwayat Penugasan') page = <RiwayatPenugasan user={user} />
   if (activeMenu === 'Logbook' || activeMenu === 'Logbook Kegiatan' || activeMenu === 'logbook') {
     page = <LogbookPage user={user} onQueueCountChange={handleQueueCountChange} />

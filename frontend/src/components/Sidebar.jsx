@@ -1,15 +1,15 @@
 import Icon from './Icon'
 import logoApp from '../assets/logoapp.png'
 
-export default function Sidebar({ role, collapsed, setCollapsed, activeMenu, setActiveMenu, onLogout }) {
+export default function Sidebar({ role, collapsed, setCollapsed, activeMenu, setActiveMenu, onLogout, onClose }) {
   return (
     <aside
       style={{
         background: 'linear-gradient(180deg, #0b3f22 0%, #08321b 55%, #052212 100%)',
       }}
       className={`${
-        collapsed ? 'w-[68px]' : 'w-[232px]'
-      } sticky top-0 h-screen overflow-y-auto border-r border-emerald-950/50 flex flex-col justify-between shrink-0 transition-all duration-200 select-none shadow-[4px_0_24px_rgba(4,27,14,0.12)] text-white`}
+        onClose ? 'w-full h-dvh' : `${collapsed ? 'w-[68px]' : 'w-[232px]'} h-screen`
+      } sticky top-0 overflow-y-auto overscroll-contain border-r border-emerald-950/50 flex flex-col justify-between shrink-0 transition-all duration-200 select-none shadow-[4px_0_24px_rgba(4,27,14,0.12)] text-white`}
     >
       <div>
         {/* Brand Logo Header */}
@@ -26,6 +26,11 @@ export default function Sidebar({ role, collapsed, setCollapsed, activeMenu, set
                 Universitas Andalas
               </span>
             </div>
+          )}
+          {onClose && (
+            <button type="button" onClick={onClose} aria-label="Tutup menu" className="ml-auto grid size-11 shrink-0 place-items-center rounded-xl text-xl hover:bg-white/10">
+              <span aria-hidden="true">&times;</span>
+            </button>
           )}
         </div>
 
@@ -52,17 +57,18 @@ export default function Sidebar({ role, collapsed, setCollapsed, activeMenu, set
               <button
                 key={label}
                 onClick={() => setActiveMenu(label)}
+                aria-current={isActive ? 'page' : undefined}
                 title={collapsed ? label : undefined}
                 className={`flex items-center ${
                   collapsed ? 'justify-center px-0' : 'gap-2.5 px-3'
-                } py-2 rounded-xl text-[11.5px] transition-all text-left cursor-pointer ${
+                } ${onClose ? 'min-h-11 text-sm' : 'py-2 text-[11.5px]'} rounded-xl transition-all text-left cursor-pointer ${
                   isActive
                     ? 'bg-white text-[#08321b] font-bold shadow-sm'
                     : 'text-emerald-100/80 font-medium hover:bg-white/10 hover:text-white'
                 }`}
               >
                 <Icon name={icon} size={16} />
-                {!collapsed && <span className="truncate flex-1">{label}</span>}
+                {!collapsed && <span className={onClose ? 'flex-1' : 'truncate flex-1'}>{label}</span>}
               </button>
             )
           })}
@@ -76,24 +82,26 @@ export default function Sidebar({ role, collapsed, setCollapsed, activeMenu, set
           title={collapsed ? 'Keluar' : undefined}
           className={`flex items-center ${
             collapsed ? 'justify-center px-0' : 'gap-2.5 px-3'
-          } py-2 rounded-xl text-[11px] font-semibold text-rose-200/90 hover:bg-rose-500/18 hover:text-white transition-colors cursor-pointer`}
+          } ${onClose ? 'min-h-11 text-sm' : 'py-2 text-[11px]'} rounded-xl font-semibold text-rose-200/90 hover:bg-rose-500/18 hover:text-white transition-colors cursor-pointer`}
         >
           <Icon name="logout" size={15} />
           {!collapsed && <span>Keluar</span>}
         </button>
 
-        <button
-          onClick={() => setCollapsed(!collapsed)}
-          title={collapsed ? 'Perbesar sidebar' : 'Perkecil sidebar'}
-          className={`flex items-center ${
-            collapsed ? 'justify-center px-0' : 'gap-2.5 px-3'
-          } py-1.5 rounded-xl text-[11px] font-medium text-emerald-200/60 hover:text-white hover:bg-white/8 transition-colors cursor-pointer`}
-        >
-          <span className={`inline-flex transition-transform ${collapsed ? '-rotate-90' : 'rotate-90'}`}>
-            <Icon name="chevron" size={14} />
-          </span>
-          {!collapsed && <span>Perkecil</span>}
-        </button>
+        {!onClose && (
+          <button
+            onClick={() => setCollapsed(!collapsed)}
+            title={collapsed ? 'Perbesar sidebar' : 'Perkecil sidebar'}
+            className={`flex items-center ${
+              collapsed ? 'justify-center px-0' : 'gap-2.5 px-3'
+            } py-1.5 rounded-xl text-[11px] font-medium text-emerald-200/60 hover:text-white hover:bg-white/8 transition-colors cursor-pointer`}
+          >
+            <span className={`inline-flex transition-transform ${collapsed ? '-rotate-90' : 'rotate-90'}`}>
+              <Icon name="chevron" size={14} />
+            </span>
+            {!collapsed && <span>Perkecil</span>}
+          </button>
+        )}
       </div>
     </aside>
   )

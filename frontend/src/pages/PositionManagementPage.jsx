@@ -28,6 +28,12 @@ const positionParents = {
   'Staf Administrasi dan Umum': ['Kasi Administrasi dan Umum'],
   'Staf SDM': [],
 }
+const positionNameSuggestions = [
+  ...Object.keys(positionParents),
+  'Koordinator Laboratorium',
+  'Koordinator Administrasi',
+  'Staf Layanan Akademik',
+]
 
 function SidePanel({ title, onClose, children }) {
   return (
@@ -45,19 +51,19 @@ function SidePanel({ title, onClose, children }) {
   )
 }
 
-function hierarchyDepth(unit, units) {
-  let depth = 0
+function ancestorIds(unit, units) {
+  const ancestors = new Set()
   let parentId = unit.id_induk
-  while (parentId && depth < units.length) {
+  while (parentId && !ancestors.has(Number(parentId))) {
+    ancestors.add(Number(parentId))
     const parent = units.find((item) => Number(item.id_unit) === Number(parentId))
     if (!parent) break
-    depth += 1
     parentId = parent.id_induk
   }
-  return depth
+  return ancestors
 }
 
-export default function PositionManagementPage() {
+export default function PositionManagementPage({ actorId }) {
   const [tab, setTab] = useState(tabs[0])
   const [units, setUnits] = useState([])
   const [positions, setPositions] = useState([])
@@ -65,6 +71,7 @@ export default function PositionManagementPage() {
   const [drawer, setDrawer] = useState('')
   const [editing, setEditing] = useState(null)
   const [message, setMessage] = useState('')
+  const [formError, setFormError] = useState('')
   const [busy, setBusy] = useState(false)
   const [unitForm, setUnitForm] = useState({ namaUnit: '', idInduk: '' })
   const [positionForm, setPositionForm] = useState({
@@ -79,7 +86,10 @@ export default function PositionManagementPage() {
     setUnits(unitPayload.units || [])
     const nextPositions = positionPayload.positions || []
     setPositions(nextPositions)
-    if (nextPositions.length) setSelectedPositionId((current) => current || nextPositions[0].id_jabatan)
+    const tendik = nextPositions.filter((position) => position.untuk_jenis === 'tendik')
+    setSelectedPositionId((current) => (
+      tendik.some((position) => position.id_jabatan === current) ? current : tendik[0]?.id_jabatan ?? null
+    ))
   }, [])
 
   useEffect(() => {
@@ -87,11 +97,12 @@ export default function PositionManagementPage() {
   }, [loadData])
 
   const selectedPosition = useMemo(
-    () => positions.find((position) => Number(position.id_jabatan) === Number(selectedPositionId)),
+    () => positions.find((position) => position.untuk_jenis === 'tendik' && Number(position.id_jabatan) === Number(selectedPositionId)),
     [positions, selectedPositionId],
   )
 
   function openUnitForm(unit = null) {
+    setFormError('')
     setEditing(unit)
     setUnitForm(unit
       ? { namaUnit: unit.nama_unit, idInduk: unit.id_induk || '' }
@@ -100,30 +111,32 @@ export default function PositionManagementPage() {
   }
 
   function openPositionForm(position = null) {
+    setFormError('')
     setEditing(position)
     setPositionForm(position ? {
       namaJabatan: position.nama_jabatan,
       untukJenis: position.untuk_jenis,
-      idJabatanAtasan: position.boleh_di_bawah[0]?.id_jabatan_atasan || '',
+      idJabatanAtasan: position.boleh_di_bawah?.[0]?.id_jabatan_atasan || '',
     } : { namaJabatan: '', untukJenis: 'tendik', idJabatanAtasan: '' })
     setDrawer('position')
   }
 
   async function submitUnit(event) {
     event.preventDefault()
+    setFormError('')
     setBusy(true)
     try {
       const payload = {
         namaUnit: unitForm.namaUnit,
         idInduk: unitForm.idInduk ? Number(unitForm.idInduk) : null,
       }
-      if (editing) await updateUnit(editing.id_unit, payload)
-      else await createUnit(payload)
+      if (editing) await updateUnit(editing.id_unit, payload, actorId)
+      else await createUnit(payload, actorId)
       await loadData()
       setDrawer('')
       setMessage(editing ? 'Unit kerja berhasil diperbarui.' : 'Unit kerja berhasil ditambahkan.')
     } catch (error) {
-      setMessage(error.message)
+      setFormError(error.message)
     } finally {
       setBusy(false)
     }
@@ -131,11 +144,17 @@ export default function PositionManagementPage() {
 
   async function submitPosition(event) {
     event.preventDefault()
+    setFormError('')
     setBusy(true)
-    const parent = activeParents.find(
+    const parent = plausibleParents.find(
       (item) => Number(item.id_jabatan) === Number(positionForm.idJabatanAtasan),
     )
-    const supervisors = parent ? [{
+    const existingRules = editedPosition?.boleh_di_bawah ?? []
+    const initialParentId = existingRules[0]?.id_jabatan_atasan ?? ''
+    const supervisors = editing && String(positionForm.idJabatanAtasan) === String(initialParentId)
+      && positionForm.untukJenis === editing.untuk_jenis
+      ? existingRules.map((rule) => ({ idJabatan: rule.id_jabatan_atasan, wajibUnitSama: Boolean(rule.wajib_unit_sama) }))
+      : parent ? [{
       idJabatan: Number(parent.id_jabatan),
       wajibUnitSama: parent.nama_jabatan === 'Kepala Departemen',
     }] : []
@@ -146,14 +165,14 @@ export default function PositionManagementPage() {
         bolehDiBawah: supervisors,
       }
       const response = editing
-        ? await updatePosition(editing.id_jabatan, payload)
-        : await createPosition(payload)
+        ? await updatePosition(editing.id_jabatan, payload, actorId)
+        : await createPosition(payload, actorId)
       await loadData()
-      if (response.position?.id_jabatan) setSelectedPositionId(response.position.id_jabatan)
+      if (response.position?.untuk_jenis === 'tendik') setSelectedPositionId(response.position.id_jabatan)
       setDrawer('')
       setMessage(editing ? 'Jabatan berhasil diperbarui.' : 'Jabatan berhasil ditambahkan.')
     } catch (error) {
-      setMessage(error.message)
+      setFormError(error.message)
     } finally {
       setBusy(false)
     }
@@ -166,7 +185,7 @@ export default function PositionManagementPage() {
       : `${unit.nama_unit} akan disembunyikan dari pilihan unit baru. Akun atau unit anak yang masih aktif harus dipindahkan dulu. Lanjutkan?`
     if (!window.confirm(prompt)) return
     try {
-      await setUnitActive(unit.id_unit, nextActive)
+      await setUnitActive(unit.id_unit, nextActive, actorId)
       await loadData()
     } catch (error) {
       setMessage(error.message)
@@ -179,7 +198,7 @@ export default function PositionManagementPage() {
       ? `Aktifkan jabatan ${position.nama_jabatan}?`
       : `Jabatan ${position.nama_jabatan} akan disembunyikan dari pilihan akun baru. Akun yang sudah ada tidak berubah. Lanjutkan?`)) return
     try {
-      await setPositionActive(position.id_jabatan, nextActive)
+      await setPositionActive(position.id_jabatan, nextActive, actorId)
       await loadData()
     } catch (error) {
       setMessage(error.message)
@@ -190,7 +209,7 @@ export default function PositionManagementPage() {
     event.preventDefault()
     if (!selectedPosition || !newTupoksi.trim()) return
     try {
-      await createTupoksi(selectedPosition.id_jabatan, newTupoksi)
+      await createTupoksi(selectedPosition.id_jabatan, newTupoksi, actorId)
       setNewTupoksi('')
       await loadData()
     } catch (error) {
@@ -200,7 +219,7 @@ export default function PositionManagementPage() {
 
   async function saveTupoksi(id) {
     try {
-      await updateTupoksi(id, editingTupoksiText)
+      await updateTupoksi(id, editingTupoksiText, actorId)
       setEditingTupoksiId(null)
       await loadData()
     } catch (error) {
@@ -213,23 +232,32 @@ export default function PositionManagementPage() {
       if (!window.confirm(`Butir ini dipakai di ${item.jumlah_logbook} logbook. Logbook lama tetap utuh, dan tupoksi tidak muncul untuk logbook baru. Nonaktifkan?`)) return
     }
     try {
-      await setTupoksiActive(item.id_tupoksi, !item.aktif)
+      await setTupoksiActive(item.id_tupoksi, !item.aktif, actorId)
       await loadData()
     } catch (error) {
       setMessage(error.message)
     }
   }
 
-  const activeUnits = units.filter((unit) => unit.aktif && (!editing || Number(unit.id_unit) !== Number(editing.id_unit)))
-  const activeParents = positions.filter((position) => position.aktif && (!editing || Number(position.id_jabatan) !== Number(editing.id_jabatan)))
-  const knownSupervisorNames = [...new Set(Object.values(positionParents).flat())]
-  const expectedParentNames = positionParents[positionForm.namaJabatan.trim()]
-  const plausibleParents = activeParents.filter((position) => (
-    expectedParentNames
-      ? expectedParentNames.includes(position.nama_jabatan) ||
-        editing?.boleh_di_bawah.some((parent) => Number(parent.id_jabatan_atasan) === Number(position.id_jabatan))
-      : knownSupervisorNames.includes(position.nama_jabatan) ||
-        editing?.boleh_di_bawah.some((parent) => Number(parent.id_jabatan_atasan) === Number(position.id_jabatan))
+  const editedUnit = drawer === 'unit' ? editing : null
+  const editedPosition = drawer === 'position' ? editing : null
+  const activeUnits = units.filter((unit) => unit.aktif && (
+    !editedUnit || (unit.id_unit !== editedUnit.id_unit && !ancestorIds(unit, units).has(Number(editedUnit.id_unit)))
+  ))
+  const positionName = positionForm.namaJabatan.trim().toLowerCase()
+  const presetName = Object.keys(positionParents).find((name) => name.toLowerCase() === positionName)
+  const expectedParentNames = presetName ? positionParents[presetName] : null
+  const plausibleParents = positions.filter((position) => {
+    if (!position.aktif || position.id_jabatan === editedPosition?.id_jabatan) return false
+    if (editedPosition?.untuk_jenis === positionForm.untukJenis &&
+      editedPosition.boleh_di_bawah?.some((parent) => parent.id_jabatan_atasan === position.id_jabatan)) return true
+    if (expectedParentNames) return expectedParentNames.includes(position.nama_jabatan)
+    return positionForm.untukJenis === 'dosen'
+      ? position.nama_jabatan === 'Kepala Departemen'
+      : position.nama_jabatan !== 'Kepala Departemen'
+  })
+  const duplicatePositionName = positions.some((position) => (
+    position.id_jabatan !== editedPosition?.id_jabatan && position.nama_jabatan.toLowerCase() === positionName
   ))
 
   return (
@@ -259,13 +287,18 @@ export default function PositionManagementPage() {
             <h2>Unit Kerja</h2>
             <button type="button" className="primary-button" onClick={() => openUnitForm()}>+ Tambah Unit</button>
           </div>
-          <div className="table-scroll">
+          <div className="table-scroll org-unit-table" tabIndex={0} role="region" aria-label="Tabel unit kerja">
             <table>
               <thead><tr><th>Nama unit</th><th>Akun aktif</th><th>Status</th><th>Aksi</th></tr></thead>
               <tbody>
                 {units.map((unit) => (
                   <tr key={unit.id_unit}>
-                    <td><span className="org-tree-name" style={{ '--org-depth': hierarchyDepth(unit, units) }}><strong>{unit.nama_unit}</strong>{unit.nama_induk && <small>{unit.nama_induk}</small>}</span></td>
+                    <td>
+                      <span className="org-tree-name" style={{ '--org-depth': ancestorIds(unit, units).size }}>
+                        <strong>{unit.nama_unit}</strong>
+                        {unit.nama_induk && unit.kode_induk !== 'fakultas_fti' && <small>{unit.nama_induk}</small>}
+                      </span>
+                    </td>
                     <td>{unit.akun_aktif}</td>
                     <td><span className={`status-pill ${unit.aktif ? '' : 'danger'}`}>{unit.aktif ? 'Aktif' : 'Nonaktif'}</span></td>
                     <td className="table-actions">
@@ -293,7 +326,7 @@ export default function PositionManagementPage() {
             <h2>Jabatan</h2>
             <button type="button" className="primary-button" onClick={() => openPositionForm()}>+ Tambah Jabatan</button>
           </div>
-          <div className="table-scroll">
+          <div className="table-scroll" tabIndex={0} role="region" aria-label="Tabel jabatan">
             <table>
               <thead><tr><th>Nama jabatan</th><th>Jenis pegawai</th><th>Atasan langsung</th><th>Akun aktif</th><th>Aksi</th></tr></thead>
               <tbody>
@@ -306,7 +339,6 @@ export default function PositionManagementPage() {
                       : <small>—</small>}</td>
                     <td>{position.akun_aktif}</td>
                     <td className="table-actions">
-                      <button type="button" className="table-action" onClick={() => { setSelectedPositionId(position.id_jabatan); setTab('Tupoksi') }}>Kelola tupoksi</button>
                       <button type="button" className="table-action" onClick={() => openPositionForm(position)}>Ubah</button>
                       <details className="org-actions-menu">
                         <summary aria-label={`Menu aksi ${position.nama_jabatan}`} title="Aksi lainnya">⋯</summary>
@@ -337,7 +369,7 @@ export default function PositionManagementPage() {
         <div className="data-panel org-tupoksi-layout">
           <aside className="org-position-list">
             <h2>Jabatan</h2>
-            {positions.map((position) => (
+            {positions.filter((position) => position.untuk_jenis === 'tendik').map((position) => (
               <button
                 type="button"
                 key={position.id_jabatan}
@@ -368,7 +400,9 @@ export default function PositionManagementPage() {
                   </label>
                 </div>
               </div>
-            )) : <div className="org-empty">Belum ada tupoksi untuk jabatan ini. Tambahkan butir tugas pertama.</div>}
+            )) : <div className="org-empty">{selectedPosition
+              ? 'Belum ada tupoksi untuk jabatan ini. Tambahkan butir tugas pertama.'
+              : 'Pilih jabatan Tendik untuk mengelola tupoksi.'}</div>}
             <form className="org-add-tupoksi" onSubmit={addTupoksi}>
               <input value={newTupoksi} onChange={(event) => setNewTupoksi(event.target.value)} placeholder="Tambah butir tugas" aria-label="Tambah butir tugas" disabled={!selectedPosition?.aktif} />
               <button type="submit" className="primary-button" disabled={!selectedPosition?.aktif || !newTupoksi.trim()}>Tambah</button>
@@ -380,8 +414,9 @@ export default function PositionManagementPage() {
       {drawer === 'unit' && (
         <SidePanel title={editing ? 'Ubah unit kerja' : 'Tambah unit kerja'} onClose={() => setDrawer('')}>
           <form className="management-form" onSubmit={submitUnit}>
+            {formError && <p className="org-form-error" role="alert">{formError}</p>}
             <label>Nama unit<input value={unitForm.namaUnit} onChange={(event) => setUnitForm({ ...unitForm, namaUnit: event.target.value })} required /></label>
-            <label>Bagian dari<select value={unitForm.idInduk} onChange={(event) => setUnitForm({ ...unitForm, idInduk: event.target.value })}>
+            <label>Unit induk<select value={unitForm.idInduk} onChange={(event) => setUnitForm({ ...unitForm, idInduk: event.target.value })}>
               <option value="">Unit paling atas (tidak di bawah unit lain)</option>
               {activeUnits.map((unit) => <option key={unit.id_unit} value={unit.id_unit}>{unit.nama_unit}</option>)}
             </select><small className="form-hint">Kosongkan hanya untuk unit teratas.</small></label>
@@ -393,7 +428,18 @@ export default function PositionManagementPage() {
       {drawer === 'position' && (
         <SidePanel title={editing ? 'Ubah jabatan' : 'Tambah jabatan'} onClose={() => setDrawer('')}>
           <form className="management-form" onSubmit={submitPosition}>
-            <label>Nama jabatan<input value={positionForm.namaJabatan} onChange={(event) => setPositionForm({ ...positionForm, namaJabatan: event.target.value })} required /></label>
+            {formError && <p className="org-form-error" role="alert">{formError}</p>}
+            <label>Nama jabatan
+              <input list="position-name-suggestions" value={positionForm.namaJabatan} onChange={(event) => {
+                setPositionForm({ ...positionForm, namaJabatan: event.target.value })
+              }} required />
+              <datalist id="position-name-suggestions">
+                {positionNameSuggestions.filter((name) => !positions.some((position) => (
+                  position.id_jabatan !== editedPosition?.id_jabatan && position.nama_jabatan.toLowerCase() === name.toLowerCase()
+                ))).map((name) => <option key={name} value={name} />)}
+              </datalist>
+              <small className="form-hint">{duplicatePositionName ? 'Nama jabatan sudah digunakan.' : 'Pilih saran atau ketik nama jabatan baru.'}</small>
+            </label>
             <fieldset className="org-choice-field">
               <legend>Jenis pegawai</legend>
               <div className="org-choice-cards">
@@ -402,19 +448,21 @@ export default function PositionManagementPage() {
                   ['tendik', 'Tendik', 'Jabatan untuk tenaga kependidikan.'],
                 ].map(([value, title, description]) => (
                   <label className={positionForm.untukJenis === value ? 'selected' : ''} key={value}>
-                    <input type="radio" name="untukJenis" value={value} checked={positionForm.untukJenis === value} onChange={() => setPositionForm({ ...positionForm, untukJenis: value })} />
+                    <input type="radio" name="untukJenis" value={value} checked={positionForm.untukJenis === value} onChange={() => setPositionForm({ ...positionForm, untukJenis: value, idJabatanAtasan: '' })} />
                     <strong>{title}</strong><small>{description}</small>
                   </label>
                 ))}
               </div>
             </fieldset>
             <label>Atasan langsung
-              <select value={positionForm.idJabatanAtasan} onChange={(event) => setPositionForm({ ...positionForm, idJabatanAtasan: event.target.value })}>
+              <select value={plausibleParents.some((parent) => String(parent.id_jabatan) === String(positionForm.idJabatanAtasan))
+                ? positionForm.idJabatanAtasan : ''} onChange={(event) => setPositionForm({ ...positionForm, idJabatanAtasan: event.target.value })}>
                 <option value="">Tidak ada (jabatan tertinggi)</option>
                 {plausibleParents.map((parent) => <option key={parent.id_jabatan} value={parent.id_jabatan}>{parent.nama_jabatan}</option>)}
               </select>
+              <small className="form-hint">Atasan menentukan jalur supervisi. Hak akses akun mengikuti nama dan jenis jabatan pegawainya.</small>
             </label>
-            <div className="form-actions"><button type="button" className="outline-button" onClick={() => setDrawer('')}>Batal</button><button className="primary-button" disabled={busy}>{busy ? 'Menyimpan...' : 'Simpan jabatan'}</button></div>
+            <div className="form-actions"><button type="button" className="outline-button" onClick={() => setDrawer('')}>Batal</button><button className="primary-button" disabled={busy || duplicatePositionName}>{busy ? 'Menyimpan...' : 'Simpan jabatan'}</button></div>
           </form>
         </SidePanel>
       )}
