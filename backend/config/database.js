@@ -334,6 +334,9 @@ async function migrateLegacySchema(connection) {
     }
 
         if (await tableExists(connection, "kepanitiaan")) {
+        if (!(await exists(connection, "kepanitiaan", "nomor_sk"))) {
+            await connection.query("ALTER TABLE kepanitiaan ADD COLUMN nomor_sk VARCHAR(150) NULL AFTER dasar_penugasan");
+        }
         if (!(await exists(connection, "kepanitiaan", "berkas_nama_asli"))) {
             await connection.query("ALTER TABLE kepanitiaan ADD COLUMN berkas_nama_asli VARCHAR(255) NULL AFTER dasar_penugasan");
         }
@@ -342,6 +345,9 @@ async function migrateLegacySchema(connection) {
         }
         if (!(await exists(connection, "kepanitiaan", "berkas_ukuran"))) {
             await connection.query("ALTER TABLE kepanitiaan ADD COLUMN berkas_ukuran INT UNSIGNED NULL AFTER berkas_path");
+        }
+        if (!(await exists(connection, "kepanitiaan", "sk_mime_type"))) {
+            await connection.query("ALTER TABLE kepanitiaan ADD COLUMN sk_mime_type VARCHAR(100) NULL AFTER berkas_ukuran");
         }
         if (!(await exists(connection, "kepanitiaan", "status_kepanitiaan"))) {
             await connection.query(

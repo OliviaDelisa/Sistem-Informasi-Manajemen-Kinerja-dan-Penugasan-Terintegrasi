@@ -1,0 +1,268 @@
+const { GoogleGenAI, Type } = require("@google/genai");
+
+const ACADEMIC_TITLE_PATTERNS = [
+    /\bprof\.?\b/gi,
+    /\bdr\.?\b/gi,
+    /\bdrs\.?\b/gi,
+    /\bdra\.?\b/gi,
+    /\bir\.?\b/gi,
+    /\beng\.?\b/gi,
+    /\bh\.?\b/gi,
+    /\bhj\.?\b/gi,
+    /\bs\.?\s*t\.?\b/gi,
+    /\bs\.?\s*kom\.?\b/gi,
+    /\bs\.?\s*si\.?\b/gi,
+    /\bs\.?\s*e\.?\b/gi,
+    /\bs\.?\s*pd\.?\b/gi,
+    /\bs\.?\s*h\.?\b/gi,
+    /\bs\.?\s*sos\.?\b/gi,
+    /\bm\.?\s*t\.?\b/gi,
+    /\bm\.?\s*kom\.?\b/gi,
+    /\bm\.?\s*eng\.?\b/gi,
+    /\bm\.?\s*sc\.?\b/gi,
+    /\bm\.?\s*si\.?\b/gi,
+    /\bm\.?\s*m\.?\b/gi,
+    /\bm\.?\s*cs\.?\b/gi,
+    /\bm\.?\s*ti\.?\b/gi,
+    /\bm\.?\s*pd\.?\b/gi,
+    /\bph\.?\s*d\.?\b/gi,
+    /\ba\.?\s*md\.?\s*t\.?\b/gi,
+    /\ba\.?\s*md\.?\b/gi,
+    /\bs\.?\s*tr\.?\s*kom\.?\b/gi,
+    /\bm\.?\s*tr\.?\s*kom\.?\b/gi,
+    /\bi\.?\s*p\.?\s*m\.?\b/gi,
+    /\bi\.?\s*p\.?\s*u\.?\b/gi,
+];
+
+function stripAcademicTitles(rawName) {
+    let text = String(rawName || "").trim();
+    if (!text) return "";
+    // Pisahkan gelar setelah koma terlebih dahulu jika ada
+    const beforeComma = text.split(",")[0];
+    let cleaned = beforeComma;
+    for (const pat of ACADEMIC_TITLE_PATTERNS) {
+        cleaned = cleaned.replace(pat, " ");
+    }
+    return cleaned
+        .replace(/[^a-zA-Z\s]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toLowerCase();
+}
+
+function normalizeJabatanKepanitiaan(rawRole) {
+    const r = String(rawRole || "").toLowerCase().trim();
+    if (r.includes("wakil ketua") || r.includes("wakil")) return "Wakil Ketua";
+    if (r.includes("ketua")) return "Ketua";
+    if (r.includes("sekretaris")) return "Sekretaris";
+    if (r.includes("bendahara")) return "Bendahara";
+    return "Anggota";
+}
+
+function matchMembersToCandidates(extractedMembers = [], candidates = []) {
+    const normalizedCandidates = candidates.map((c) => {
+        const clean = stripAcademicTitles(c.nama);
+        const tokens = clean.split(" ").filter((t) => t.length >= 2);
+        return { ...c, clean, tokens };
+    });
+
+    return (Array.isArray(extractedMembers) ? extractedMembers : []).map((member, index) => {
+        const namaDiSk = String(member?.nama_di_sk || member?.nama_tanpa_gelar || "").trim();
+        const rawNoTitle = String(member?.nama_tanpa_gelar || namaDiSk).trim();
+        const cleanTarget = stripAcademicTitles(rawNoTitle) || stripAcademicTitles(namaDiSk);
+        const targetTokens = cleanTarget.split(" ").filter((t) => t.length >= 2);
+
+        let bestMatch = null;
+        let bestScore = 0;
+
+        if (cleanTarget) {
+            for (const cand of normalizedCandidates) {
+                if (!cand.clean) continue;
+                // 1. Kecocokan persis setelah strip gelar
+                if (cand.clean === cleanTarget) {
+                    bestMatch = cand;
+                    bestScore = 1.0;
+                    break;
+                }
+                // 2. Substring langsung (minimal 4 karakter)
+                if (
+                    cleanTarget.length >= 4 &&
+                    (cand.clean.includes(cleanTarget) || cleanTarget.includes(cand.clean))
+                ) {
+                    const score = 0.9;
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestMatch = cand;
+                    }
+                    continue;
+                }
+                // 3. Token overlap
+                if (targetTokens.length > 0 && cand.tokens.length > 0) {
+                    const matchedTokens = targetTokens.filter((tok) => cand.tokens.includes(tok));
+                    const ratio = matchedTokens.length / Math.min(targetTokens.length, cand.tokens.length);
+                    if (ratio >= 0.75 && matchedTokens.length >= Math.min(2, targetTokens.length)) {
+                        const score = ratio * 0.85;
+                        if (score > bestScore) {
+                            bestScore = score;
+                            bestMatch = cand;
+                        }
+                    }
+                }
+            }
+        }
+
+        return {
+            index,
+            nama_di_sk: namaDiSk,
+            nama_tanpa_gelar: rawNoTitle,
+            jabatan_kepanitiaan: normalizeJabatanKepanitiaan(member?.jabatan_kepanitiaan),
+            jabatan_asli_sk: String(member?.jabatan_kepanitiaan || "Anggota").trim(),
+            matched: Boolean(bestMatch),
+            matched_user_id: bestMatch ? Number(bestMatch.id) : null,
+            matched_user_nama: bestMatch ? bestMatch.nama : null,
+            matched_user_jabatan: bestMatch ? bestMatch.jabatan : null,
+        };
+    });
+}
+
+const OCR_RESPONSE_SCHEMA = {
+    type: Type.OBJECT,
+    properties: {
+        nama_kepanitiaan: {
+            type: Type.STRING,
+            description: "Nama lengkap kegiatan/kepanitiaan pada Surat Keputusan (SK).",
+        },
+        nomor_sk: {
+            type: Type.STRING,
+            description: "Nomor Surat Keputusan (SK), misalnya 123/UN16.15.D/KPT/2026.",
+        },
+        tanggal_mulai: {
+            type: Type.STRING,
+            description: "Tanggal mulai periode kepanitiaan format YYYY-MM-DD, atau string kosong jika tidak tercantum.",
+        },
+        tanggal_selesai: {
+            type: Type.STRING,
+            description: "Tanggal selesai periode kepanitiaan format YYYY-MM-DD, atau string kosong jika tidak tercantum.",
+        },
+        anggota: {
+            type: Type.ARRAY,
+            description: "Daftar susunan anggota/personel kepanitiaan yang tercantum dalam SK.",
+            items: {
+                type: Type.OBJECT,
+                properties: {
+                    nama_di_sk: {
+                        type: Type.STRING,
+                        description: "Nama lengkap persis seperti tertulis di SK (termasuk gelar jika ada).",
+                    },
+                    nama_tanpa_gelar: {
+                        type: Type.STRING,
+                        description: "Nama orang tanpa gelar akademik (misal Dr., Prof., S.Kom., M.T., A.Md.).",
+                    },
+                    jabatan_kepanitiaan: {
+                        type: Type.STRING,
+                        description: "Jabatan dalam kepanitiaan: Ketua, Wakil Ketua, Sekretaris, Bendahara, atau Anggota.",
+                    },
+                },
+                required: ["nama_di_sk", "nama_tanpa_gelar", "jabatan_kepanitiaan"],
+            },
+        },
+    },
+    required: ["nama_kepanitiaan", "nomor_sk", "anggota"],
+};
+
+async function extractSkWithGemini(fileBuffer, mimeType) {
+    const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+    if (!apiKey) {
+        const err = new Error(
+            "GEMINI_API_KEY belum dikonfigurasi pada server. Silakan isi form secara manual sambil melihat preview SK."
+        );
+        err.code = "OCR_API_KEY_MISSING";
+        throw err;
+    }
+
+    const ai = new GoogleGenAI({ apiKey });
+    const prompt = `Anda adalah asisten OCR dokumen resmi Surat Keputusan (SK) Kepanitiaan di Fakultas Teknologi Informasi (FTI), Universitas Andalas.
+Ekstrak informasi berikut secara akurat dari dokumen SK yang dilampirkan:
+1. nama_kepanitiaan: Judul/nama kepanitiaan atau kegiatan.
+2. nomor_sk: Nomor SK resmi yang tertera di bagian atas surat.
+3. tanggal_mulai dan tanggal_selesai: Periode kegiatan dalam format YYYY-MM-DD (kosongkan "" jika tidak tercantum jelas).
+4. anggota: Seluruh daftar pengurus dan anggota panitia (termasuk Ketua, Wakil Ketua, Sekretaris, Bendahara, Koordinator, dan Anggota). Untuk setiap orang, tulis nama_di_sk (persis seperti di dokumen), nama_tanpa_gelar (hanya nama inti tanpa gelar akademik/profesi), dan jabatan_kepanitiaan.
+Kembalikan hasil hanya dalam format JSON sesuai skema.`;
+
+    const modelCandidates = Array.from(
+        new Set(
+            [
+                (process.env.GEMINI_OCR_MODEL || "").trim(),
+                "gemini-3.5-flash-lite",
+                "gemini-2.5-flash",
+            ].filter(Boolean)
+        )
+    );
+
+    let response = null;
+    let lastError = null;
+    for (const modelName of modelCandidates) {
+        try {
+            response = await ai.models.generateContent({
+                model: modelName,
+                contents: [
+                    {
+                        role: "user",
+                        parts: [
+                            { text: prompt },
+                            {
+                                inlineData: {
+                                    mimeType: mimeType || "application/pdf",
+                                    data: fileBuffer.toString("base64"),
+                                },
+                            },
+                        ],
+                    },
+                ],
+                config: {
+                    responseMimeType: "application/json",
+                    responseSchema: OCR_RESPONSE_SCHEMA,
+                    temperature: 0.1,
+                },
+            });
+            lastError = null;
+            break;
+        } catch (err) {
+            lastError = err;
+            const msg = String(err?.message || "");
+            // Hanya coba model berikutnya bila error 404 / NOT_FOUND
+            if (!msg.includes("404") && !msg.includes("NOT_FOUND")) {
+                throw err;
+            }
+        }
+    }
+    if (lastError) {
+        throw lastError;
+    }
+
+    const rawText = typeof response?.text === "function" ? response.text() : response?.text;
+    if (!rawText) {
+        throw new Error("Respons kosong dari Gemini API.");
+    }
+
+    const parsed = JSON.parse(rawText);
+    const normalizeDate = (val) => {
+        const s = String(val || "").trim();
+        return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : "";
+    };
+
+    return {
+        nama_kepanitiaan: String(parsed.nama_kepanitiaan || "").trim(),
+        nomor_sk: String(parsed.nomor_sk || "").trim(),
+        tanggal_mulai: normalizeDate(parsed.tanggal_mulai),
+        tanggal_selesai: normalizeDate(parsed.tanggal_selesai),
+        anggota: Array.isArray(parsed.anggota) ? parsed.anggota : [],
+    };
+}
+
+module.exports = {
+    stripAcademicTitles,
+    normalizeJabatanKepanitiaan,
+    matchMembersToCandidates,
+    extractSkWithGemini,
+};

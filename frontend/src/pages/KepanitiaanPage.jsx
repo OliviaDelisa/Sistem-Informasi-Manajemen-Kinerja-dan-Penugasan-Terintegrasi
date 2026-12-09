@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   createKepanitiaan,
+  deletePengajuanSk,
   fetchBerkasBlob,
   fetchCalonAnggota,
   fetchKepanitiaanDetail,
   fetchKepanitiaanList,
+  fetchPengajuanSkFileBlob,
+  fetchPengajuanSkList,
   fileToBase64,
   tambahAnggotaKepanitiaan,
 } from '../services/kepanitiaanApi'
+import { getRoleDefinition } from '../components/roleConfig'
 import PantauTugasKepanitiaan from '../components/PantauTugasKepanitiaan'
+import BuatPengajuanSkModal from '../components/BuatPengajuanSkModal'
+import ProsesSkSplitModal from '../components/ProsesSkSplitModal'
 
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 const PERAN_LIST = ['Ketua', 'Wakil Ketua', 'Sekretaris', 'Bendahara', 'Anggota']
@@ -359,9 +365,11 @@ function TambahAnggotaModal({ userId, detail, onClose, onSaved }) {
 export default function KepanitiaanPage({ user }) {
   const userId = user?.id ?? user?.id_pengguna
   const canCreate = user?.roleKey === 'superadmin'
+  const isDekan = getRoleDefinition(user)?.code === 'LEVEL_1_DEKAN'
   const today = useMemo(todayString, [])
 
   const [items, setItems] = useState([])
+  const [pengajuanSk, setPengajuanSk] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
@@ -371,6 +379,11 @@ export default function KepanitiaanPage({ user }) {
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState('')
   const [showForm, setShowForm] = useState(false)
+  const [showPengajuanModal, setShowPengajuanModal] = useState(false)
+  const [editPengajuanItem, setEditPengajuanItem] = useState(null)
+  const [deletePengajuanTarget, setDeletePengajuanTarget] = useState(null)
+  const [deletingPengajuan, setDeletingPengajuan] = useState(false)
+  const [activeSubmission, setActiveSubmission] = useState(null)
   const [showAddMember, setShowAddMember] = useState(false)
   const [toast, setToast] = useState('')
 
@@ -379,14 +392,20 @@ export default function KepanitiaanPage({ user }) {
     setLoading(true)
     setError('')
     try {
-      const res = await fetchKepanitiaanList(userId)
+      const [res, skRes] = await Promise.all([
+        fetchKepanitiaanList(userId),
+        canCreate || isDekan
+          ? fetchPengajuanSkList(userId).catch(() => ({ data: [] }))
+          : Promise.resolve({ data: [] }),
+      ])
       setItems(res.data || [])
+      setPengajuanSk(skRes.data || [])
     } catch (err) {
       setError(err.message)
     } finally {
       setLoading(false)
     }
-  }, [userId])
+  }, [userId, canCreate, isDekan])
 
   useEffect(() => { loadList() }, [loadList])
 
@@ -535,18 +554,194 @@ export default function KepanitiaanPage({ user }) {
     )
   }
 
+  const pendingSubmissions = useMemo(
+    () => pengajuanSk.filter((s) => s.status === 'pending_admin'),
+    [pengajuanSk]
+  )
+
+  async function handlePreviewPengajuanSk(submissionId) {
+    try {
+      const { blobUrl } = await fetchPengajuanSkFileBlob(submissionId, userId)
+      window.open(blobUrl, '_blank', 'noopener,noreferrer')
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000)
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  async function handleConfirmDeletePengajuan() {
+    if (!deletePengajuanTarget) return
+    setDeletingPengajuan(true)
+    setError('')
+    try {
+      await deletePengajuanSk(deletePengajuanTarget.id, userId)
+      setDeletePengajuanTarget(null)
+      setToast('Pengajuan SK Kepanitiaan berhasil dihapus.')
+      setTimeout(() => setToast(''), 3500)
+      await loadList()
+    } catch (err) {
+      setError(err.message)
+      setDeletePengajuanTarget(null)
+    } finally {
+      setDeletingPengajuan(false)
+    }
+  }
+
   // ─── Daftar ───
   return (
     <div className="admin-page-spacing p-6 sm:p-8 space-y-5">
       {toast && <div className="fixed top-6 right-6 z-50 bg-[#0F5132] text-white px-5 py-3 rounded-xl shadow-lg text-sm font-semibold">✓ {toast}</div>}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">{title}</h1>
-        {canCreate && (
-          <button type="button" onClick={() => setShowForm(true)} className="h-8.5 px-3.5 rounded-xl bg-gradient-to-b from-[#115e36] to-[#0b4627] hover:from-[#157041] hover:to-[#0e5430] text-white text-[11.5px] font-semibold shadow-xs self-start cursor-pointer">
-            + Tambah Kepanitiaan
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {/* FR-01 (#51): Tombol Buat Kepanitiaan (Upload SK) khusus Dekan */}
+          {isDekan && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditPengajuanItem(null)
+                setShowPengajuanModal(true)
+              }}
+              className="h-8.5 px-3.5 rounded-xl bg-gradient-to-b from-[#115e36] to-[#0b4627] hover:from-[#157041] hover:to-[#0e5430] text-white text-[11.5px] font-semibold shadow-xs cursor-pointer"
+            >
+              + Buat Kepanitiaan
+            </button>
+          )}
+          {canCreate && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveSubmission(null)
+                setShowForm(true)
+              }}
+              className="h-8.5 px-3.5 rounded-xl bg-gradient-to-b from-[#115e36] to-[#0b4627] hover:from-[#157041] hover:to-[#0e5430] text-white text-[11.5px] font-semibold shadow-xs cursor-pointer"
+            >
+              + Tambah Kepanitiaan
+            </button>
+          )}
+        </div>
       </div>
+
+      {/* Tahap 6 (#51, #24, #25): Daftar Pengajuan SK Masuk di Superadmin */}
+      {canCreate && pendingSubmissions.length > 0 && (
+        <section className="bg-amber-50/70 rounded-2xl border border-amber-200 p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-extrabold text-amber-950">
+                Pengajuan SK Kepanitiaan Masuk dari Dekan
+              </h2>
+              <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 text-[11px] font-extrabold">
+                {pendingSubmissions.length} Menunggu
+              </span>
+            </div>
+          </div>
+          <div className="space-y-2">
+            {pendingSubmissions.map((sub) => (
+              <div
+                key={sub.id}
+                className="bg-white rounded-xl border border-amber-200/80 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="font-bold text-slate-900 truncate">
+                    📄 {sub.skFileName}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Diajukan oleh <strong>{sub.namaPengaju}</strong> · {sub.createdAt}
+                  </div>
+                  {sub.catatanDekan && (
+                    <div className="text-[11px] text-slate-700 mt-1">
+                      <strong>Catatan:</strong> {sub.catatanDekan}
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handlePreviewPengajuanSk(sub.id)}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-[11px] font-semibold cursor-pointer"
+                  >
+                    👁 Lihat SK
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSubmission(sub)
+                      setShowForm(true)
+                    }}
+                    className="px-3.5 py-1.5 rounded-lg bg-[#0F5132] hover:bg-[#14532D] text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    Buat Kepanitiaan
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Tahap 6 (#51): Status Pengajuan SK Kepanitiaan di sisi Dekan */}
+      {isDekan && pengajuanSk.length > 0 && (
+        <section className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 space-y-3">
+          <h2 className="text-sm font-extrabold text-slate-900">
+            Status Pengajuan SK Kepanitiaan Saya ({pengajuanSk.length})
+          </h2>
+          <div className="divide-y divide-slate-100">
+            {pengajuanSk.map((sub) => (
+              <div key={sub.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <div className="font-bold text-slate-900 truncate">📄 {sub.skFileName}</div>
+                  <div className="text-[11px] text-slate-500">
+                    Dikirim: {sub.createdAt}
+                    {sub.namaKepanitiaan ? ` · Kepanitiaan: ${sub.namaKepanitiaan}` : ''}
+                  </div>
+                  {sub.catatanDekan && (
+                    <div className="text-[11px] text-slate-600 mt-0.5">Catatan: {sub.catatanDekan}</div>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handlePreviewPengajuanSk(sub.id)}
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 text-[11px] font-semibold cursor-pointer"
+                  >
+                    👁 Preview SK
+                  </button>
+                  {sub.status === 'pending_admin' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditPengajuanItem(sub)
+                          setShowPengajuanModal(true)
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 text-[11px] font-semibold cursor-pointer"
+                      >
+                        ✏️ Edit File
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeletePengajuanTarget(sub)}
+                        className="px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-[11px] font-semibold cursor-pointer"
+                      >
+                        🗑 Hapus
+                      </button>
+                    </>
+                  )}
+                  <Badge
+                    className={
+                      sub.status === 'processed'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-amber-50 text-amber-700 border-amber-200'
+                    }
+                  >
+                    {sub.status === 'processed' ? 'Sudah Diproses' : 'Menunggu Verifikasi Admin'}
+                  </Badge>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="flex flex-col sm:flex-row gap-2">
         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari nama kepanitiaan, SK, atau ketua" className="flex-1 px-3 py-2.5 border border-gray-200 rounded-xl text-xs bg-white" />
@@ -618,16 +813,80 @@ export default function KepanitiaanPage({ user }) {
       </div>
 
       {showForm && (
-        <TambahKepanitiaanModal
+        <ProsesSkSplitModal
           userId={userId}
-          onClose={() => setShowForm(false)}
+          submission={activeSubmission}
+          onClose={() => {
+            setShowForm(false)
+            setActiveSubmission(null)
+          }}
           onSaved={() => {
             setShowForm(false)
-            setToast('Kepanitiaan berhasil dibuat.')
+            setActiveSubmission(null)
+            setToast('Kepanitiaan berhasil diverifikasi dan disimpan.')
             setTimeout(() => setToast(''), 3500)
             loadList()
           }}
         />
+      )}
+
+      {showPengajuanModal && (
+        <BuatPengajuanSkModal
+          userId={userId}
+          editSubmission={editPengajuanItem}
+          onClose={() => {
+            setShowPengajuanModal(false)
+            setEditPengajuanItem(null)
+          }}
+          onSubmitted={(wasEdit) => {
+            setShowPengajuanModal(false)
+            setEditPengajuanItem(null)
+            setToast(
+              wasEdit
+                ? 'Pengajuan SK Kepanitiaan berhasil diperbarui.'
+                : 'Pengajuan SK Kepanitiaan berhasil dikirim ke Superadmin.'
+            )
+            setTimeout(() => setToast(''), 3500)
+            loadList()
+          }}
+        />
+      )}
+
+      {deletePengajuanTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-6 py-4 bg-rose-700 text-white">
+              <h3 className="font-bold text-base">Hapus Pengajuan SK Kepanitiaan</h3>
+            </div>
+            <div className="p-6 text-xs text-slate-600 space-y-2">
+              <p>
+                Apakah Anda yakin ingin menghapus pengajuan SK{' '}
+                <strong className="text-slate-900">{deletePengajuanTarget.skFileName}</strong>?
+              </p>
+              <p className="text-slate-500">
+                Pengajuan akan dibatalkan dan dihapus dari antrean verifikasi Superadmin.
+              </p>
+            </div>
+            <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingPengajuan}
+                onClick={() => setDeletePengajuanTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deletingPengajuan}
+                onClick={handleConfirmDeletePengajuan}
+                className="px-4 py-2 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold disabled:opacity-60 cursor-pointer"
+              >
+                {deletingPengajuan ? 'Menghapus...' : 'Ya, Hapus'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )

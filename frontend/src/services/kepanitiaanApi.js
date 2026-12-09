@@ -131,3 +131,111 @@ export function tutupKepanitiaan(id, idPengguna) {
     body: JSON.stringify({ idPengguna }),
   })
 }
+
+// =============================================================================
+// TAHAP 6 (#51, #24, #25): Pengajuan SK Dekan -> Superadmin & OCR Gemini API
+// =============================================================================
+
+export function submitPengajuanSk(userId, file, catatanDekan = '') {
+  const formData = new FormData()
+  formData.append('idPengguna', String(userId))
+  formData.append('catatanDekan', catatanDekan)
+  formData.append('file', file)
+  return request('/kepanitiaan/pengajuan-sk', {
+    method: 'POST',
+    headers: { 'x-user-id': String(userId) },
+    body: formData,
+  })
+}
+
+export function updatePengajuanSk(id, userId, { file = null, catatanDekan = '' } = {}) {
+  const formData = new FormData()
+  formData.append('idPengguna', String(userId))
+  formData.append('catatanDekan', catatanDekan)
+  if (file) {
+    formData.append('file', file)
+  }
+  return request(`/kepanitiaan/pengajuan-sk/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'x-user-id': String(userId) },
+    body: formData,
+  })
+}
+
+export function deletePengajuanSk(id, userId) {
+  return request(`/kepanitiaan/pengajuan-sk/${encodeURIComponent(id)}?userId=${encodeURIComponent(userId)}`, {
+    method: 'DELETE',
+    headers: { 'x-user-id': String(userId) },
+  })
+}
+
+export function fetchPengajuanSkList(userId, status = '') {
+  const qs = new URLSearchParams({ userId: String(userId) })
+  if (status) qs.set('status', status)
+  return request(`/kepanitiaan/pengajuan-sk?${qs.toString()}`, {
+    headers: { 'x-user-id': String(userId) },
+  })
+}
+
+export async function fetchPengajuanSkFileBlob(id, userId) {
+  let response
+  try {
+    response = await fetch(
+      `${API_BASE_URL}/kepanitiaan/pengajuan-sk/${encodeURIComponent(id)}/file?userId=${encodeURIComponent(userId)}`,
+      { headers: { 'x-user-id': String(userId) } }
+    )
+  } catch {
+    throw new Error('Tidak dapat terhubung ke server backend.')
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new Error(data.message || 'Dokumen SK tidak dapat dimuat.')
+  }
+  const contentType = response.headers.get('content-type') || 'application/pdf'
+  const rawBlob = await response.blob()
+  const blob = new Blob([rawBlob], { type: contentType })
+  const blobUrl = URL.createObjectURL(blob)
+  return { blob, blobUrl, contentType }
+}
+
+export async function runOcrSk(userId, { submissionId = null, file = null } = {}) {
+  let response
+  try {
+    if (file) {
+      const formData = new FormData()
+      formData.append('idPengguna', String(userId))
+      formData.append('file', file)
+      response = await fetch(`${API_BASE_URL}/kepanitiaan/ocr-sk`, {
+        method: 'POST',
+        headers: { 'x-user-id': String(userId) },
+        body: formData,
+      })
+    } else {
+      response = await fetch(`${API_BASE_URL}/kepanitiaan/ocr-sk`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-user-id': String(userId),
+        },
+        body: JSON.stringify({ idPengguna: userId, submission_id: submissionId }),
+      })
+    }
+  } catch {
+    return {
+      success: false,
+      fallback: true,
+      message: 'Ekstraksi OCR otomatis gagal (tidak dapat terhubung ke server). Silakan isi form secara manual.',
+      data: null,
+    }
+  }
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok && !data.fallback) {
+    return {
+      success: false,
+      fallback: true,
+      message: data.message || 'Ekstraksi OCR otomatis gagal, silakan isi form secara manual sambil melihat preview SK.',
+      data: null,
+    }
+  }
+  return data
+}

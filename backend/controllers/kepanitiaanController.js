@@ -3,6 +3,11 @@ const path = require("path");
 const crypto = require("crypto");
 const db = require("../config/database");
 const kepanitiaanModel = require("../models/kepanitiaanModel");
+const { getRoleDefinition } = require("../config/rbacConfig");
+const {
+    extractSkWithGemini,
+    matchMembersToCandidates,
+} = require("../services/geminiOcrService");
 
 const ROLE_SUPERADMIN = "Superadmin";
 const ROLE_DEKAN = "Dekan / Wakil Dekan";
@@ -31,8 +36,10 @@ async function requireRole(userId, allowedRoles) {
     const id = Number(userId);
     if (!Number.isInteger(id) || id <= 0) throw httpError(401, "Pengguna tidak teridentifikasi.");
     const [[user]] = await db.execute(
-        `SELECT p.id_pengguna, p.nama, p.status_akun, r.nama_role
-         FROM pengguna p JOIN \`role\` r ON r.id_role = p.id_role
+        `SELECT p.id_pengguna, p.nama, p.status_akun, r.nama_role, j.nama_jabatan
+         FROM pengguna p
+         JOIN \`role\` r ON r.id_role = p.id_role
+         LEFT JOIN jabatan j ON j.id_jabatan = p.id_jabatan
          WHERE p.id_pengguna = ?`,
         [id],
     );
@@ -41,6 +48,10 @@ async function requireRole(userId, allowedRoles) {
         throw httpError(403, "Akses ditolak: peran Anda tidak berwenang untuk fitur kepanitiaan ini.");
     }
     return user;
+}
+
+function getRequestUserId(req) {
+    return req.headers["x-user-id"] || req.query.userId || req.body?.idPengguna || req.body?.userId;
 }
 
 function todayWibString() {
@@ -148,7 +159,8 @@ async function berkas(req, res) {
         } catch {
             throw httpError(404, "File dokumen tidak ditemukan di penyimpanan.");
         }
-        res.type("application/pdf");
+        res.type(info.sk_mime_type || "application/pdf");
+        res.setHeader("Content-Disposition", `inline; filename="${(info.berkas_nama_asli || "dokumen-sk.pdf").replace(/[\r\n"]/g, "_")}"`);
         res.sendFile(diskPath);
     } catch (error) {
         sendError(res, error);
@@ -174,7 +186,11 @@ async function create(req, res) {
             throw httpError(400, "Periode selesai tidak boleh lebih awal dari periode mulai.");
         }
         const dasarPenugasan = String(req.body?.dasarPenugasan ?? "").trim();
+        const nomorSk = String(req.body?.nomorSk ?? req.body?.nomor_sk ?? "").trim();
         if (dasarPenugasan.length > 200) throw httpError(400, "Dasar penugasan maksimal 200 karakter.");
+        if (nomorSk.length > 150) throw httpError(400, "Nomor SK maksimal 150 karakter.");
+        const submissionIdRaw = req.body?.submissionId ?? req.body?.submission_id;
+        const submissionId = submissionIdRaw ? parseId(submissionIdRaw, "ID pengajuan SK") : null;
 
         const input = Array.isArray(req.body?.anggota) ? req.body.anggota : [];
         if (!input.length) throw httpError(400, "Tambahkan minimal satu anggota kepanitiaan.");
@@ -217,12 +233,23 @@ async function create(req, res) {
             const storedName = `${crypto.randomUUID()}.pdf`;
             savedPath = path.join(berkasDirectory, storedName);
             await fs.writeFile(savedPath, buffer, { flag: "wx" });
-            berkasInfo = { namaAsli: `${base}.pdf`, path: `kepanitiaan/${storedName}`, ukuran: buffer.length };
+            berkasInfo = { namaAsli: `${base}.pdf`, path: `kepanitiaan/${storedName}`, ukuran: buffer.length, mimeType: "application/pdf" };
+        } else if (submissionId) {
+            const submission = await kepanitiaanModel.findPengajuanSkById(submissionId);
+            if (!submission) {
+                throw httpError(404, "Pengajuan SK tidak ditemukan.");
+            }
+            berkasInfo = {
+                namaAsli: submission.skFileName,
+                path: submission.skFilePath,
+                ukuran: submission.skFileSize,
+                mimeType: submission.skMimeType,
+            };
         }
 
         const id = await kepanitiaanModel.createWithMembers({
-            namaKegiatan, periodeMulai, periodeSelesai, dasarPenugasan,
-            idPembuat: creator.id_pengguna, berkas: berkasInfo, anggota,
+            namaKegiatan, periodeMulai, periodeSelesai, dasarPenugasan, nomorSk,
+            idPembuat: creator.id_pengguna, berkas: berkasInfo, anggota, submissionId,
         });
         res.status(201).json({ success: true, message: "Kepanitiaan berhasil dibuat.", data: { id } });
     } catch (error) {
@@ -505,8 +532,264 @@ async function selesaikan(req, res) {
     }
 }
 
+// =============================================================================
+// TAHAP 6 (#51, #24, #25): Pengajuan SK Dekan -> Superadmin & OCR Gemini API
+// =============================================================================
+
+async function buatPengajuanSk(req, res) {
+    try {
+        const user = await requireRole(getRequestUserId(req), [ROLE_DEKAN]);
+        const def = getRoleDefinition(user);
+        if (def?.code !== "LEVEL_1_DEKAN") {
+            throw httpError(403, "Hanya Dekan yang berwenang mengajukan SK Kepanitiaan ke Superadmin.");
+        }
+        if (!req.file) {
+            throw httpError(400, "File SK Kepanitiaan (PDF, JPG, atau PNG) wajib diunggah.");
+        }
+        const catatanDekan = String(req.body?.catatanDekan ?? req.body?.catatan ?? "").trim();
+        if (catatanDekan.length > 500) {
+            throw httpError(400, "Catatan maksimal 500 karakter.");
+        }
+        const relativePath = `pengajuan-sk/${req.file.filename}`;
+        const id = await kepanitiaanModel.createPengajuanSk({
+            skFilePath: relativePath,
+            skFileName: req.file.originalname,
+            skMimeType: req.file.mimetype,
+            skFileSize: req.file.size,
+            catatanDekan,
+            submittedBy: user.id_pengguna,
+        });
+        return res.status(201).json({
+            success: true,
+            message: "Pengajuan SK Kepanitiaan berhasil dikirim ke antrean Superadmin.",
+            data: {
+                id,
+                skFileName: req.file.originalname,
+                skMimeType: req.file.mimetype,
+                status: "pending_admin",
+            },
+        });
+    } catch (error) {
+        if (req.file?.path) {
+            await fs.unlink(req.file.path).catch(() => {});
+        }
+        return sendError(res, error);
+    }
+}
+
+async function listPengajuanSk(req, res) {
+    try {
+        const user = await requireRole(getRequestUserId(req), [ROLE_SUPERADMIN, ROLE_DEKAN]);
+        const isAdmin = user.nama_role === ROLE_SUPERADMIN;
+        const status = req.query.status ? String(req.query.status) : null;
+        const rows = await kepanitiaanModel.listPengajuanSk({
+            submittedBy: isAdmin ? null : user.id_pengguna,
+            status,
+        });
+        return res.json({ success: true, data: rows });
+    } catch (error) {
+        return sendError(res, error);
+    }
+}
+
+async function filePengajuanSk(req, res) {
+    try {
+        const user = await requireRole(getRequestUserId(req), [ROLE_SUPERADMIN, ROLE_DEKAN]);
+        const id = parseId(req.params.id, "ID pengajuan SK");
+        const submission = await kepanitiaanModel.findPengajuanSkById(id);
+        if (!submission) {
+            throw httpError(404, "Pengajuan SK tidak ditemukan.");
+        }
+        if (user.nama_role !== ROLE_SUPERADMIN && Number(submission.submittedBy) !== Number(user.id_pengguna)) {
+            throw httpError(403, "Anda tidak memiliki izin mengakses dokumen SK ini.");
+        }
+        const diskPath = path.resolve(uploadRoot, submission.skFilePath);
+        const relative = path.relative(uploadRoot, diskPath);
+        if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+            throw httpError(404, "Lokasi file SK tidak valid.");
+        }
+        try {
+            await fs.access(diskPath);
+        } catch {
+            throw httpError(404, "File SK tidak ditemukan di server.");
+        }
+        const safeName = String(submission.skFileName || "dokumen-sk").replace(/[\r\n"]/g, "_");
+        res.setHeader("Content-Type", submission.skMimeType || "application/pdf");
+        res.setHeader("Content-Disposition", `inline; filename="${safeName}"`);
+        return res.sendFile(diskPath);
+    } catch (error) {
+        return sendError(res, error);
+    }
+}
+
+async function ocrSk(req, res) {
+    let tempUploadPath = req.file?.path || null;
+    try {
+        await requireRole(getRequestUserId(req), [ROLE_SUPERADMIN]);
+
+        let fileBuffer = null;
+        let mimeType = "application/pdf";
+        let fileName = "dokumen-sk.pdf";
+
+        if (req.file) {
+            fileBuffer = await fs.readFile(req.file.path);
+            mimeType = req.file.mimetype;
+            fileName = req.file.originalname;
+        } else {
+            const subId = parseId(req.body?.submission_id ?? req.body?.submissionId, "ID pengajuan SK");
+            const submission = await kepanitiaanModel.findPengajuanSkById(subId);
+            if (!submission) {
+                throw httpError(404, "Pengajuan SK tidak ditemukan.");
+            }
+            const diskPath = path.resolve(uploadRoot, submission.skFilePath);
+            try {
+                fileBuffer = await fs.readFile(diskPath);
+            } catch {
+                throw httpError(404, "File fisik SK tidak ditemukan di server.");
+            }
+            mimeType = submission.skMimeType || "application/pdf";
+            fileName = submission.skFileName || "dokumen-sk.pdf";
+        }
+
+        const candidates = await kepanitiaanModel.findCandidates();
+
+        try {
+            const extracted = await extractSkWithGemini(fileBuffer, mimeType);
+            const matchedMembers = matchMembersToCandidates(extracted.anggota, candidates);
+            return res.json({
+                success: true,
+                fallback: false,
+                message: "Ekstraksi OCR SK berhasil.",
+                data: {
+                    nama_kepanitiaan: extracted.nama_kepanitiaan,
+                    nomor_sk: extracted.nomor_sk,
+                    tanggal_mulai: extracted.tanggal_mulai,
+                    tanggal_selesai: extracted.tanggal_selesai,
+                    anggota: matchedMembers,
+                    file_name: fileName,
+                    mime_type: mimeType,
+                },
+            });
+        } catch (ocrErr) {
+            console.warn("Gemini OCR fallback:", ocrErr.message);
+            return res.json({
+                success: false,
+                fallback: true,
+                message: "Ekstraksi OCR otomatis gagal, silakan isi form secara manual sambil melihat preview SK.",
+                detail: ocrErr.message,
+                data: null,
+            });
+        }
+    } catch (error) {
+        return sendError(res, error);
+    } finally {
+        if (tempUploadPath) {
+            await fs.unlink(tempUploadPath).catch(() => {});
+        }
+    }
+}
+
+async function ubahPengajuanSk(req, res) {
+    try {
+        const user = await requireRole(getRequestUserId(req), [ROLE_DEKAN]);
+        const def = getRoleDefinition(user);
+        if (def?.code !== "LEVEL_1_DEKAN") {
+            throw httpError(403, "Hanya Dekan yang dapat mengubah pengajuan SK kepanitiaan.");
+        }
+        const id = parseId(req.params.id, "ID pengajuan SK");
+        const existing = await kepanitiaanModel.findPengajuanSkById(id);
+        if (!existing) {
+            throw httpError(404, "Pengajuan SK tidak ditemukan.");
+        }
+        if (Number(existing.submittedBy) !== Number(user.id_pengguna)) {
+            throw httpError(403, "Anda hanya dapat mengubah pengajuan SK milik Anda sendiri.");
+        }
+        if (existing.status !== "pending_admin") {
+            throw httpError(409, "Pengajuan SK yang sudah diproses Superadmin tidak dapat diubah.");
+        }
+
+        const catatanDekan =
+            req.body?.catatanDekan !== undefined
+                ? String(req.body.catatanDekan).trim()
+                : existing.catatanDekan || "";
+        if (catatanDekan.length > 500) {
+            throw httpError(400, "Catatan maksimal 500 karakter.");
+        }
+
+        let newFilePayload = { catatanDekan };
+        if (req.file) {
+            newFilePayload = {
+                skFilePath: `pengajuan-sk/${req.file.filename}`,
+                skFileName: req.file.originalname,
+                skMimeType: req.file.mimetype,
+                skFileSize: req.file.size,
+                catatanDekan,
+            };
+        }
+
+        await kepanitiaanModel.updatePengajuanSk(id, newFilePayload);
+
+        // Hapus file SK lama jika diganti dengan file baru
+        if (req.file && existing.skFilePath) {
+            const oldDiskPath = path.resolve(uploadRoot, existing.skFilePath);
+            await fs.unlink(oldDiskPath).catch(() => {});
+        }
+
+        const updated = await kepanitiaanModel.findPengajuanSkById(id);
+        return res.json({
+            success: true,
+            message: "Pengajuan SK Kepanitiaan berhasil diperbarui.",
+            data: updated,
+        });
+    } catch (error) {
+        if (req.file?.path) {
+            await fs.unlink(req.file.path).catch(() => {});
+        }
+        return sendError(res, error);
+    }
+}
+
+async function hapusPengajuanSk(req, res) {
+    try {
+        const user = await requireRole(getRequestUserId(req), [ROLE_DEKAN]);
+        const def = getRoleDefinition(user);
+        if (def?.code !== "LEVEL_1_DEKAN") {
+            throw httpError(403, "Hanya Dekan yang dapat menghapus pengajuan SK kepanitiaan.");
+        }
+        const id = parseId(req.params.id, "ID pengajuan SK");
+        const existing = await kepanitiaanModel.findPengajuanSkById(id);
+        if (!existing) {
+            throw httpError(404, "Pengajuan SK tidak ditemukan.");
+        }
+        if (Number(existing.submittedBy) !== Number(user.id_pengguna)) {
+            throw httpError(403, "Anda hanya dapat menghapus pengajuan SK milik Anda sendiri.");
+        }
+        if (existing.status !== "pending_admin") {
+            throw httpError(409, "Pengajuan SK yang sudah diproses Superadmin tidak dapat dihapus.");
+        }
+
+        const deleted = await kepanitiaanModel.deletePengajuanSk(id);
+        if (!deleted) {
+            throw httpError(409, "Pengajuan SK gagal dihapus karena status sudah berubah.");
+        }
+
+        if (existing.skFilePath) {
+            const oldDiskPath = path.resolve(uploadRoot, existing.skFilePath);
+            await fs.unlink(oldDiskPath).catch(() => {});
+        }
+
+        return res.json({
+            success: true,
+            message: "Pengajuan SK Kepanitiaan berhasil dihapus.",
+        });
+    } catch (error) {
+        return sendError(res, error);
+    }
+}
+
 module.exports = {
     list, calonAnggota, tambahAnggota, detail, berkas, create,
+    buatPengajuanSk, listPengajuanSk, filePengajuanSk, ubahPengajuanSk, hapusPengajuanSk, ocrSk,
     daftarSaya, jumlahMenunggu, detailSaya, berkasSaya, responSaya, tolakDiblokir,
     tugasSaya, buatTugas, updateProgresTugas,
     tugasPantau, selesaikan,
