@@ -84,7 +84,8 @@ export default function AccountForm({
   const supervisor = supervisorResult?.key === supervisorKey ? supervisorResult : null
   const directSupervisor = supervisor?.automaticSupervisor
   const missingRequiredSupervisor = !editing && !directSupervisor && supervisor?.parentJobs?.length > 0
-  const usernameValue = form.username.includes('@') ? form.username : `${form.username}@fti.unand.ac.id`
+  const usernameValue = form.username.trim().toLowerCase()
+  const isUsernameEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(usernameValue)
 
   useEffect(() => {
     if (!supervisorKey) return
@@ -102,7 +103,7 @@ export default function AccountForm({
 
   useEffect(() => {
     const raw = form.username.trim()
-    if (!raw) return undefined
+    if (!raw || !isUsernameEmailValid) return undefined
     let active = true
     const timer = window.setTimeout(() => {
       checkUsername(usernameValue, initialValues.idPengguna)
@@ -120,7 +121,7 @@ export default function AccountForm({
       active = false
       window.clearTimeout(timer)
     }
-  }, [form.username, initialValues.idPengguna, usernameValue])
+  }, [form.username, initialValues.idPengguna, isUsernameEmailValid, usernameValue])
 
   const update = (event) => {
     const { name, value } = event.target
@@ -136,7 +137,7 @@ export default function AccountForm({
       }
       if (name === 'username') {
         setUsernameAvailable(null)
-        setCheckingUsername(Boolean(value.trim()))
+        setCheckingUsername(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()))
       }
       if (name === 'password') setPasswordGenerated(false)
       return next
@@ -264,10 +265,18 @@ export default function AccountForm({
 
       <section className="account-form-section">
         <h3>3. Akun dan hak akses</h3>
-        <label>Username *
-          <span className="org-username-input"><input name="username" value={form.username.replace(/@(fti\.)?unand\.ac\.id$/i, '')} onChange={update} pattern="[A-Za-z0-9._-]+" required autoComplete="off" /><b>@fti.unand.ac.id</b></span>
-          {form.username.trim() && <small className={usernameAvailable === true ? 'org-username-available' : usernameAvailable === false ? 'org-username-taken' : ''}>
-            {checkingUsername ? 'Memeriksa username...' : usernameAvailable === true ? 'Username tersedia' : usernameAvailable === false ? 'Username sudah dipakai' : 'Username belum dapat diverifikasi'}
+        <label>Email / Username *
+          <input
+            type="email"
+            name="username"
+            value={form.username}
+            onChange={update}
+            placeholder="contoh: nama@gmail.com atau nama@unand.ac.id"
+            required
+            autoComplete="off"
+          />
+          {form.username.trim() && <small className={!isUsernameEmailValid ? 'org-username-taken' : usernameAvailable === true ? 'org-username-available' : usernameAvailable === false ? 'org-username-taken' : ''}>
+            {!isUsernameEmailValid ? 'Masukkan alamat email yang valid' : checkingUsername ? 'Memeriksa email...' : usernameAvailable === true ? 'Email tersedia' : usernameAvailable === false ? 'Email sudah dipakai' : 'Email belum dapat diverifikasi'}
           </small>}
         </label>
         {editing && <label>Status akun<select name="statusAkun" value={form.statusAkun} onChange={(event) => {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { fetchDashboardData } from '../services/kinerjaApi';
 
 function formatDate(val) {
@@ -120,8 +120,26 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
   }, [user?.id, periode, customMonth]);
 
   useEffect(() => {
+    if (user?.roleKey === 'dosen') return;
     loadDashboard();
-  }, [loadDashboard]);
+  }, [loadDashboard, user?.roleKey]);
+
+  if (user?.roleKey === 'dosen') {
+    return (
+      <div className="p-10 max-w-2xl mx-auto text-center flex flex-col items-center gap-3">
+        <h2 className="text-lg font-bold text-slate-900">Halaman Dashboard tidak tersedia untuk Dosen</h2>
+        {onNavigate && (
+          <button
+            type="button"
+            onClick={() => onNavigate('kepanitiaan')}
+            className="px-4 py-2 rounded-xl bg-[#0F5132] hover:bg-[#146c43] text-white text-xs font-semibold cursor-pointer"
+          >
+            Buka Kepanitiaan
+          </button>
+        )}
+      </div>
+    );
+  }
 
   const openDrilldown = (title, type, items) => {
     setDrilldownModal({ title, type, items: items || [] });
@@ -135,7 +153,7 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
   };
 
   return (
-    <div className="admin-page-spacing p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col gap-6">
+    <div data-work-page className="admin-page-spacing p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col gap-6">
       {/* Clean Top Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
@@ -172,18 +190,6 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
               className="h-8.5 px-3 rounded-xl border border-slate-200 bg-white text-[11.5px] font-semibold text-slate-700 focus:outline-none focus:border-[#0F5132]"
             />
           )}
-
-          <button
-            type="button"
-            onClick={loadDashboard}
-            className="h-8.5 px-3.5 rounded-xl bg-gradient-to-b from-[#115e36] to-[#0b4627] hover:from-[#157041] hover:to-[#0e5430] text-white text-[11.5px] font-semibold shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
-          >
-            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-              <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" />
-              <polyline points="21 3 21 8 16 8" />
-            </svg>
-            <span>Segarkan</span>
-          </button>
         </div>
       </div>
 
@@ -289,24 +295,25 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
 
             <button
               type="button"
-              onClick={() => openDrilldown('Impor Presensi', 'impor', data.drilldown?.imporPresensi)}
+              onClick={() => openDrilldown('Penugasan Kepanitiaan Masuk', 'penugasanKepanitiaan', data.drilldown?.penugasanKepanitiaan)}
               className="group bg-white rounded-2xl border border-slate-200/80 hover:border-emerald-300 hover:shadow-md p-5 text-left transition-all cursor-pointer"
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500">Impor Presensi</span>
+                <span className="text-xs font-semibold text-slate-500">Penugasan Kepanitiaan</span>
                 <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center">
                   <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M12 16V4M7 9l5-5 5 5M4 20h16" />
+                    <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+                    <rect x="8" y="2" width="8" height="4" rx="1" />
+                    <path d="M9 12h6M9 16h4" />
                   </svg>
                 </div>
               </div>
-              <div className="text-2xl font-extrabold text-slate-900 mt-3 truncate font-['Manrope']">
-                {data.systemSummary.imporTerakhir ? data.systemSummary.imporTerakhir.periode : '—'}
+              <div className="text-3xl font-extrabold text-slate-900 mt-2.5 tabular-nums">
+                {data.penugasanKepanitiaanSummary?.totalUndangan ?? 0}
               </div>
-              <p className="text-xs text-slate-500 mt-1.5 truncate">
-                {data.systemSummary.imporTerakhir
-                  ? `${data.systemSummary.imporTerakhir.baris_berhasil} sesi berhasil`
-                  : 'Belum ada impor'}
+              <p className="text-xs text-amber-700 font-medium mt-1.5 truncate">
+                {data.penugasanKepanitiaanSummary?.menunggu ?? 0} menunggu ·{' '}
+                {data.penugasanKepanitiaanSummary?.diterima ?? 0} diterima
               </p>
             </button>
 
@@ -512,7 +519,79 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
             </button>
           </div>
 
-          {/* Visual Analytics Row: Donut Distribution + Logbook & Monthly Trend */}
+          {/* Ringkasan Pekerjaan Khusus Tendik (#81) */}
+          {data.roleKey === 'tendik' && data.tendikWorkSummary && (
+            <div className="bg-white rounded-2xl border border-emerald-200/80 border-t-[3px] border-t-[#0F5132] p-5 shadow-2xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">Ringkasan Pekerjaan &amp; Kegiatan Harian</h2>
+                  <p className="text-[11.5px] text-slate-500 mt-0.5">
+                    Rekapitulasi tugas yang diterima serta logbook kegiatan Anda.
+                  </p>
+                </div>
+                {onNavigate && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('penugasan-masuk')}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#0F5132] text-[11.5px] font-bold transition-colors cursor-pointer"
+                    >
+                      Lihat Penugasan →
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('logbook')}
+                      className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11.5px] font-semibold transition-colors cursor-pointer"
+                    >
+                      Buka Logbook
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                <div className="rounded-xl bg-emerald-50/55 border border-emerald-100 p-3.5">
+                  <span className="text-[11px] font-semibold text-slate-500 block">Total Diterima</span>
+                  <div className="text-2xl font-extrabold text-[#0F5132] mt-1 tabular-nums">
+                    {data.tendikWorkSummary.totalDiterima}
+                  </div>
+                  <span className="text-[10.5px] text-slate-500">Rata progres {data.tendikWorkSummary.rataProgres}%</span>
+                </div>
+                <div className="rounded-xl bg-amber-50/55 border border-amber-100 p-3.5">
+                  <span className="text-[11px] font-semibold text-slate-500 block">Menunggu Respons</span>
+                  <div className="text-2xl font-extrabold text-amber-700 mt-1 tabular-nums">
+                    {data.tendikWorkSummary.menungguRespons}
+                  </div>
+                  <span className="text-[10.5px] text-slate-500">Perlu konfirmasi</span>
+                </div>
+                <div className="rounded-xl bg-sky-50/55 border border-sky-100 p-3.5">
+                  <span className="text-[11px] font-semibold text-slate-500 block">Sedang Dikerjakan</span>
+                  <div className="text-2xl font-extrabold text-sky-700 mt-1 tabular-nums">
+                    {data.tendikWorkSummary.sedangDikerjakan}
+                  </div>
+                  <span className="text-[10.5px] text-slate-500">Tugas berjalan</span>
+                </div>
+                <div className="rounded-xl bg-emerald-50/55 border border-emerald-100 p-3.5">
+                  <span className="text-[11px] font-semibold text-slate-500 block">Selesai</span>
+                  <div className="text-2xl font-extrabold text-emerald-700 mt-1 tabular-nums">
+                    {data.tendikWorkSummary.selesai}
+                  </div>
+                  <span className="text-[10.5px] text-slate-500">Tuntas dikerjakan</span>
+                </div>
+                <div className="col-span-2 sm:col-span-1 rounded-xl bg-slate-50 border border-slate-200/80 p-3.5">
+                  <span className="text-[11px] font-semibold text-slate-500 block">Kegiatan Harian</span>
+                  <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">
+                    {data.tendikWorkSummary.kegiatanHarianTotal}
+                  </div>
+                  <span className="text-[10.5px] text-emerald-700 font-medium">
+                    {data.tendikWorkSummary.kegiatanHarianValid} valid · {data.tendikWorkSummary.kegiatanBulanIni} bln ini
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Visual Analytics Row: Donut Distribution + Kepanitiaan (Dekan) / Status Logbook (Lainnya) & Monthly Trend */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Donut + Breakdown Penugasan */}
             <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs flex flex-col justify-between">
@@ -572,33 +651,123 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
               </div>
             </div>
 
-            {/* Logbook Summary + Monthly Trend Bar Chart */}
+            {/* Dekan: Visualisasi Kepanitiaan (#39, #40) | Role Lain: Status Logbook + Tren Bulanan */}
             <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs flex flex-col justify-between gap-6">
-              <div>
-                <div className="flex items-center justify-between mb-3.5">
-                  <h2 className="text-sm font-bold text-slate-900">Status Logbook</h2>
-                  <span className="text-xs font-semibold text-slate-400">{data.logbookSummary.total} entri</span>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  {Object.entries(data.logbookSummary.perStatus || {}).map(([st, count]) => (
+              {data.roleKey === 'dekan' ? (
+                <div>
+                  <div className="flex items-center justify-between mb-3.5">
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900">Visualisasi Kepanitiaan</h2>
+                      <span className="text-[11px] text-slate-400">
+                        Progres kepanitiaan aktif, distribusi anggota, &amp; penyelesaian tugas
+                      </span>
+                    </div>
+                    {onNavigate && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('kepanitiaan')}
+                        className="text-xs font-bold text-[#0F5132] hover:underline cursor-pointer shrink-0"
+                      >
+                        Lihat Semua →
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Ringkasan Kepanitiaan */}
+                  <div className="grid grid-cols-3 gap-3 mb-4">
                     <button
-                      key={st}
                       type="button"
-                      onClick={() =>
-                        openDrilldown(
-                          `Logbook: ${st}`,
-                          'logbook',
-                          (data.drilldown?.logbook || []).filter((lb) => lb.statusLabel === st),
-                        )
-                      }
-                      className="p-3.5 rounded-xl border border-slate-200/80 hover:border-[#0F5132] bg-slate-50/60 hover:bg-emerald-50/40 text-left transition-all cursor-pointer"
+                      onClick={() => openDrilldown('Daftar Kepanitiaan', 'kepanitiaan', data.drilldown?.kepanitiaan)}
+                      className="p-3 rounded-xl border border-emerald-200/70 bg-emerald-50/45 hover:bg-emerald-50 text-left transition-all cursor-pointer"
                     >
-                      <span className="text-[11px] font-semibold text-slate-500 block truncate">{st}</span>
-                      <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">{count}</div>
+                      <span className="text-[11px] font-semibold text-slate-500 block">Kepanitiaan Aktif</span>
+                      <div className="text-2xl font-extrabold text-[#0F5132] mt-0.5 tabular-nums">
+                        {data.kepanitiaanSummary?.aktif ?? 0}
+                        <span className="text-xs font-semibold text-slate-400"> / {data.kepanitiaanSummary?.total ?? 0}</span>
+                      </div>
+                      <span className="text-[10.5px] text-slate-500">{data.kepanitiaanSummary?.selesai ?? 0} selesai</span>
                     </button>
-                  ))}
+
+                    <div className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/60">
+                      <span className="text-[11px] font-semibold text-slate-500 block">Rasio Tugas Selesai</span>
+                      <div className="text-2xl font-extrabold text-slate-900 mt-0.5 tabular-nums">
+                        {data.kepanitiaanSummary?.rasioSelesai ?? 0}%
+                      </div>
+                      <span className="text-[10.5px] text-emerald-700 font-medium">
+                        {data.kepanitiaanSummary?.tugasSelesai ?? 0}/{data.kepanitiaanSummary?.tugasTotal ?? 0} tugas
+                      </span>
+                    </div>
+
+                    <div className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/60">
+                      <span className="text-[11px] font-semibold text-slate-500 block">Distribusi Anggota</span>
+                      <div className="text-sm font-extrabold text-slate-900 mt-1.5 tabular-nums">
+                        {data.kepanitiaanSummary?.anggotaDosen ?? 0} Dosen · {data.kepanitiaanSummary?.anggotaTendik ?? 0} Tendik
+                      </div>
+                      {(() => {
+                        const d = data.kepanitiaanSummary?.anggotaDosen ?? 0;
+                        const t = data.kepanitiaanSummary?.anggotaTendik ?? 0;
+                        const sum = Math.max(1, d + t);
+                        const pctDosen = Math.round((d / sum) * 100);
+                        return (
+                          <div className="w-full h-1.5 bg-teal-200 rounded-full overflow-hidden mt-2 flex">
+                            <div className="h-full bg-[#0F5132]" style={{ width: `${pctDosen}%` }} title={`Dosen: ${d}`} />
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  </div>
+
+                  {/* Progres Daftar Kepanitiaan */}
+                  {data.kepanitiaanSummary?.daftarKepanitiaan?.length > 0 ? (
+                    <div className="flex flex-col gap-2.5">
+                      {data.kepanitiaanSummary.daftarKepanitiaan.map((k) => (
+                        <div key={k.id_kepanitiaan} className="flex flex-col gap-1">
+                          <div className="flex items-center justify-between text-xs gap-2">
+                            <span className="font-semibold text-slate-800 truncate">{k.nama_kegiatan}</span>
+                            <span className="text-[11px] font-bold text-[#0F5132] shrink-0 tabular-nums">
+                              {k.progres}% <span className="font-normal text-slate-400">({k.tugas_selesai}/{k.tugas_total} tugas · {k.jumlah_anggota} org)</span>
+                            </span>
+                          </div>
+                          <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-gradient-to-r from-[#0F5132] to-emerald-500 rounded-full transition-all"
+                              style={{ width: `${Math.max(k.progres > 0 ? 6 : 0, k.progres)}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-400 py-4 text-center">Belum ada kepanitiaan terdaftar.</p>
+                  )}
                 </div>
-              </div>
+              ) : (
+                <div>
+                  <div className="flex items-center justify-between mb-3.5">
+                    <h2 className="text-sm font-bold text-slate-900">Status Logbook</h2>
+                    <span className="text-xs font-semibold text-slate-400">{data.logbookSummary.total} entri</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {Object.entries(data.logbookSummary.perStatus || {}).map(([st, count]) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() =>
+                          openDrilldown(
+                            `Logbook: ${st}`,
+                            'logbook',
+                            (data.drilldown?.logbook || []).filter((lb) => lb.statusLabel === st),
+                          )
+                        }
+                        className="p-3.5 rounded-xl border border-slate-200/80 hover:border-[#0F5132] bg-slate-50/60 hover:bg-emerald-50/40 text-left transition-all cursor-pointer"
+                      >
+                        <span className="text-[11px] font-semibold text-slate-500 block truncate">{st}</span>
+                        <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">{count}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {data.trenBulanan && data.trenBulanan.length > 0 && (
                 <div>
@@ -664,9 +833,9 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
                   </button>
                 )}
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="bg-slate-50/80 text-left text-[11px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200/70">
+              <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Tabel ringkasan kinerja pegawai">
+                <table className="w-full text-sm max-sm:min-w-[600px]">
+                  <thead className="bg-emerald-50/85 text-left text-[11px] font-bold text-[#0F5132] uppercase tracking-wider border-b border-emerald-200/80">
                     <tr>
                       <th className="px-6 py-3.5">Pegawai</th>
                       <th className="px-4 py-3.5">Jabatan &amp; Unit</th>
@@ -721,7 +890,7 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
 
       {/* Drill-down Modal */}
       {drilldownModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+        <div className="work-modal fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[85dvh] flex flex-col overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">
@@ -777,7 +946,7 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
                 </div>
               ) : drilldownModal.type === 'presensi' ? (
                 <table className="w-full min-w-[520px] text-xs">
-                  <thead className="bg-slate-50 text-left font-bold text-slate-500 uppercase">
+                  <thead className="bg-emerald-50/85 text-left font-bold text-[#0F5132] uppercase border-b border-emerald-200/80">
                     <tr>
                       <th className="p-2.5">Tanggal</th>
                       <th className="p-2.5">Pegawai</th>
@@ -804,7 +973,7 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
                 </table>
               ) : drilldownModal.type === 'akun' ? (
                 <table className="w-full min-w-[480px] text-xs">
-                  <thead className="bg-slate-50 text-left font-bold text-slate-500 uppercase">
+                  <thead className="bg-emerald-50/85 text-left font-bold text-[#0F5132] uppercase border-b border-emerald-200/80">
                     <tr>
                       <th className="p-2.5">Nama</th>
                       <th className="p-2.5">Username</th>
@@ -841,14 +1010,27 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
                     </div>
                   ))}
                 </div>
-              ) : drilldownModal.type === 'impor' ? (
+              ) : drilldownModal.type === 'penugasanKepanitiaan' ? (
                 <div className="flex flex-col gap-2.5">
-                  {drilldownModal.items.map((im) => (
-                    <div key={im.id_impor} className="p-3.5 rounded-xl border border-slate-200">
-                      <div className="font-bold text-sm text-slate-900">{im.nama_berkas}</div>
-                      <p className="text-xs text-slate-500 mt-1">
-                        Periode {im.periode} · Berhasil {im.baris_berhasil} · Gagal {im.baris_gagal} ·{' '}
-                        {formatDateTime(im.waktu_impor)}
+                  {drilldownModal.items.map((item) => (
+                    <div key={item.id_anggota} className="p-3.5 rounded-xl border border-slate-200">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="font-bold text-sm text-slate-900">{item.nama_kegiatan}</span>
+                        <span
+                          className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                            item.status_respons === 'diterima'
+                              ? 'bg-emerald-50 text-[#0F5132] border-emerald-200'
+                              : item.status_respons === 'ditolak'
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : 'bg-amber-50 text-amber-700 border-amber-200'
+                          }`}
+                        >
+                          {item.status_respons}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 mt-1">
+                        <strong>{item.nama_anggota}</strong> · Peran: {item.peran} · Periode{' '}
+                        {formatDate(item.periode_mulai)} – {formatDate(item.periode_selesai)}
                       </p>
                     </div>
                   ))}

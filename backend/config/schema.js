@@ -214,6 +214,8 @@ module.exports = [
         uraian TEXT NOT NULL,
         target TEXT NULL,
         hasil TEXT NULL,
+        kuantitas INT UNSIGNED NULL,
+        satuan_kuantitas VARCHAR(50) NULL,
         periode CHAR(7) GENERATED ALWAYS AS
             (CONCAT(YEAR(tgl_kegiatan), '-', LPAD(MONTH(tgl_kegiatan), 2, '0'))) STORED,
         status ENUM('draf','diajukan','perlu_revisi','direview','divalidasi','dikembalikan')

@@ -231,7 +231,7 @@ export default function AuditTrailPage({ user }) {
         ) : (
           <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Tabel Audit Trail">
             <table className="w-full min-w-[620px] text-sm">
-              <thead className="bg-gray-50 text-left text-xs font-bold text-gray-500 uppercase border-b border-gray-200">
+              <thead className="bg-emerald-50/85 text-left text-[11px] font-bold text-[#0F5132] uppercase tracking-wider border-b border-emerald-200/80">
                 <tr>
                   <th className="px-4 py-3.5">Waktu</th>
                   <th className="px-4 py-3.5">Pengguna</th>
@@ -352,7 +352,7 @@ export default function AuditTrailPage({ user }) {
                 {comparisonFields.length ? (
                   <div className="overflow-x-auto rounded-xl border border-gray-200" tabIndex={0} role="region" aria-labelledby="audit-comparison-title">
                     <table className="w-full min-w-[400px] table-fixed text-xs">
-                      <thead className="bg-slate-50 text-left text-slate-600">
+                      <thead className="bg-emerald-50/85 text-left text-[#0F5132] border-b border-emerald-200/80">
                         <tr>
                           <th scope="col" className="w-1/4 px-3 py-2">Data</th>
                           <th scope="col" className="px-3 py-2">Sebelum</th>

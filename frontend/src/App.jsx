@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import './App.css'
 import './dashboard.css'
 import DashboardPage from './pages/DashboardPage'
@@ -14,25 +14,27 @@ import PenugasanMasuk from './pages/PenugasanMasuk'
 import RiwayatPenugasan from './pages/RiwayatPenugasan'
 import PenugasanSidebar from './components/PenugasanSidebar'
 import PenugasanHeader from './components/PenugasanHeader'
+import MobileNavigation from './components/MobileNavigation'
 import LogbookPage from './pages/LogbookPage'
 import KepanitiaanPage from './pages/KepanitiaanPage'
 import KepanitiaanSaya from './pages/KepanitiaanSaya'
 import DashboardKinerjaPage from './pages/DashboardKinerjaPage'
 import RekapKinerjaPage from './pages/RekapKinerjaPage'
-import RekomendasiSpkPage from './pages/RekomendasiSpkPage'
 import DisiplinPage from './pages/DisiplinPage'
 import CatatanDisiplinPage from './pages/CatatanDisiplinPage'
 import AuditTrailPage from './pages/AuditTrailPage'
 import ValidasiLogbookKepanitiaanPage from './pages/ValidasiLogbookKepanitiaanPage'
 import { fetchJumlahMenunggu } from './services/kepanitiaanApi'
-import { fetchSubordinates, fetchDekanAssignedLogbooks } from './services/logbookApi'
+import { fetchSubordinates } from './services/logbookApi'
+import { useNotification } from './context/NotificationContext'
 
 function App() {
+  const mobileMenu = useRef(null)
+  const { showSuccess, showError } = useNotification()
   const [loggedIn, setLoggedIn] = useState(false)
   const [user, setUser] = useState(null)
   const [activeMenu, setActiveMenu] = useState('Dashboard')
   const [selectedRiwayatId, setSelectedRiwayatId] = useState(null)
-  const [prefillAssignment, setPrefillAssignment] = useState(null)
   const [loginError, setLoginError] = useState('')
   const [SubordinateSummary, setSubordinateSummary] = useState(0)
   const [kepanitiaanPending, setKepanitiaanPending] = useState(0)
@@ -51,39 +53,30 @@ function App() {
     const reviewerId = targetUser?.id ?? targetUser?.id_pengguna
     const roleSlug = String(targetUser?.roleKey || '').toLowerCase()
 
-    if (!reviewerId || !['dekan', 'kepalakantor', 'kasi'].includes(roleSlug)) {
+    if (!reviewerId || !['kepalakantor', 'kasi'].includes(roleSlug)) {
       setSubordinateSummary(0)
       return
     }
 
     try {
-      if (roleSlug === 'dekan') {
-        const res = await fetchDekanAssignedLogbooks(reviewerId)
-        const list = Array.isArray(res) ? res : (res?.data || [])
-        const pendingCount = list.filter((item) => {
-          const st = String(item?.statusKey || item?.status || '').toLowerCase()
-          return st === 'review' || st === 'menunggu verifikasi' || st === 'menunggu_validasi' || st === 'diajukan'
-        }).length
-        setSubordinateSummary(Math.max(0, pendingCount))
-      } else {
-        const res = await fetchSubordinates(reviewerId)
-        const list = Array.isArray(res)
-          ? res
-          : (res?.data || res?.subordinates || res?.bawahan || [])
+      const res = await fetchSubordinates(reviewerId)
+      const list = Array.isArray(res)
+        ? res
+        : (res?.data || res?.subordinates || res?.bawahan || [])
 
-        const totalQueue = list.reduce((sum, sub) => {
-          const count =
-            sub?.antrean ??
-            sub?.jumlah_antrean ??
-            sub?.jumlahAntrean ??
-            sub?.pendingCount ??
-            sub?.menunggu_validasi ??
-            0
-          return sum + (Number(count) || 0)
-        }, 0)
+      const totalQueue = list.reduce((sum, sub) => {
+        if (sub?.canValidate === false) return sum
+        const count =
+          sub?.antrean ??
+          sub?.jumlah_antrean ??
+          sub?.jumlahAntrean ??
+          sub?.pendingCount ??
+          sub?.menunggu_validasi ??
+          0
+        return sum + (Number(count) || 0)
+      }, 0)
 
-        setSubordinateSummary(Math.max(0, totalQueue))
-      }
+      setSubordinateSummary(Math.max(0, totalQueue))
     } catch {
     }
   }, [])
@@ -128,28 +121,30 @@ function App() {
       const wantsCatatanDisiplin =
         typeof window !== 'undefined' && window.location.pathname === '/catatan-disiplin'
 
-      if (loggedInUser.roleKey === 'dekan') {
-        setActiveMenu(wantsCatatanDisiplin ? 'catatan-disiplin' : 'penugasan')
+      if (loggedInUser.roleKey === 'dekan' && wantsCatatanDisiplin) {
+        setActiveMenu('catatan-disiplin')
       } else {
         if (wantsCatatanDisiplin && typeof window !== 'undefined') {
           window.history.replaceState({}, '', '/')
         }
-        if (
-          loggedInUser.roleKey === 'kepalaKantor' ||
-          loggedInUser.roleKey === 'kasi' ||
-          loggedInUser.roleKey === 'tendik'
-        ) {
-          setActiveMenu('penugasan-masuk')
+        if (['dekan', 'kepalaKantor', 'kasi', 'tendik'].includes(loggedInUser.roleKey)) {
+          setActiveMenu('dashboard')
         } else if (loggedInUser.roleKey === 'dosen') {
-          setActiveMenu('riwayat')
+          setActiveMenu('kepanitiaan')
         } else {
           setActiveMenu('Dashboard')
         }
       }
 
       setLoggedIn(true)
+      if (!loggedInUser.wajibGantiPassword) {
+        showSuccess(`Selamat datang, ${loggedInUser.name || loggedInUser.nama || loggedInUser.username || 'Pengguna'}.`, {
+          title: 'Login Berhasil',
+          autoClose: 1800,
+        })
+      }
     } catch (error) {
-      setLoginError(error.message)
+      showError(error.message || 'Username atau password salah.', { title: 'Login Gagal' })
     }
   }
 
@@ -165,44 +160,50 @@ function App() {
     setActiveMenu('riwayat')
   }
 
-  function handleSelectSpkCandidate(prefill) {
-    setPrefillAssignment(prefill)
-    setActiveMenu('penugasan')
-  }
-
   if (!loggedIn) {
     return <LoginPage onLogin={handleLogin} error={loginError} />
   }
 
   if (user?.wajibGantiPassword) {
-    return <ChangePasswordPage user={user} onChanged={() => setUser({ ...user, wajibGantiPassword: false })} />
+    return <ChangePasswordPage user={user} onChanged={() => {
+      setUser({ ...user, wajibGantiPassword: false })
+      showSuccess('Password berhasil diganti. Silakan lanjutkan menggunakan sistem.', { title: 'Password Diperbarui' })
+    }} />
   }
 
   if (['dekan', 'kepalaKantor', 'kasi', 'tendik', 'dosen'].includes(user?.roleKey)) {
     const showKepanitiaanDekan = activeMenu === 'kepanitiaan' && user.roleKey === 'dekan'
     const showKepanitiaanSaya = activeMenu === 'kepanitiaan' && user.roleKey !== 'dekan'
+    const closeMobileMenu = () => mobileMenu.current?.close()
+    const sidebarProps = {
+      roleKey: user.roleKey,
+      userPosition: user.position || role.label,
+      activeMenu,
+      SubordinateSummary,
+      kepanitiaanPending,
+      onSelectMenu: (menuId) => {
+        closeMobileMenu()
+        setSelectedRiwayatId(null)
+        setActiveMenu(menuId)
+        const targetPath = menuId === 'catatan-disiplin' ? '/catatan-disiplin' : '/'
+        if (window.location.pathname !== targetPath) window.history.pushState({}, '', targetPath)
+      },
+      onLogout: () => {
+        closeMobileMenu()
+        handleLogout()
+      },
+    }
     return (
-      <div className="flex min-h-screen bg-[#F4F7F5]">
-        <PenugasanSidebar
-          roleKey={user.roleKey}
-          userPosition={user.position || role.label}
-          activeMenu={activeMenu}
-          SubordinateSummary={SubordinateSummary}
-          kepanitiaanPending={kepanitiaanPending}
-          onSelectMenu={(menuId) => {
-            setSelectedRiwayatId(null)
-            setActiveMenu(menuId)
-            if (typeof window !== 'undefined') {
-              const targetPath = menuId === 'catatan-disiplin' ? '/catatan-disiplin' : '/'
-              if (window.location.pathname !== targetPath) {
-                window.history.pushState({}, '', targetPath)
-              }
-            }
-          }}
-          onLogout={handleLogout}
-        />
-        <div className="flex-1 flex flex-col min-w-0 overflow-x-hidden">
+      <div className="work-portal flex min-h-screen bg-[#F4F7F5]">
+        <div className="hidden md:block">
+          <PenugasanSidebar {...sidebarProps} />
+        </div>
+        <MobileNavigation dialogRef={mobileMenu}>
+          <PenugasanSidebar {...sidebarProps} onClose={closeMobileMenu} />
+        </MobileNavigation>
+        <div className="flex-1 flex flex-col min-w-0 md:overflow-x-hidden">
           <PenugasanHeader
+            user={user}
             userId={user.id}
             roleKey={user.roleKey}
             activeMenu={activeMenu}
@@ -211,47 +212,42 @@ function App() {
             userEmail={user.username}
             onOpenRiwayatDetail={handleOpenRiwayatDetail}
             onLogout={handleLogout}
+            onOpenMenu={() => mobileMenu.current?.showModal()}
           />
-          {activeMenu === 'dashboard' && (
+          {activeMenu === 'dashboard' && user.roleKey !== 'dosen' && (
             <DashboardKinerjaPage user={user} onNavigate={setActiveMenu} />
           )}
-          {activeMenu === 'penugasan' && (
+          {activeMenu === 'penugasan' && user.roleKey !== 'dosen' && (
             <PenugasanPimpinan
               user={user}
               onOpenRiwayatDetail={handleOpenRiwayatDetail}
-              prefillAssignment={prefillAssignment}
-              onConsumePrefill={() => setPrefillAssignment(null)}
             />
           )}
-          {activeMenu === 'penugasan-masuk' && (
+          {activeMenu === 'penugasan-masuk' && user.roleKey !== 'dosen' && (
             <PenugasanMasuk user={user} onOpenRiwayatDetail={handleOpenRiwayatDetail} />
           )}
-          {activeMenu === 'riwayat' && (
+          {activeMenu === 'riwayat' && user.roleKey !== 'dosen' && (
             <RiwayatPenugasan
               user={user}
               initialSelectedId={selectedRiwayatId}
               onClearSelectedId={() => setSelectedRiwayatId(null)}
             />
           )}
-          {activeMenu === 'logbook' && (
+          {activeMenu === 'logbook' && user.roleKey !== 'dosen' && (
             <LogbookPage
               user={user}
               onQueueCountChange={handleQueueCountChange}
             />
           )}
-          {activeMenu === 'validasi-kepanitiaan' && <ValidasiLogbookKepanitiaanPage user={user} />}
+          {activeMenu === 'validasi-kepanitiaan' && user.roleKey !== 'dekan' && (
+            <ValidasiLogbookKepanitiaanPage user={user} />
+          )}
           {showKepanitiaanDekan && <KepanitiaanPage user={user} />}
           {showKepanitiaanSaya && (
             <KepanitiaanSaya user={user} onResponded={refreshKepanitiaanPending} />
           )}
-          {activeMenu === 'rekap' && (
+          {activeMenu === 'rekap' && user.roleKey !== 'dosen' && (
             <RekapKinerjaPage user={user} />
-          )}
-          {activeMenu === 'spk' && user.roleKey === 'kasi' && (
-            <RekomendasiSpkPage
-              user={user}
-              onSelectCandidateForAssignment={handleSelectSpkCandidate}
-            />
           )}
           {activeMenu === 'disiplin' && user.roleKey === 'kepalaKantor' && (
             <DisiplinPage user={user} />
@@ -259,24 +255,22 @@ function App() {
           {activeMenu === 'catatan-disiplin' && user.roleKey === 'dekan' && (
             <CatatanDisiplinPage user={user} />
           )}
-          {!['dashboard', 'penugasan', 'penugasan-masuk', 'riwayat', 'logbook', 'validasi-kepanitiaan', 'rekap', 'spk', 'disiplin', 'catatan-disiplin'].includes(activeMenu) && !showKepanitiaanDekan && !showKepanitiaanSaya && (
+          {(
+            (user.roleKey === 'dosen' && !['kepanitiaan', 'validasi-kepanitiaan'].includes(activeMenu)) ||
+            (user.roleKey === 'dekan' && activeMenu === 'validasi-kepanitiaan') ||
+            (!['dashboard', 'penugasan', 'penugasan-masuk', 'riwayat', 'logbook', 'validasi-kepanitiaan', 'rekap', 'disiplin', 'catatan-disiplin'].includes(activeMenu) && !showKepanitiaanDekan && !showKepanitiaanSaya)
+          ) && (
             <div className="p-12 flex flex-col items-center justify-center min-h-[360px] text-center">
               <h2 className="text-lg font-bold text-slate-900">
-                {activeMenu.charAt(0).toUpperCase() + activeMenu.slice(1)}
+                Halaman tidak tersedia
               </h2>
               <button
                 onClick={() =>
-                  setActiveMenu(
-                    user.roleKey === 'dekan'
-                      ? 'penugasan'
-                      : user.roleKey === 'dosen'
-                      ? 'riwayat'
-                      : 'penugasan-masuk'
-                  )
+                  setActiveMenu(user.roleKey === 'dosen' ? 'kepanitiaan' : 'dashboard')
                 }
                 className="mt-4 px-4 py-2 rounded-xl bg-[#0F5132] text-white text-xs font-semibold hover:bg-[#14532D] shadow-xs cursor-pointer"
               >
-                Buka Modul Utama
+                {user.roleKey === 'dosen' ? 'Buka Kepanitiaan' : 'Buka Dashboard'}
               </button>
             </div>
           )}

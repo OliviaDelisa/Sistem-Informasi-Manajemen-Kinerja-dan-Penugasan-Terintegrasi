@@ -3,6 +3,7 @@ import {
   filterAllowedTargets,
   getRoleDefinition,
 } from './roleConfig';
+import AssignmentRecommendation from './AssignmentRecommendation';
 
 export default function CreateAssignmentModal({
   isOpen,
@@ -11,14 +12,12 @@ export default function CreateAssignmentModal({
   subordinates = [],
   currentUser = null,
   editData = null,
-  prefillData = null
 }) {
   const [idPenerima, setIdPenerima] = useState('');
   const [prioritas, setPrioritas] = useState('Tinggi');
-  const [tenggat, setTenggat] = useState('2026-11-30');
+  const [tenggat, setTenggat] = useState('');
   const [deskripsi, setDeskripsi] = useState('');
   const [attachmentFile, setAttachmentFile] = useState(null);
-  const [showSpkPanel, setShowSpkPanel] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -34,32 +33,20 @@ export default function CreateAssignmentModal({
     if (editData) {
       setIdPenerima(String(editData.id_penerima || ''));
       setPrioritas(editData.prioritas || 'Sedang');
-      setTenggat(editData.tenggat ? String(editData.tenggat).slice(0, 10) : '2026-11-30');
+      setTenggat(String(editData.tenggat_kalender ?? editData.tenggat ?? '').slice(0, 10));
       setDeskripsi(editData.deskripsi || '');
-    } else if (prefillData) {
-      setIdPenerima(
-        prefillData.id_penerima
-          ? String(prefillData.id_penerima)
-          : subordinates[0]
-          ? String(subordinates[0].id_pengguna)
-          : ''
-      );
-      setPrioritas(prefillData.prioritas || 'Sedang');
-      setTenggat(prefillData.tenggat ? String(prefillData.tenggat).slice(0, 10) : '2026-11-30');
-      setDeskripsi(prefillData.deskripsi || '');
     } else {
       setIdPenerima(filteredSubordinates[0] ? String(filteredSubordinates[0].id_pengguna) : '');
       setPrioritas('Tinggi');
-      setTenggat('2026-11-30');
+      setTenggat('');
       setDeskripsi('');
     }
     setAttachmentFile(null);
-  }, [editData, prefillData, filteredSubordinates, subordinates, isOpen]);
+  }, [editData, filteredSubordinates, isOpen]);
 
   if (!isOpen) return null;
 
   const isEditMode = Boolean(editData);
-
   const handleFormSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
@@ -85,7 +72,7 @@ export default function CreateAssignmentModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4 overflow-y-auto">
+    <div className="work-modal fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4 overflow-y-auto">
       <div className="bg-white w-full max-w-xl rounded-2xl shadow-2xl border border-gray-100 overflow-hidden my-auto">
         {/* Header */}
         <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-white">
@@ -116,13 +103,6 @@ export default function CreateAssignmentModal({
               <label className="text-xs font-bold text-[#0B1C30]">
                 Penerima Penugasan (1 Level di Bawah) <span className="text-[#BA1A1A]">*</span>
               </label>
-              <button
-                type="button"
-                onClick={() => setShowSpkPanel(!showSpkPanel)}
-                className="text-[11px] font-bold text-[#0F5132] hover:underline flex items-center gap-1 cursor-pointer"
-              >
-                <span>✨ {showSpkPanel ? 'Tutup Rekomendasi SPK' : 'Lihat Rekomendasi Penerima Tugas (SPK)'}</span>
-              </button>
             </div>
             {userDef && (
               <div className="text-[11px] text-[#0F5132] bg-[#F0FDF4] border border-[#BBF7D0] px-2.5 py-1.5 rounded-lg flex items-center justify-between">
@@ -165,45 +145,18 @@ export default function CreateAssignmentModal({
             )}
           </div>
 
-          {/* Panel Rekomendasi Penerima Tugas / SPK (UC-19) */}
-          {showSpkPanel && (
-            <div className="p-3.5 rounded-xl bg-[#F0FDF4] border border-[#BBF7D0] flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-[#0F5132]">
-                  Rekomendasi Penerima Tugas (SPK)
-                </span>
-                <span className="text-[10px] text-gray-500">Pilih kandidat</span>
-              </div>
-              <div className="grid grid-cols-1 gap-1.5 max-h-36 overflow-y-auto">
-                {filteredSubordinates.map((sub, idx) => (
-                  <button
-                    key={sub.id_pengguna}
-                    type="button"
-                    onClick={() => {
-                      setIdPenerima(String(sub.id_pengguna));
-                      setShowSpkPanel(false);
-                    }}
-                    className={`p-2 rounded-lg border text-left flex items-center justify-between transition-colors cursor-pointer ${
-                      String(idPenerima) === String(sub.id_pengguna)
-                        ? 'bg-white border-[#0F5132]'
-                        : 'bg-white/80 border-gray-200 hover:bg-white'
-                    }`}
-                  >
-                    <div>
-                      <div className="text-xs font-bold text-[#0B1C30]">
-                        {idx === 0 ? '⭐ ' : ''}{sub.nama}
-                      </div>
-                      <div className="text-[10px] text-gray-500">
-                        {sub.nama_jabatan} • {sub.tugas_aktif} Tugas Aktif • {sub.tugas_selesai} Selesai
-                      </div>
-                    </div>
-                    <span className="px-2 py-0.5 rounded bg-[#DCFCE7] text-[#14532D] text-[10px] font-bold">
-                      Skor SPK: {sub.skor_spk}%
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
+          {isKasi && (
+            <AssignmentRecommendation
+              key={JSON.stringify([currentUser.id ?? currentUser.id_pengguna, editData?.id_penugasan, prioritas, tenggat])}
+              userId={currentUser.id ?? currentUser.id_pengguna}
+              input={{
+                prioritas,
+                tenggat,
+                ...(isEditMode ? { id_penugasan: editData.id_penugasan } : {}),
+              }}
+              candidates={filteredSubordinates}
+              onSelect={setIdPenerima}
+            />
           )}
 
           {/* Prioritas & Tenggat Waktu (DATE) */}

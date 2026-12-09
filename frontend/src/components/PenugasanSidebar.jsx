@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import logoApp from '../assets/logoapp.png';
 
 const MENU_BY_ROLE = {
@@ -6,11 +6,9 @@ const MENU_BY_ROLE = {
     { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
     { id: 'penugasan', label: 'Manajemen Penugasan', icon: 'clipboard' },
     { id: 'riwayat', label: 'Riwayat Penugasan', icon: 'history' },
-    { id: 'logbook', label: 'Validasi Logbook', icon: 'book' },
+    { id: 'logbook', label: 'Monitoring Logbook', icon: 'book' },
     { id: 'kepanitiaan', label: 'Kepanitiaan', icon: 'users' },
-    { id: 'validasi-kepanitiaan', label: 'Logbook Kepanitiaan', icon: 'check-badge' },
     { id: 'rekap', label: 'Rekap Kinerja', icon: 'bar-chart' },
-    { id: 'spk', label: 'Rekomendasi SPK', icon: 'search-user' },
     { id: 'catatan-disiplin', label: 'Catatan Disiplin', icon: 'alert' },
   ],
   kepalaKantor: [
@@ -33,7 +31,6 @@ const MENU_BY_ROLE = {
     { id: 'validasi-kepanitiaan', label: 'Logbook Kepanitiaan', icon: 'check-badge' },
     { id: 'logbook', label: 'Logbook Kegiatan', icon: 'book' },
     { id: 'rekap', label: 'Rekap Kinerja', icon: 'bar-chart' },
-    { id: 'spk', label: 'Rekomendasi SPK', icon: 'search-user' },
   ],
   tendik: [
     { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
@@ -45,12 +42,8 @@ const MENU_BY_ROLE = {
     { id: 'rekap', label: 'Rekap Kinerja', icon: 'bar-chart' },
   ],
   dosen: [
-    { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
     { id: 'kepanitiaan', label: 'Kepanitiaan', icon: 'users' },
     { id: 'validasi-kepanitiaan', label: 'Logbook Kepanitiaan', icon: 'check-badge' },
-    { id: 'logbook', label: 'Logbook Kegiatan', icon: 'book' },
-    { id: 'riwayat', label: 'Riwayat Penugasan', icon: 'history' },
-    { id: 'rekap', label: 'Rekap Kinerja', icon: 'bar-chart' },
   ],
 };
 
@@ -127,15 +120,6 @@ function MenuIcon({ type }) {
           <line x1="6" y1="20" x2="6" y2="14" />
         </svg>
       );
-    case 'search-user':
-      return (
-        <svg className="w-[15px] h-[15px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <circle cx="10" cy="8" r="4" />
-          <path d="M2 20c0-3.3 2.7-6 6-6h4" />
-          <circle cx="17.5" cy="17.5" r="2.5" />
-          <path d="M19.5 19.5 22 22" />
-        </svg>
-      );
     case 'alert':
       return (
         <svg className="w-[15px] h-[15px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -158,12 +142,13 @@ function MenuIcon({ type }) {
 
 export default function PenugasanSidebar({
   roleKey = 'dekan',
-  userPosition = 'Dekan',
+  userPosition = '',
   activeMenu = 'penugasan',
   SubordinateSummary = 0,
   kepanitiaanPending = 0,
   onSelectMenu = () => {},
   onLogout = () => {},
+  onClose,
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const baseMenu = MENU_BY_ROLE[roleKey] || MENU_BY_ROLE.dekan;
@@ -185,8 +170,8 @@ export default function PenugasanSidebar({
         background: 'linear-gradient(180deg, #0b3f22 0%, #08321b 55%, #052212 100%)',
       }}
       className={`${
-        collapsed ? 'w-[68px]' : 'w-[232px]'
-      } sticky top-0 h-screen overflow-y-auto border-r border-emerald-950/50 flex flex-col justify-between shrink-0 transition-all duration-200 select-none shadow-[4px_0_24px_rgba(4,27,14,0.12)] text-white`}
+        onClose ? 'w-full h-dvh overscroll-contain' : `${collapsed ? 'w-[68px]' : 'w-[232px]'} h-screen`
+      } sticky top-0 overflow-y-auto border-r border-emerald-950/50 flex flex-col justify-between shrink-0 transition-all duration-200 select-none shadow-[4px_0_24px_rgba(4,27,14,0.12)] text-white`}
     >
       <div>
         {/* Brand Header with Website Logo */}
@@ -204,17 +189,12 @@ export default function PenugasanSidebar({
               </span>
             </div>
           )}
+          {onClose && (
+            <button type="button" onClick={onClose} aria-label="Tutup menu" className="ml-auto grid size-11 shrink-0 place-items-center rounded-xl text-xl hover:bg-white/10">
+              <span aria-hidden="true">&times;</span>
+            </button>
+          )}
         </div>
-
-        {/* Role Badge */}
-        {!collapsed && (
-          <div className="px-3.5 pt-3 pb-1">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 border border-white/12 text-emerald-100 text-[9.5px] font-bold tracking-wider uppercase max-w-full truncate">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-              <span className="truncate">{roleKey === 'dosen' ? 'Dosen FTI' : userPosition}</span>
-            </span>
-          </div>
-        )}
 
         {/* Navigation */}
         <nav className="p-2.5 flex flex-col gap-0.5">
@@ -226,7 +206,7 @@ export default function PenugasanSidebar({
           {menuList.map((item) => {
             const isActive = activeMenu === item.id;
             const dynamicBadge =
-              item.id === 'logbook' && ['dekan', 'kepalaKantor', 'kasi'].includes(roleKey)
+              item.id === 'logbook' && ['kepalaKantor', 'kasi'].includes(roleKey)
                 ? numericQueue > 0
                   ? numericQueue
                   : null
@@ -239,11 +219,13 @@ export default function PenugasanSidebar({
             return (
               <button
                 key={item.id}
+                type="button"
                 onClick={() => onSelectMenu(item.id)}
+                aria-current={isActive ? 'page' : undefined}
                 title={collapsed ? item.label : undefined}
                 className={`relative flex items-center ${
                   collapsed ? 'justify-center px-0' : 'justify-between px-3'
-                } py-2 rounded-xl text-[11.5px] transition-all text-left cursor-pointer ${
+                } ${onClose ? 'min-h-11 text-sm' : 'py-2 text-[11.5px]'} rounded-xl transition-all text-left cursor-pointer ${
                   isActive
                     ? 'bg-white text-[#08321b] font-bold shadow-sm'
                     : 'text-emerald-100/80 font-medium hover:bg-white/10 hover:text-white'
@@ -251,7 +233,7 @@ export default function PenugasanSidebar({
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <MenuIcon type={item.icon} />
-                  {!collapsed && <span className="truncate">{item.label}</span>}
+                  {!collapsed && <span className={onClose ? 'wrap-anywhere' : 'truncate'}>{item.label}</span>}
                 </div>
                 {dynamicBadge && !collapsed && (
                   <span
@@ -276,11 +258,12 @@ export default function PenugasanSidebar({
       {/* Bottom Controls */}
       <div className="p-2.5 border-t border-white/10 flex flex-col gap-1">
         <button
+          type="button"
           onClick={onLogout}
           title={collapsed ? 'Keluar' : undefined}
           className={`flex items-center ${
             collapsed ? 'justify-center px-0' : 'gap-2.5 px-3'
-          } py-2 rounded-xl text-[11px] font-semibold text-rose-200/90 hover:bg-rose-500/18 hover:text-white transition-colors cursor-pointer`}
+          } ${onClose ? 'min-h-11 text-sm' : 'py-2 text-[11px]'} rounded-xl font-semibold text-rose-200/90 hover:bg-rose-500/18 hover:text-white transition-colors cursor-pointer`}
         >
           <svg className="w-[15px] h-[15px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
@@ -291,9 +274,11 @@ export default function PenugasanSidebar({
         </button>
 
         <button
+          type="button"
+          hidden={Boolean(onClose)}
           onClick={() => setCollapsed((v) => !v)}
           title={collapsed ? 'Perbesar sidebar' : 'Perkecil sidebar'}
-          className={`flex items-center ${
+          className={`${onClose ? 'hidden' : 'flex'} items-center ${
             collapsed ? 'justify-center px-0' : 'gap-2.5 px-3'
           } py-1.5 rounded-xl text-[11px] font-medium text-emerald-200/60 hover:text-white hover:bg-white/8 transition-colors cursor-pointer`}
         >

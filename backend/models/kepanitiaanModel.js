@@ -1,5 +1,7 @@
 const db = require("../config/database");
 const { catatAudit } = require("../services/auditService");
+const { syncCompletedCommitteeTaskToLogbook } = require("./logbookModel");
+const fs = require("fs/promises");
 
 const EXCLUDED_ROLES = ["Superadmin", "Dekan / Wakil Dekan"];
 
@@ -544,8 +546,9 @@ async function createTugas({ idKepanitiaan, idPemberi, namaPemberi, idPenerima, 
     }
 }
 
-async function updateProgresTugas({ idPenugasan, idPengguna, persen, catatan }) {
+async function updateProgresTugas({ idPenugasan, idKepanitiaan, idPengguna, persen, catatan, bukti }) {
     const connection = await db.getConnection();
+    let syncedLogbook = null;
     try {
         await connection.beginTransaction();
         const [[task]] = await connection.execute(
@@ -593,10 +596,18 @@ async function updateProgresTugas({ idPenugasan, idPengguna, persen, catatan }) 
             ],
         );
 
+        if (statusBaru === "Selesai") {
+            syncedLogbook = await syncCompletedCommitteeTaskToLogbook(connection, {
+                idKepanitiaan, idTugas: idPenugasan, idPengguna, catatanProgres: catatan, bukti,
+            });
+            if (!syncedLogbook.synced) throw statusError(409, "Tugas tidak dapat dicatat ke Logbook Kepanitiaan.");
+        }
+
         await connection.commit();
-        return { status: statusBaru, persenProgres: persen };
+        return { status: statusBaru, persenProgres: persen, syncedLogbookId: syncedLogbook?.idLogbook ?? null };
     } catch (error) {
         await connection.rollback();
+        if (syncedLogbook?.savedImagePath) await fs.unlink(syncedLogbook.savedImagePath).catch(() => {});
         throw error;
     } finally {
         connection.release();

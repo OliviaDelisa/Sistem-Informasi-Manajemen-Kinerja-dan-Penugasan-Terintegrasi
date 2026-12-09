@@ -24,6 +24,57 @@ function WorkloadPill({ kategori, indeks, isOverload }) {
   );
 }
 
+function DetailGroup({ title, count, emptyText, children }) {
+  return (
+    <section>
+      <h4 className="mb-2 text-sm font-bold text-slate-900">{title} ({count})</h4>
+      {count > 0 ? <div className="space-y-2">{children}</div> :
+        <p className="rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-500">{emptyText}</p>}
+    </section>
+  );
+}
+
+function TaskDetailCard({ task }) {
+  return (
+    <div className="p-3.5 rounded-xl border border-slate-200/80 bg-slate-50/50">
+      <div className="flex flex-wrap justify-between gap-2">
+        <span className="text-xs font-bold text-[#0F5132]">
+          #PN-{String(task.id_penugasan).padStart(3, '0')} · Prioritas {task.prioritas}
+        </span>
+        <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+          {task.status} ({task.persen_progres || 0}%)
+        </span>
+      </div>
+      <p className="text-sm font-semibold text-slate-900 mt-1">{task.deskripsi}</p>
+      {task.nama_kepanitiaan && <p className="text-xs font-medium text-slate-600 mt-1">{task.nama_kepanitiaan}</p>}
+      <p className="text-xs text-slate-500 mt-1">
+        Tenggat: {formatDate(task.tenggat)} · Pemberi: {task.nama_pemberi || '-'}
+      </p>
+    </div>
+  );
+}
+
+function LogbookDetailCard({ entry }) {
+  return (
+    <div className="p-3.5 rounded-xl border border-slate-200/80 bg-slate-50/50">
+      <div className="flex flex-wrap justify-between gap-2">
+        <span className="text-xs font-bold text-[#0F5132]">
+          {formatDate(entry.tgl_kegiatan)} · {entry.nama_kepanitiaan || entry.kategori}
+        </span>
+        <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200">
+          {entry.statusLabel}
+        </span>
+      </div>
+      <p className="text-sm font-medium text-slate-900 mt-1">{entry.uraian}</p>
+      {entry.nama_validator && (
+        <p className="text-xs text-emerald-700 mt-1">
+          Validator: {entry.nama_validator} ({formatDate(entry.waktu_validasi)})
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function RekapKinerjaPage({ user }) {
   const [reportOpen, setReportOpen] = useState(false);
   const [filterMode, setFilterMode] = useState('all');
@@ -103,8 +154,16 @@ export default function RekapKinerjaPage({ user }) {
     }
   };
 
+  const detailTasks = detailData?.penugasan || [];
+  const memberships = detailData?.kepanitiaan || [];
+  const detailLogbooks = detailData?.logbook || [];
+  const regularTasks = detailTasks.filter((task) => task.id_kepanitiaan == null);
+  const committeeTasks = detailTasks.filter((task) => task.id_kepanitiaan != null);
+  const activityLogbooks = detailLogbooks.filter((entry) => !entry.is_kepanitiaan);
+  const committeeLogbooks = detailLogbooks.filter((entry) => entry.is_kepanitiaan);
+
   return (
-    <div className="p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col gap-6">
+    <div data-work-page className="p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col gap-6">
       {/* Clean Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
@@ -269,12 +328,12 @@ export default function RekapKinerjaPage({ user }) {
         ) : rows.length === 0 ? (
           <div className="p-12 text-center text-xs text-slate-400">Tidak ada data pegawai pada filter ini.</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50/80 text-left text-[11px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200/70">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Tabel rekap kinerja">
+            <table className="w-full text-sm max-sm:min-w-[600px]">
+              <thead className="bg-emerald-50/85 text-left text-[11px] font-bold text-[#0F5132] uppercase tracking-wider border-b border-emerald-200/80">
                 <tr>
                   <th className="px-5 py-3.5">Pegawai &amp; Unit</th>
-                  <th className="px-4 py-3.5">Penugasan</th>
+                  <th className="px-4 py-3.5">Tugas</th>
                   <th className="px-4 py-3.5">Beban Kerja</th>
                   <th className="px-4 py-3.5">Logbook</th>
                   <th className="px-4 py-3.5">Presensi</th>
@@ -292,8 +351,19 @@ export default function RekapKinerjaPage({ user }) {
                     </td>
                     <td className="px-4 py-3.5">
                       <div className="font-semibold text-slate-800">
-                        {r.penugasan.aktif} aktif · {r.penugasan.selesai} selesai
+                        {r.penugasan.total_periode} tugas
                       </div>
+                      <div className="text-slate-500">
+                        {r.penugasan.reguler_periode} reguler · {r.penugasan.kepanitiaan_periode} Kepanitiaan
+                      </div>
+                      <div className="text-slate-500 mt-0.5">
+                        {r.penugasan.aktif} aktif saat ini · {r.penugasan.selesai} selesai
+                      </div>
+                      {r.jumlah_kepanitiaan > 0 && (
+                        <div className="text-slate-500 mt-0.5">
+                          Terdaftar di {r.jumlah_kepanitiaan} kepanitiaan
+                        </div>
+                      )}
                       <div className="text-slate-500 mt-0.5">
                         Progres <strong className="text-[#0F5132]">{r.penugasan.rata_progres}%</strong>
                         {r.penugasan.terlambat > 0 && (
@@ -315,12 +385,16 @@ export default function RekapKinerjaPage({ user }) {
                           style={{ width: `${Math.min(100, r.beban_kerja.indeks)}%` }}
                         />
                       </div>
+                      <div className="text-slate-500 mt-1">
+                        Aktif {r.penugasan.aktif - r.penugasan.aktif_kepanitiaan} reguler · {r.penugasan.aktif_kepanitiaan} Kepanitiaan
+                      </div>
                     </td>
                     <td className="px-4 py-3.5">
-                      <div className="font-semibold text-[#0F5132]">{r.logbook.tervalidasi} valid</div>
+                      <div className="font-semibold text-slate-800">{r.logbook.total} entri · {r.logbook.tervalidasi} valid</div>
                       <div className="text-slate-500">
-                        {r.logbook.total} total ({r.logbook.diajukan} diajukan)
+                        {r.logbook.kegiatan} Kegiatan · {r.logbook.kepanitiaan} Kepanitiaan
                       </div>
+                      <div className="text-slate-500">{r.logbook.diajukan} diajukan</div>
                     </td>
                     <td className="px-4 py-3.5">
                       <div className="font-semibold text-slate-800">{r.presensi.persentase_event}%</div>
@@ -349,7 +423,7 @@ export default function RekapKinerjaPage({ user }) {
       {reportOpen && <UnduhLaporanDialog user={user} onClose={() => setReportOpen(false)} />}
 
       {detailData && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+        <div className="work-modal fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
@@ -377,10 +451,10 @@ export default function RekapKinerjaPage({ user }) {
               <div className="p-8 text-center text-xs text-rose-700">{detailData.error}</div>
             ) : (
               <>
-                <div className="px-6 pt-3 border-b border-slate-100 flex gap-2">
+                <div className="px-6 pt-3 border-b border-slate-100 flex flex-wrap gap-2">
                   {[
-                    { id: 'penugasan', label: `Penugasan (${detailData.penugasan?.length || 0})` },
-                    { id: 'logbook', label: `Logbook (${detailData.logbook?.length || 0})` },
+                    { id: 'penugasan', label: `Tugas (${detailTasks.length})` },
+                    { id: 'logbook', label: `Logbook (${detailLogbooks.length})` },
                     { id: 'presensi', label: `Presensi (${detailData.presensi?.length || 0})` },
                     { id: 'disiplin', label: `Disiplin (${detailData.pelanggaran?.length || 0})` },
                   ].map((t) => (
@@ -400,60 +474,47 @@ export default function RekapKinerjaPage({ user }) {
                 </div>
 
                 <div className="p-6 overflow-y-auto flex-1">
-                  {detailTab === 'penugasan' &&
-                    (detailData.penugasan?.length ? (
-                      <div className="flex flex-col gap-2.5">
-                        {detailData.penugasan.map((t) => (
-                          <div key={t.id_penugasan} className="p-3.5 rounded-xl border border-slate-200/80 bg-slate-50/50">
-                            <div className="flex justify-between gap-2">
-                              <span className="text-xs font-bold text-[#0F5132]">
-                                #PN-{String(t.id_penugasan).padStart(3, '0')} · Prioritas {t.prioritas}
-                              </span>
-                              <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-                                {t.status} ({t.persen_progres || 0}%)
+                  {detailTab === 'penugasan' && (
+                    <div className="space-y-5">
+                      <DetailGroup title="Keanggotaan Kepanitiaan" count={memberships.length} emptyText="Tidak terdaftar di kepanitiaan pada periode ini.">
+                        {memberships.map((item) => (
+                          <div key={item.id_kepanitiaan} className="rounded-xl border border-slate-200 px-3.5 py-3">
+                            <div className="flex flex-wrap justify-between gap-2">
+                              <div className="text-sm font-semibold text-slate-900">{item.nama_kegiatan}</div>
+                              <span className="text-xs font-medium text-slate-600">
+                                {item.status_kepanitiaan === 'selesai' ? 'Selesai' : 'Aktif'}
                               </span>
                             </div>
-                            <p className="text-sm font-semibold text-slate-900 mt-1">{t.deskripsi}</p>
-                            <p className="text-xs text-slate-500 mt-1">
-                              Tenggat: {formatDate(t.tenggat)} · Pemberi: {t.nama_pemberi || '-'}
+                            <p className="mt-1 text-xs text-slate-500">
+                              {item.peran} · {item.status_respons === 'diterima' ? 'Diterima' : 'Menunggu respons'} · {formatDate(item.periode_mulai)} s.d. {formatDate(item.periode_selesai)}
                             </p>
                           </div>
                         ))}
-                      </div>
-                    ) : (
-                      <p className="text-xs text-slate-400 text-center py-6">Tidak ada penugasan pada periode ini.</p>
-                    ))}
+                      </DetailGroup>
+                      <DetailGroup title="Penugasan Reguler" count={regularTasks.length} emptyText="Tidak ada penugasan reguler pada periode ini.">
+                        {regularTasks.map((task) => <TaskDetailCard key={task.id_penugasan} task={task} />)}
+                      </DetailGroup>
+                      <DetailGroup title="Tugas Kepanitiaan" count={committeeTasks.length} emptyText="Tidak ada tugas Kepanitiaan yang tercatat pada periode ini.">
+                        {committeeTasks.map((task) => <TaskDetailCard key={task.id_penugasan} task={task} />)}
+                      </DetailGroup>
+                    </div>
+                  )}
 
-                  {detailTab === 'logbook' &&
-                    (detailData.logbook?.length ? (
-                      <div className="flex flex-col gap-2.5">
-                        {detailData.logbook.map((lb) => (
-                          <div key={lb.id_logbook} className="p-3.5 rounded-xl border border-slate-200/80 bg-slate-50/50">
-                            <div className="flex justify-between gap-2">
-                              <span className="text-xs font-bold text-[#0F5132]">
-                                {formatDate(lb.tgl_kegiatan)} · {lb.kategori}
-                              </span>
-                              <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200">
-                                {lb.statusLabel}
-                              </span>
-                            </div>
-                            <p className="text-sm font-medium text-slate-900 mt-1">{lb.uraian}</p>
-                            {lb.nama_validator && (
-                              <p className="text-xs text-emerald-700 mt-1">
-                                Validator: {lb.nama_validator} ({formatDate(lb.waktu_validasi)})
-                              </p>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-xs text-slate-400 text-center py-6">Tidak ada entri logbook pada periode ini.</p>
-                    ))}
+                  {detailTab === 'logbook' && (
+                    <div className="space-y-5">
+                      <DetailGroup title="Logbook Kegiatan" count={activityLogbooks.length} emptyText="Tidak ada entri logbook Kegiatan pada periode ini.">
+                        {activityLogbooks.map((entry) => <LogbookDetailCard key={entry.id_logbook} entry={entry} />)}
+                      </DetailGroup>
+                      <DetailGroup title="Logbook Kepanitiaan" count={committeeLogbooks.length} emptyText="Tidak ada entri logbook Kepanitiaan pada periode ini.">
+                        {committeeLogbooks.map((entry) => <LogbookDetailCard key={entry.id_logbook} entry={entry} />)}
+                      </DetailGroup>
+                    </div>
+                  )}
 
                   {detailTab === 'presensi' &&
                     (detailData.presensi?.length ? (
                       <table className="w-full text-xs">
-                        <thead className="bg-slate-50 text-left font-bold text-slate-500 uppercase">
+                        <thead className="bg-emerald-50/85 text-left font-bold text-[#0F5132] uppercase border-b border-emerald-200/80">
                           <tr>
                             <th className="p-2.5">Tanggal</th>
                             <th className="p-2.5">Mode</th>

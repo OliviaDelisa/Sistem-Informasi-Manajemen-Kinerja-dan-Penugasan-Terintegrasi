@@ -63,8 +63,7 @@ async function findAll() {
 }
 
 function normalizedUsername(username) {
-    const value = typeof username === "string" ? username.trim().toLowerCase() : "";
-    return value && !value.includes("@") ? `${value}@fti.unand.ac.id` : value;
+    return typeof username === "string" ? username.trim().toLowerCase() : "";
 }
 
 function validateData(data) {
@@ -80,8 +79,8 @@ function validateData(data) {
     if (data.jenisPengguna === "tendik" && data.nidn) {
         throw new Error("NIDN hanya boleh diisi untuk dosen.");
     }
-    if (!/^[^\s@]+@(fti\.)?unand\.ac\.id$/.test(normalizedUsername(data.username))) {
-        throw new Error("Username harus menggunakan email @fti.unand.ac.id.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedUsername(data.username))) {
+        throw new Error("Username harus berupa alamat email yang valid.");
     }
     if (data.statusAkun && !["aktif", "nonaktif"].includes(data.statusAkun)) {
         throw new Error("Status akun harus aktif atau nonaktif.");

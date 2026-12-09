@@ -1,3 +1,4 @@
+import { useNotification } from '../context/NotificationContext'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   buatTugasKepanitiaan,
@@ -101,7 +102,7 @@ function BeriTugasModal({ anggota, saving, error, onClose, onSubmit }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div className="work-modal fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
       <form
         onSubmit={handleFormSubmit}
         className="bg-white rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden"
@@ -189,22 +190,49 @@ function BeriTugasModal({ anggota, saving, error, onClose, onSubmit }) {
 function TugasAnggotaCard({ tugas, onSimpan }) {
   const [persen, setPersen] = useState(tugas.persenProgres)
   const [catatan, setCatatan] = useState(tugas.catatanProgres || '')
+  const [proofFile, setProofFile] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
     setPersen(tugas.persenProgres)
     setCatatan(tugas.catatanProgres || '')
+    setProofFile(null)
   }, [tugas.persenProgres, tugas.catatanProgres, tugas.status])
 
   const bisaUbah = ['Diterima', 'Dikerjakan'].includes(tugas.status)
-  const berubah = persen !== tugas.persenProgres || catatan.trim() !== (tugas.catatanProgres || '')
+  const berubah = persen !== tugas.persenProgres || catatan.trim() !== (tugas.catatanProgres || '') || Boolean(proofFile)
+
+  function handleProofSelect(event) {
+    const file = event.target.files?.[0]
+    if (!file) return
+    if (!['image/jpeg', 'image/jpg', 'image/png', 'application/pdf'].includes(file.type)) {
+      setError('Bukti harus berupa JPG, PNG, atau PDF.')
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Ukuran bukti maksimal 5 MB.')
+      return
+    }
+    setError('')
+    const reader = new FileReader()
+    reader.onload = () => {
+      const result = String(reader.result || '')
+      const base64 = result.includes(',') ? result.split(',')[1] : result
+      setProofFile({
+        berkasNama: file.name,
+        jenisBerkas: file.type === 'image/jpg' ? 'image/jpeg' : file.type,
+        berkasDataBase64: base64,
+      })
+    }
+    reader.readAsDataURL(file)
+  }
 
   async function simpan() {
     setSaving(true)
     setError('')
     try {
-      await onSimpan(tugas, persen, catatan.trim())
+      await onSimpan(tugas, persen, catatan.trim(), persen === 100 ? proofFile : null)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -244,7 +272,20 @@ function TugasAnggotaCard({ tugas, onSimpan }) {
               className="w-full accent-[#0F5132]"
             />
             {persen === 100 && (
-              <p className="text-[11px] text-emerald-700 mt-1">Menyimpan 100% akan menandai tugas ini selesai.</p>
+              <div className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50/55 p-3 space-y-2">
+                <p className="text-[11px] font-semibold text-[#0F5132]">
+                  Progres 100% akan otomatis tercatat ke Logbook Kepanitiaan. Anda dapat melampirkan bukti sekarang (opsional) atau menyusul di halaman Logbook Kepanitiaan.
+                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-600 truncate">
+                    {proofFile ? `✓ ${proofFile.berkasNama}` : 'Belum ada bukti (JPG, PNG, PDF maks. 5 MB)'}
+                  </span>
+                  <label className="px-3 py-1.5 rounded-lg bg-[#0F5132] hover:bg-[#146c43] text-white text-[11px] font-semibold cursor-pointer">
+                    <span>{proofFile ? 'Ganti Bukti' : 'Unggah Bukti'}</span>
+                    <input type="file" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" onChange={handleProofSelect} className="hidden" />
+                  </label>
+                </div>
+              </div>
             )}
           </div>
           <textarea
@@ -286,7 +327,8 @@ export default function TugasKepanitiaan({ idKepanitiaan, userId, onChanged }) {
   const [closing, setClosing] = useState(false)
   const [formError, setFormError] = useState('')
   const [closeError, setCloseError] = useState('')
-  const [toast, setToast] = useState('')
+  const { showSuccess } = useNotification()
+  const setToast = (msg) => { if (msg) showSuccess(msg) }
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true)
@@ -320,7 +362,6 @@ export default function TugasKepanitiaan({ idKepanitiaan, userId, onChanged }) {
 
   function showToast(message) {
     setToast(message)
-    setTimeout(() => setToast(''), 3500)
   }
 
   async function handleBeriTugas(form) {
@@ -346,12 +387,18 @@ export default function TugasKepanitiaan({ idKepanitiaan, userId, onChanged }) {
     }
   }
 
-  async function handleSimpanProgres(tugas, persen, catatan) {
-    const res = await updateProgresTugas(idKepanitiaan, tugas.id, {
+  async function handleSimpanProgres(tugas, persen, catatan, proofFile = null) {
+    const payload = {
       idPengguna: userId,
       persenProgres: persen,
       catatan,
-    })
+    }
+    if (persen === 100 && proofFile) {
+      payload.berkasNama = proofFile.berkasNama
+      payload.jenisBerkas = proofFile.jenisBerkas
+      payload.berkasDataBase64 = proofFile.berkasDataBase64
+    }
+    const res = await updateProgresTugas(idKepanitiaan, tugas.id, payload)
     showToast(res.message || 'Progres berhasil diperbarui.')
     await load(true)
   }
@@ -385,7 +432,6 @@ export default function TugasKepanitiaan({ idKepanitiaan, userId, onChanged }) {
   const belumSelesai = data.tugas.filter((t) => !['Selesai', 'Dibatalkan'].includes(t.status)).length
   return (
     <section className="space-y-4">
-      {toast && <div className="fixed top-6 right-6 z-50 bg-[#0F5132] text-white px-5 py-3 rounded-xl shadow-lg text-sm font-semibold">✓ {toast}</div>}
       {error && <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">{error}</div>}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -430,10 +476,10 @@ export default function TugasKepanitiaan({ idKepanitiaan, userId, onChanged }) {
           </div>
         ) : (
           <>
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto" tabIndex={0} role="region" aria-label="Tabel tugas anggota">
               <div className="px-4 py-3 text-sm font-bold text-slate-800 border-b border-slate-100">Progres Anggota</div>
               <table className="w-full min-w-[640px] text-left text-xs">
-                <thead className="bg-slate-50/80 border-b border-slate-200/70 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
+                <thead className="bg-emerald-50/85 border-b border-emerald-200/80 text-[#0F5132] font-bold uppercase tracking-wider text-[11px]">
                   <tr>
                     <th className="px-4 py-3.5">Anggota</th>
                     <th className="px-4 py-3.5">Peran</th>
@@ -459,10 +505,10 @@ export default function TugasKepanitiaan({ idKepanitiaan, userId, onChanged }) {
               </table>
             </div>
 
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto" tabIndex={0} role="region" aria-label="Tabel tugas kepanitiaan">
               <div className="px-4 py-3 text-sm font-bold text-slate-800 border-b border-slate-100">Daftar Tugas ({data.tugas.length})</div>
               <table className="w-full min-w-[860px] text-left text-xs">
-                <thead className="bg-slate-50/80 border-b border-slate-200/70 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
+                <thead className="bg-emerald-50/85 border-b border-emerald-200/80 text-[#0F5132] font-bold uppercase tracking-wider text-[11px]">
                   <tr>
                     <th className="px-4 py-3.5">Penerima</th>
                     <th className="px-4 py-3.5">Tugas</th>
@@ -519,7 +565,7 @@ export default function TugasKepanitiaan({ idKepanitiaan, userId, onChanged }) {
         />
       )}
       {showCloseConfirm && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="work-modal fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div role="dialog" aria-modal="true" aria-labelledby="close-kepanitiaan-title" className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
             <div className="px-6 py-4 bg-[#0F5132] text-white">
               <h3 id="close-kepanitiaan-title" className="font-bold text-base">Selesaikan Kepanitiaan</h3>

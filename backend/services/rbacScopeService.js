@@ -1,4 +1,5 @@
 const db = require("../config/database");
+const { validateStrictOneLevelDown } = require("../config/rbacConfig");
 
 /**
  * Ambil seluruh pegawai aktif beserta relasi hierarki untuk keperluan kalkulasi RBAC scope.
@@ -118,24 +119,11 @@ async function getScopedEmployees(actor, options = {}, connection = null) {
  * Mengembalikan daftar calon penerima tugas untuk SPK (UC-19) sesuai hierarki penugasan.
  */
 async function getSpkCandidates(actor, connection = null) {
+    if (actor.roleKey !== "kasi") return [];
     const allUsers = await fetchAllActiveUsers(connection);
-
-    return allUsers.filter((u) => {
-        if (u.id_pengguna === actor.id_pengguna || u.nama_role === "Superadmin") return false;
-        if (actor.roleKey === "dekan") {
-            return (
-                u.id_atasan === actor.id_pengguna ||
-                ["Kepala Kantor", "Kasi"].includes(u.nama_role)
-            );
-        }
-        if (actor.roleKey === "kepalaKantor") {
-            return u.id_atasan === actor.id_pengguna || u.nama_role === "Kasi";
-        }
-        if (actor.roleKey === "kasi") {
-            return u.id_atasan === actor.id_pengguna;
-        }
-        return false;
-    });
+    return allUsers.filter((user) =>
+        user.id_atasan === actor.id_pengguna && validateStrictOneLevelDown(actor, user, "penugasan").valid
+    );
 }
 
 /**
@@ -218,8 +206,11 @@ function calculateWorkloadMetrics(activeTasks = []) {
     let urgentCount = 0;
     let overdueCount = 0;
     let highPriorityCount = 0;
+    let committeeTaskCount = 0;
 
     for (const task of activeTasks) {
+        if (task.id_kepanitiaan != null) committeeTaskCount += 1;
+
         const prioLower = String(task.prioritas || "Sedang").toLowerCase();
         const prioWeight = prioLower === "tinggi" ? 3 : prioLower === "rendah" ? 1 : 2;
         if (prioLower === "tinggi") highPriorityCount += 1;
@@ -263,6 +254,7 @@ function calculateWorkloadMetrics(activeTasks = []) {
 
     return {
         tugas_aktif: tugasAktif,
+        tugas_aktif_kepanitiaan: committeeTaskCount,
         tugas_mendesak: urgentCount,
         tugas_terlambat: overdueCount,
         prioritas_tinggi: highPriorityCount,

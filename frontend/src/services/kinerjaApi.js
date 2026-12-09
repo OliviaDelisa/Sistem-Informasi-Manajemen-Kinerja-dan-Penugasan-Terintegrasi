@@ -70,11 +70,12 @@ export async function fetchCalonRekomendasi(userId) {
   return parseJsonResponse(res, 'Gagal memuat daftar calon penerima tugas');
 }
 
-export async function hitungRekomendasiSpk(userId, payload) {
+export async function hitungRekomendasiSpk(userId, payload, signal) {
   const res = await fetch(`${API_BASE_URL}/rekomendasi`, {
     method: 'POST',
     headers: buildHeaders(userId, { 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
+    signal,
   });
   return parseJsonResponse(res, 'Gagal menghitung rekomendasi SPK');
 }

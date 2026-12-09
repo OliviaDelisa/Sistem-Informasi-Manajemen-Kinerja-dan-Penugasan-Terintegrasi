@@ -33,6 +33,26 @@ export async function fetchCommitteeReviewQueue(reviewerId) {
   return json.data || [];
 }
 
+export async function fetchMyCommitteeLogbooks(userId) {
+  const res = await fetch(`${API_BASE_URL}/logbook/committee-mine?userId=${encodeURIComponent(userId || '')}`, {
+    headers: { 'x-user-id': String(userId || '') },
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) throw new Error(json.message || `HTTP ${res.status}`);
+  return json.data || { isKetuaOfAny: false, committees: [] };
+}
+
+export async function uploadCommitteeEvidence(idLogbook, payload) {
+  const res = await fetch(`${API_BASE_URL}/logbook/${idLogbook}/committee-evidence`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-user-id': String(payload.idPengguna || '') },
+    body: JSON.stringify(payload),
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) throw new Error(json.message || `HTTP ${res.status}`);
+  return json;
+}
+
 /**
  * Ambil hanya ringkasan statistik (tanpa daftar baris).
  */
@@ -89,9 +109,13 @@ export async function fetchSubordinates(supervisorId) {
   return res.json(); // { success, data: [...] }
 }
 
-/** Ambil logbook dalam cakupan validasi Dekan/Wakil Dekan saja. */
-export async function fetchDekanAssignedLogbooks(supervisorId) {
-  const params = new URLSearchParams({ supervisorId });
+/** Ambil logbook monitoring Read-Only untuk Dekan/Wakil Dekan dengan filter role, periode, tanggal. */
+export async function fetchDekanAssignedLogbooks(supervisorId, filters = {}) {
+  const params = new URLSearchParams({ supervisorId: String(supervisorId || '') });
+  if (filters.role && filters.role !== 'Semua') params.set('role', filters.role);
+  if (filters.periode && filters.periode !== 'Semua') params.set('periode', filters.periode);
+  if (filters.tanggal) params.set('tanggal', filters.tanggal);
+  if (filters.search) params.set('search', filters.search);
   const res = await fetch(`${API_BASE_URL}/logbook/dekan-assigned?${params.toString()}`);
   const json = await res.json();
   if (!res.ok || !json.success) throw new Error(json.message || `HTTP ${res.status}`);
@@ -143,4 +167,38 @@ export async function fetchLogbookDetail(idLogbook, supervisorId) {
   const json = await res.json();
   if (!res.ok || !json.success) throw new Error(json.message || `HTTP ${res.status}`);
   return json; // { success, data: { logbook, bukti, riwayatReview, riwayatValidasi, catatanPimpinan } }
+}
+
+export async function fetchDailyWorksheet(viewerUserId, tanggal, targetUserId = null) {
+  const params = new URLSearchParams({ userId: String(viewerUserId || '') });
+  if (tanggal) params.set('tanggal', tanggal);
+  if (targetUserId) params.set('targetUserId', String(targetUserId));
+  const res = await fetch(`${API_BASE_URL}/logbook/worksheet?${params.toString()}`, {
+    headers: { 'x-user-id': String(viewerUserId || '') },
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) throw new Error(json.message || `HTTP ${res.status}`);
+  return json.data;
+}
+
+export async function reviewDailyWorksheet(payload) {
+  const res = await fetch(`${API_BASE_URL}/logbook/worksheet/review`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-user-id': String(payload.idSupervisor || '') },
+    body: JSON.stringify(payload),
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) throw new Error(json.message || `HTTP ${res.status}`);
+  return json;
+}
+
+export async function saveWorksheetItem(payload) {
+  const res = await fetch(`${API_BASE_URL}/logbook/worksheet/item`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-user-id': String(payload.idPengguna || '') },
+    body: JSON.stringify(payload),
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) throw new Error(json.message || `HTTP ${res.status}`);
+  return json;
 }

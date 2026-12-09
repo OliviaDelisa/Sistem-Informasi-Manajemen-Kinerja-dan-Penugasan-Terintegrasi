@@ -1,3 +1,4 @@
+import { useNotification } from '../context/NotificationContext';
 import React, { useState } from 'react';
 import CreateTendikAssignmentModal from '../components/CreateTendikAssignmentModal';
 
@@ -83,7 +84,8 @@ export default function PenugasanTendik() {
   const [search, setSearch] = useState('');
   const [filterStaff, setFilterStaff] = useState('Semua');
   const [isModalOpen, setIsModalOpen] = useState(true);
-  const [bannerMsg, setBannerMsg] = useState('');
+  const { showSuccess } = useNotification();
+  const setBannerMsg = (msg) => { if (msg) showSuccess(msg); };
 
   const filteredTasks = tasks.filter((t) => {
     const matchStaff = filterStaff === 'Semua' || t.assigneeName.includes(filterStaff);
@@ -140,14 +142,6 @@ export default function PenugasanTendik() {
         </div>
       </div>
 
-      {bannerMsg && (
-        <div className="p-3.5 rounded-xl bg-[#C0FFD2]/60 border border-[#046A38]/30 text-[#004F28] text-xs font-medium flex items-center justify-between">
-          <span>{bannerMsg}</span>
-          <button onClick={() => setBannerMsg('')} className="font-bold underline ml-4 cursor-pointer">
-            Tutup
-          </button>
-        </div>
-      )}
 
       {/* Summary KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -210,7 +204,7 @@ export default function PenugasanTendik() {
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-[#EFF4FF]/60 border-b border-gray-100 text-[10px] font-bold tracking-wider text-[#3D4A40] uppercase">
+              <tr className="bg-emerald-50/85 border-b border-emerald-200/80 text-[11px] font-bold tracking-wider text-[#0F5132] uppercase">
                 <th className="py-3.5 px-4">ID & Judul Penugasan Tendik</th>
                 <th className="py-3.5 px-4">Terkait Penugasan Atasan</th>
                 <th className="py-3.5 px-4">Penerima Tugas (Tendik)</th>

@@ -76,13 +76,32 @@ async function getDashboard(req, res) {
                  LIMIT 10`,
             );
 
-            const [recentImpor] = await db.execute(
-                `SELECT ip.id_impor, ip.nama_berkas, ip.periode, ip.baris_berhasil, ip.baris_gagal,
-                        ip.waktu_impor, p.nama AS nama_pengimpor
-                 FROM impor_presensi ip
-                 LEFT JOIN pengguna p ON p.id_pengguna = ip.id_pengimpor
-                 ORDER BY ip.waktu_impor DESC, ip.id_impor DESC
-                 LIMIT 5`,
+            // Ringkasan penugasan kepanitiaan masuk (#2)
+            const [[anggotaKepStats]] = await db.execute(
+                `SELECT COUNT(*) AS total_undangan,
+                        SUM(CASE WHEN status_respons = 'menunggu' THEN 1 ELSE 0 END) AS menunggu,
+                        SUM(CASE WHEN status_respons = 'diterima' THEN 1 ELSE 0 END) AS diterima,
+                        SUM(CASE WHEN status_respons = 'ditolak' THEN 1 ELSE 0 END) AS ditolak
+                 FROM anggota_kepanitiaan`,
+            );
+
+            const [[tugasKepStats]] = await db.execute(
+                `SELECT COUNT(*) AS total_tugas,
+                        SUM(CASE WHEN status IN ('Ditugaskan','Diterima','Dikerjakan') THEN 1 ELSE 0 END) AS tugas_aktif,
+                        SUM(CASE WHEN status IN ('Selesai','Diverifikasi') THEN 1 ELSE 0 END) AS tugas_selesai
+                 FROM penugasan
+                 WHERE id_kepanitiaan IS NOT NULL`,
+            );
+
+            const [penugasanKepList] = await db.execute(
+                `SELECT ak.id_anggota, ak.id_kepanitiaan, k.nama_kegiatan, k.status_kepanitiaan,
+                        p.nama AS nama_anggota, ak.peran, ak.status_respons, ak.tgl_respons,
+                        k.periode_mulai, k.periode_selesai
+                 FROM anggota_kepanitiaan ak
+                 INNER JOIN kepanitiaan k ON k.id_kepanitiaan = ak.id_kepanitiaan
+                 INNER JOIN pengguna p ON p.id_pengguna = ak.id_pengguna
+                 ORDER BY (ak.status_respons = 'menunggu') DESC, ak.id_anggota DESC
+                 LIMIT 30`,
             );
 
             const auditWhere = [];
@@ -116,7 +135,7 @@ async function getDashboard(req, res) {
 
             const isEmpty =
                 Number(akunStats.total_akun || 0) === 0 &&
-                recentImpor.length === 0 &&
+                Number(kepanitiaanStats.total || 0) === 0 &&
                 recentAudit.length === 0;
 
             return res.json({
@@ -134,20 +153,27 @@ async function getDashboard(req, res) {
                     kepanitiaanTotal: Number(kepanitiaanStats.total || 0),
                     kepanitiaanAktif: Number(kepanitiaanStats.aktif || 0),
                     kepanitiaanSelesai: Number(kepanitiaanStats.selesai || 0),
-                    imporTerakhir: recentImpor[0] || null,
+                },
+                penugasanKepanitiaanSummary: {
+                    totalUndangan: Number(anggotaKepStats.total_undangan || 0),
+                    menunggu: Number(anggotaKepStats.menunggu || 0),
+                    diterima: Number(anggotaKepStats.diterima || 0),
+                    ditolak: Number(anggotaKepStats.ditolak || 0),
+                    totalTugas: Number(tugasKepStats.total_tugas || 0),
+                    tugasAktif: Number(tugasKepStats.tugas_aktif || 0),
+                    tugasSelesai: Number(tugasKepStats.tugas_selesai || 0),
                 },
                 usersByRole: roleRows.map((r) => ({
                     roleId: r.id_role,
                     roleName: r.nama_role,
                     total: Number(r.total || 0),
                 })),
-                recentImpor,
                 recentAudit,
                 drilldown: {
                     akunAktif: akunList.filter((a) => a.status_akun === "aktif"),
                     akunNonaktif: akunList.filter((a) => a.status_akun !== "aktif"),
                     kepanitiaan: recentKepanitiaan,
-                    imporPresensi: recentImpor,
+                    penugasanKepanitiaan: penugasanKepList,
                     auditTrail: recentAudit,
                 },
             });
@@ -175,12 +201,16 @@ async function getDashboard(req, res) {
                 periode: period.periodeLabel,
                 isEmpty: true,
                 totalPegawai: 0,
-                penugasanSummary: { total: 0, rataProgres: 0, perStatus: {}, mendekatiTenggat: 0 },
+                penugasanSummary: { total: 0, aktif: 0, selesai: 0, rataProgres: 0, perStatus: {}, mendekatiTenggat: 0 },
                 logbookSummary: { total: 0, perStatus: {} },
                 presensiSummary: { totalSesi: 0, sesiSelesai: 0, sesiTerbuka: 0, rataKehadiranEvent: 0 },
+                kepanitiaanSummary: null,
+                tendikWorkSummary: actor.roleKey === "tendik"
+                    ? { totalDiterima: 0, menungguRespons: 0, sedangDikerjakan: 0, selesai: 0, kegiatanHarianTotal: 0, kegiatanHarianValid: 0, kegiatanBulanIni: 0, rataProgres: 0 }
+                    : null,
                 distribusiPegawai: [],
                 trenBulanan: [],
-                drilldown: { penugasan: [], logbook: [], presensi: [] },
+                drilldown: { penugasan: [], logbook: [], presensi: [], kepanitiaan: [] },
             });
         }
 
@@ -359,7 +389,97 @@ async function getDashboard(req, res) {
             .sort((a, b) => a.bulan.localeCompare(b.bulan))
             .slice(-6);
 
-        const isEmpty = tasks.length === 0 && logbooks.length === 0 && presensiRows.length === 0;
+        // --- Visualisasi Kepanitiaan khusus Dekan / Wakil Dekan (#40) ---
+        let kepanitiaanSummary = null;
+        let kepanitiaanDrilldown = [];
+        if (actor.roleKey === "dekan") {
+            const [[kepStats]] = await db.execute(
+                `SELECT COUNT(*) AS total,
+                        SUM(CASE WHEN status_kepanitiaan = 'aktif' THEN 1 ELSE 0 END) AS aktif,
+                        SUM(CASE WHEN status_kepanitiaan = 'selesai' THEN 1 ELSE 0 END) AS selesai
+                 FROM kepanitiaan`,
+            );
+            const [[memberDist]] = await db.execute(
+                `SELECT SUM(CASE WHEN p.jenis_pengguna = 'dosen' THEN 1 ELSE 0 END) AS anggota_dosen,
+                        SUM(CASE WHEN p.jenis_pengguna = 'tendik' THEN 1 ELSE 0 END) AS anggota_tendik,
+                        SUM(CASE WHEN ak.status_respons = 'menunggu' THEN 1 ELSE 0 END) AS anggota_menunggu,
+                        SUM(CASE WHEN ak.status_respons = 'diterima' THEN 1 ELSE 0 END) AS anggota_diterima
+                 FROM anggota_kepanitiaan ak
+                 INNER JOIN pengguna p ON p.id_pengguna = ak.id_pengguna`,
+            );
+            const [[kepTugas]] = await db.execute(
+                `SELECT COUNT(*) AS tugas_total,
+                        SUM(CASE WHEN status IN ('Selesai','Diverifikasi') THEN 1 ELSE 0 END) AS tugas_selesai,
+                        SUM(CASE WHEN status IN ('Ditugaskan','Diterima','Dikerjakan') THEN 1 ELSE 0 END) AS tugas_aktif
+                 FROM penugasan
+                 WHERE id_kepanitiaan IS NOT NULL`,
+            );
+            const [kepRows] = await db.execute(
+                `SELECT k.id_kepanitiaan, k.nama_kegiatan, k.periode_mulai, k.periode_selesai, k.status_kepanitiaan,
+                        (SELECT COUNT(*) FROM anggota_kepanitiaan ak WHERE ak.id_kepanitiaan = k.id_kepanitiaan) AS jumlah_anggota,
+                        (SELECT COUNT(*) FROM penugasan pg WHERE pg.id_kepanitiaan = k.id_kepanitiaan) AS tugas_total,
+                        (SELECT COUNT(*) FROM penugasan pg WHERE pg.id_kepanitiaan = k.id_kepanitiaan AND pg.status IN ('Selesai','Diverifikasi')) AS tugas_selesai
+                 FROM kepanitiaan k
+                 ORDER BY (k.status_kepanitiaan = 'aktif') DESC, k.id_kepanitiaan DESC
+                 LIMIT 8`,
+            );
+
+            const tugasTotal = Number(kepTugas.tugas_total || 0);
+            const tugasSelesai = Number(kepTugas.tugas_selesai || 0);
+            kepanitiaanDrilldown = kepRows.map((k) => {
+                const tTotal = Number(k.tugas_total || 0);
+                const tSelesai = Number(k.tugas_selesai || 0);
+                return {
+                    ...k,
+                    jumlah_anggota: Number(k.jumlah_anggota || 0),
+                    tugas_total: tTotal,
+                    tugas_selesai: tSelesai,
+                    progres: tTotal ? Math.round((tSelesai / tTotal) * 100) : (k.status_kepanitiaan === "selesai" ? 100 : 0),
+                };
+            });
+
+            kepanitiaanSummary = {
+                total: Number(kepStats.total || 0),
+                aktif: Number(kepStats.aktif || 0),
+                selesai: Number(kepStats.selesai || 0),
+                anggotaDosen: Number(memberDist.anggota_dosen || 0),
+                anggotaTendik: Number(memberDist.anggota_tendik || 0),
+                anggotaMenunggu: Number(memberDist.anggota_menunggu || 0),
+                anggotaDiterima: Number(memberDist.anggota_diterima || 0),
+                tugasTotal,
+                tugasSelesai,
+                tugasAktif: Number(kepTugas.tugas_aktif || 0),
+                rasioSelesai: tugasTotal ? Math.round((tugasSelesai / tugasTotal) * 100) : 0,
+                daftarKepanitiaan: kepanitiaanDrilldown.slice(0, 5),
+            };
+        }
+
+        // --- Ringkasan Pekerjaan khusus Tendik (#81) ---
+        let tendikWorkSummary = null;
+        if (actor.roleKey === "tendik") {
+            const nowYm = new Date().toISOString().slice(0, 7);
+            const kegiatanBulanIni = logbooks.filter((lb) => {
+                const ym = lb.periode || (lb.tgl_kegiatan ? String(lb.tgl_kegiatan).slice(0, 7) : "");
+                return ym === nowYm;
+            }).length;
+
+            tendikWorkSummary = {
+                totalDiterima: tasks.length,
+                menungguRespons: perStatusTugas.Ditugaskan || 0,
+                sedangDikerjakan: (perStatusTugas.Diterima || 0) + (perStatusTugas.Dikerjakan || 0),
+                selesai: (perStatusTugas.Selesai || 0) + (perStatusTugas.Diverifikasi || 0),
+                kegiatanHarianTotal: logbooks.length,
+                kegiatanHarianValid: perStatusLogbook.Tervalidasi || 0,
+                kegiatanBulanIni,
+                rataProgres: progresCount ? Math.round(sumProgres / progresCount) : 0,
+            };
+        }
+
+        const isEmpty =
+            tasks.length === 0 &&
+            logbooks.length === 0 &&
+            presensiRows.length === 0 &&
+            (!kepanitiaanSummary || kepanitiaanSummary.total === 0);
 
         return res.json({
             roleKey: actor.roleKey,
@@ -385,6 +505,8 @@ async function getDashboard(req, res) {
                 sesiTerbuka,
                 rataKehadiranEvent,
             },
+            kepanitiaanSummary,
+            tendikWorkSummary,
             distribusiPegawai,
             trenBulanan,
             drilldown: {
@@ -394,6 +516,7 @@ async function getDashboard(req, res) {
                     statusLabel: normalizeLogbookStatus(lb.status),
                 })),
                 presensi: presensiRows.slice(0, 100),
+                kepanitiaan: kepanitiaanDrilldown,
             },
         });
     } catch (error) {

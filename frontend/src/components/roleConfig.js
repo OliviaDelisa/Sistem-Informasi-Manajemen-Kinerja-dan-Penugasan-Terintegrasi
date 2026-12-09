@@ -228,7 +228,7 @@ export const roleConfig = {
     color: 'green',
     title: 'Dashboard',
     description: 'Pantau capaian kinerja dan persetujuan di lingkungan fakultas.',
-    menu: [['Dashboard', 'grid'], ['Penugasan', 'briefcase'], ['Kinerja Fakultas', 'activity'], ['Persetujuan Kinerja', 'file'], ['Dosen & Tendik', 'users'], ['Validasi Logbook Kepanitiaan', 'file']],
+    menu: [['Dashboard', 'grid'], ['Penugasan', 'briefcase'], ['Kinerja Fakultas', 'activity'], ['Persetujuan Kinerja', 'file'], ['Dosen & Tendik', 'users']],
   },
   kepalaKantor: {
     roleKey: 'kepalaKantor',
@@ -256,9 +256,9 @@ export const roleConfig = {
     department: 'Fakultas Teknologi Informasi',
     initials: 'DS',
     color: 'green',
-    title: 'Dashboard',
-    description: 'Catat progres dan lihat perkembangan kinerja akademik Anda.',
-    menu: [['Dashboard', 'grid'], ['Kepanitiaan', 'calendar'], ['Logbook Kegiatan', 'file'], ['Validasi Logbook Kepanitiaan', 'file'], ['Riwayat Penugasan', 'briefcase']],
+    title: 'Kepanitiaan',
+    description: 'Kelola kepanitiaan dan validasi logbook kepanitiaan Anda.',
+    menu: [['Kepanitiaan', 'calendar'], ['Validasi Logbook Kepanitiaan', 'file']],
   },
   tendik: {
     roleKey: 'tendik',

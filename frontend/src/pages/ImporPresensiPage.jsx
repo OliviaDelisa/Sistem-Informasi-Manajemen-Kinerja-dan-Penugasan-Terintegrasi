@@ -1,3 +1,4 @@
+import { useNotification } from '../context/NotificationContext'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as XLSX from 'xlsx'
 import Icon from '../components/Icon'
@@ -231,6 +232,7 @@ export default function ImporPresensiPage({ user }) {
   const [previewRows, setPreviewRows] = useState([])
   const [previewFilter, setPreviewFilter] = useState('semua')
   const [isSaving, setIsSaving] = useState(false)
+  const [isDragging, setIsDragging] = useState(false)
 
   // Saved database records state
   const [employees, setEmployees] = useState([])
@@ -256,7 +258,7 @@ export default function ImporPresensiPage({ user }) {
   const [loadingDetail, setLoadingDetail] = useState(false)
 
   // Feedback messages
-  const [message, setMessage] = useState('')
+  const { showSuccess, showError } = useNotification()
   const [error, setError] = useState('')
 
   const loadPresensi = useCallback(async () => {
@@ -325,7 +327,6 @@ export default function ImporPresensiPage({ user }) {
     const file = event.target.files?.[0]
     if (!file) return
     setError('')
-    setMessage('')
     setPreviewRows([])
     setFileName(file.name)
 
@@ -415,7 +416,6 @@ export default function ImporPresensiPage({ user }) {
     }
 
     setError('')
-    setMessage('')
     setIsSaving(true)
     try {
       const response = await importPresensi({
@@ -439,11 +439,11 @@ export default function ImporPresensiPage({ user }) {
           jam_akhir: row.jam_akhir,
         })),
       })
-      setMessage(response.message || 'Data presensi berhasil disimpan ke database.')
+      showSuccess(response.message || 'Data presensi berhasil disimpan ke database.', { title: 'Impor Berhasil' })
       clearPreview()
       await loadPresensi()
     } catch (requestError) {
-      setError(requestError.message)
+      showError(requestError.message, { title: 'Impor Gagal' })
     } finally {
       setIsSaving(false)
     }
@@ -602,26 +602,108 @@ export default function ImporPresensiPage({ user }) {
     <section className="page-section attendance-import-page">
       <div className="page-heading">
         <h1>Impor &amp; Rekap Presensi</h1>
-        <button type="button" className="outline-button" onClick={downloadExcelTemplate}>Unduh Template Excel</button>
       </div>
 
-      {message && <div className="page-message">{message}</div>}
       {error && <div className="page-message error-message" role="alert">{error}</div>}
 
       <div className="attendance-upload-card">
-        <div className="attendance-upload-icon"><Icon name="upload" size={24} /></div>
-        <div className="attendance-upload-copy">
-          <strong>{fileName || 'Unggah Berkas Presensi'}</strong>
-          <span>Format Excel (.xlsx, .xls) atau CSV (.csv)</span>
+        <div className="attendance-upload-header">
+          <div className="attendance-upload-title-group">
+            <div className="attendance-upload-badge" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+                <path d="M8 13h2" />
+                <path d="M8 17h2" />
+                <path d="M14 13h2" />
+                <path d="M14 17h2" />
+              </svg>
+            </div>
+            <div className="attendance-upload-heading-text">
+              <div className="attendance-upload-title-row">
+                <h2>Impor Berkas Presensi</h2>
+                <div className="attendance-format-pills" aria-label="Format berkas didukung">
+                  <span>.XLSX</span>
+                  <span>.XLS</span>
+                  <span>.CSV</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="primary-button attendance-template-btn !bg-[#0F5132] hover:!bg-[#146c43] text-white"
+            onClick={downloadExcelTemplate}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            <span>Unduh Template Excel</span>
+          </button>
         </div>
-        <input
-          ref={fileInput}
-          type="file"
-          accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
-          onChange={handleFileChange}
-          hidden
-        />
-        <button type="button" className="primary-button" onClick={() => fileInput.current?.click()}>Pilih file</button>
+
+        <div
+          className={`attendance-dropzone ${isDragging ? 'is-dragging' : ''} ${fileName ? 'has-file' : ''}`}
+          role="button"
+          tabIndex={0}
+          aria-label="Area unggah berkas presensi"
+          onClick={() => fileInput.current?.click()}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              fileInput.current?.click()
+            }
+          }}
+          onDragOver={(event) => {
+            event.preventDefault()
+            if (!isDragging) setIsDragging(true)
+          }}
+          onDragLeave={(event) => {
+            event.preventDefault()
+            setIsDragging(false)
+          }}
+          onDrop={(event) => {
+            event.preventDefault()
+            setIsDragging(false)
+            const droppedFile = event.dataTransfer?.files?.[0]
+            if (droppedFile) {
+              handleFileChange({ target: { files: [droppedFile] } })
+            }
+          }}
+        >
+          <div className="attendance-dropzone-left">
+            <div className="attendance-upload-icon">
+              <Icon name="upload" size={20} />
+            </div>
+            <div className="attendance-upload-copy">
+              <strong>{fileName || 'Tarik & lepas berkas presensi di sini'}</strong>
+              <span>{fileName ? 'Berkas terpilih · Klik untuk mengganti berkas' : 'Atau klik tombol Pilih File untuk menelusuri perangkat'}</span>
+            </div>
+          </div>
+
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
+            onChange={handleFileChange}
+            hidden
+          />
+
+          <button
+            type="button"
+            className="outline-button attendance-pick-btn"
+            onClick={(event) => {
+              event.stopPropagation()
+              fileInput.current?.click()
+            }}
+          >
+            <Icon name="upload" size={14} />
+            <span>{fileName ? 'Ganti File' : 'Pilih File'}</span>
+          </button>
+        </div>
       </div>
 
       {/* PREVIEW PANEL WHEN A CSV FILE IS SELECTED */}
@@ -841,15 +923,12 @@ export default function ImporPresensiPage({ user }) {
                   <td className="table-empty" colSpan="8">
                     {employees.length
                       ? 'Tidak ada pegawai yang cocok dengan pencarian atau filter.'
-                      : 'Belum ada data presensi di database. Unggah file CSV lalu klik "Simpan ke Database".'}
+                      : 'Belum ada data presensi tercatat.'}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
-        </div>
-        <div className="attendance-import-note">
-          Pilih tanggal pada filter untuk melihat jam masuk (mulai) dan jam keluar (akhir) pegawai di tanggal tertentu, atau klik <strong>Lihat Detail</strong> untuk melihat seluruh riwayat presensi per tanggal pegawai tersebut.
         </div>
       </div>
     </section>

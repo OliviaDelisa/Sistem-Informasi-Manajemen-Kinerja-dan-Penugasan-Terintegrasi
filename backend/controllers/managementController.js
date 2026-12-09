@@ -10,6 +10,7 @@ const imporPresensiModel = require("../models/imporPresensiModel");
 const db = require("../config/database");
 const crypto = require("node:crypto");
 const { catatAudit } = require("../services/auditService");
+const emailService = require("../services/emailService");
 
 async function withManagementTransaction(work) {
     const connection = await db.getConnection();
@@ -188,6 +189,16 @@ async function createUser(req, res) {
             });
             return created;
         });
+        // Notifikasi email kredensial awal ke pengguna baru (non-blocking, fail-safe)
+        emailService.sendNewAccountEmail({
+            to: user.username,
+            nama: user.nama,
+            username: user.username,
+            temporaryPassword: normalizedPassword,
+            namaJabatan: user.nama_jabatan,
+            namaUnit: user.nama_unit,
+        });
+
         return res.status(201).json({ user });
     } catch (error) {
         console.error("Gagal membuat akun:", error);
@@ -266,7 +277,21 @@ async function resetUserPassword(req, res) {
             return updated;
         });
         if (!user) return res.status(404).json({ message: "Akun tidak ditemukan." });
-        return res.json({ message: "Buat password sementara satu kali. Pengguna wajib menggantinya saat masuk.", user, temporaryPassword });
+
+        // Reset sudah tersimpan. Hasil pengiriman email dilaporkan terpisah.
+        const delivery = await emailService.sendResetPasswordEmail({
+            to: user.username,
+            nama: user.nama,
+            username: user.username,
+            temporaryPassword,
+        }).catch(() => ({ sent: false, reason: "SEND_FAILED" }));
+
+        return res.set("Cache-Control", "no-store").json({
+            message: "Password berhasil direset. Pengguna wajib menggantinya saat masuk.",
+            user,
+            temporaryPassword,
+            email: { sent: delivery.sent, reason: delivery.reason ?? null },
+        });
     } catch (error) {
         console.error("Gagal mereset password:", error);
         return res.status(500).json({ message: "Password tidak dapat direset." });

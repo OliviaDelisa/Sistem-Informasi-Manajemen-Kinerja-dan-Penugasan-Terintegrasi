@@ -6,14 +6,14 @@ const rekomendasiController = require("../controllers/rekomendasiController");
 router.get(
     "/rekomendasi/calon",
     authenticate,
-    authorizeRoles("dekan", "kepalaKantor", "kasi"),
+    authorizeRoles("kasi"),
     rekomendasiController.getCalonPenerima,
 );
 
 router.post(
     "/rekomendasi",
     authenticate,
-    authorizeRoles("dekan", "kepalaKantor", "kasi"),
+    authorizeRoles("kasi"),
     rekomendasiController.hitungRekomendasi,
 );
 

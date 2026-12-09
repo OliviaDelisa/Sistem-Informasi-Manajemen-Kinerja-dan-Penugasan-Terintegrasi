@@ -115,7 +115,7 @@ export default function CatatanDisiplinPage({ user }) {
     Boolean(endDate);
 
   return (
-    <main className="flex-1 p-6 md:p-8 flex flex-col gap-6 max-w-7xl mx-auto w-full">
+    <main data-work-page className="flex-1 p-6 md:p-8 flex flex-col gap-6 max-w-7xl mx-auto w-full">
       {/* Header Read-Only */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -248,8 +248,8 @@ export default function CatatanDisiplinPage({ user }) {
 
       {/* Tabel Catatan Disiplin (Read-Only) */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Daftar catatan disiplin pegawai">
+          <table className="w-full text-left border-collapse max-sm:min-w-[600px]">
             <thead>
               <tr className="bg-slate-50/80 border-b border-slate-200/70 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                 <th className="py-3.5 px-5">Tanggal / Tenggat</th>
@@ -328,7 +328,7 @@ export default function CatatanDisiplinPage({ user }) {
       {/* Modal Lihat Detail (View-Only) */}
       {detailItem && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4 overflow-y-auto"
+          className="work-modal fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4 overflow-y-auto"
           onClick={() => setDetailItem(null)}
         >
           <div
