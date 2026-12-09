@@ -1262,7 +1262,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
   }
 
   return (
-    <div className="flex-1 bg-[#F8FAFC] min-h-screen p-6 sm:p-8">
+    <div data-work-page className="flex-1 bg-[#F8FAFC] min-h-screen p-6 sm:p-8">
 
       {/* Tab Switcher */}
       {isSupervisorRole && (
@@ -1893,7 +1893,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                     <span aria-hidden="true">⬇</span>Download Excel
                   </button>
                 </div>
-              <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white shadow-2xs">
+              <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white shadow-2xs" tabIndex={0} role="region" aria-label="Daftar monitoring logbook">
                 <table className="w-full min-w-[1260px] table-fixed border-collapse text-left text-xs">
                   <thead>
                     <tr className="bg-emerald-50/85 border-b border-emerald-200/80 text-[11px] font-bold text-[#0F5132] uppercase tracking-wider">
@@ -2263,7 +2263,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
 
             {/* Daftar Logbook Harian (#70) atau Rincian Item */}
             {listViewMode === 'harian' ? (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Daftar logbook harian">
                 {(() => {
                   const groupMap = new Map();
                   for (const item of filteredLogbooks) {
@@ -2387,7 +2387,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                 })()}
               </div>
             ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Daftar logbook kegiatan">
               <table className="w-full min-w-[1080px] table-fixed text-left border-collapse">
                 <thead>
                   <tr className="bg-emerald-50/85 border-b border-emerald-200/80 text-[11px] font-bold text-[#0F5132] uppercase tracking-wider">
@@ -2544,7 +2544,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
           MODAL 1: Tambah Logbook Kegiatan
       ═══════════════════════════════════════════════════════════════════════ */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="work-modal fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-2xl sm:max-w-3xl shadow-2xl border border-gray-100 overflow-hidden animate-scale-up">
             <div className="px-6 py-4 bg-[#0F5132] text-white flex items-center justify-between">
               <h3 className="font-bold text-base">Catat Logbook Kegiatan</h3>
@@ -2736,7 +2736,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
           MODAL 2: Detail Logbook & Penanganan Revisi
       ═══════════════════════════════════════════════════════════════════════ */}
       {selectedLogbookDetail?.statusKey === 'revisi' && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+        <div className="work-modal fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
           <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-2xl animate-scale-up sm:max-w-3xl">
             <div className="flex items-center justify-between bg-[#0F5132] px-6 py-4 text-white">
               <h3 className="text-base font-bold">Revisi Logbook Kegiatan</h3>
@@ -2824,7 +2824,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
         const preview = revisionStoredEvidencePreviews[largeRevisionPreviewId];
         if (!file || !preview) return null;
         return (
-          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-3 sm:p-6" onClick={() => setLargeRevisionPreviewId(null)}>
+          <div className="work-modal fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-3 sm:p-6" onClick={() => setLargeRevisionPreviewId(null)}>
             <div className="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}>
               <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-3">
                 <span className="break-all text-sm font-bold text-gray-800">{file.nama_berkas}</span>
@@ -2844,7 +2844,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
       })()}
 
       {selectedLogbookDetail && selectedLogbookDetail.statusKey !== 'revisi' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-xs sm:p-5">
+        <div className="work-modal fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-xs sm:p-5">
           <div className={`flex max-h-[94vh] w-full flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-2xl animate-scale-up ${isRevisionDetail ? 'max-w-5xl' : 'max-w-xl'}`}>
             <div className="px-6 py-4 bg-gray-900 text-white flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -3152,7 +3152,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
           MODAL 3: Ekspor Rekap BKD / SKP
       ═══════════════════════════════════════════════════════════════════════ */}
       {isExportModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="work-modal fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-gray-100 overflow-hidden animate-scale-up">
             <div className="px-6 py-4 bg-[#0F5132] text-white flex items-center justify-between">
               <h3 className="font-bold text-base">{isDosen ? 'Ekspor Rekap BKD (.PDF)' : 'Ekspor Rekap Kinerja SKP (.PDF)'}</h3>
@@ -3193,7 +3193,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
           MODAL 4: Review & Validasi Logbook Bawahan (Untuk Role Atasan)
       ═══════════════════════════════════════════════════════════════════════ */}
       {reviewingLogbook && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="work-modal fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl border border-gray-100 overflow-hidden animate-scale-up">
             <div className="px-6 py-4 bg-[#0F5132] text-white flex items-center justify-between">
               <div>
@@ -3360,7 +3360,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
           MODAL 4: Review & Validasi Logbook Bawahan (Untuk Role Atasan)
       ═══════════════════════════════════════════════════════════════════════ */}
       {reviewingLogbook && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="work-modal fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl border border-gray-100 overflow-hidden animate-scale-up">
             <div className="px-6 py-4 bg-[#0F5132] text-white flex items-center justify-between">
               <div>
@@ -3542,7 +3542,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
           : '';
 
         return (
-          <div className="fixed inset-0 z-[70] bg-slate-950/55 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+          <div className="work-modal fixed inset-0 z-[70] bg-slate-950/55 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
             <div className="bg-white w-full max-w-xl rounded-2xl shadow-2xl border border-gray-200 overflow-hidden">
               <div className="px-5 py-4 border-b border-gray-100">
                 <h3 className="text-base font-bold text-slate-900">Pengesahan Logbook</h3>
@@ -3653,7 +3653,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
       })()}
 
       {isRevisionRequestOpen && subordinateDetailData?.logbook && (
-        <div className="fixed inset-0 z-[70] bg-slate-950/55 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+        <div className="work-modal fixed inset-0 z-[70] bg-slate-950/55 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
           <form onSubmit={handleRevisionRequestSubmit} className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl border border-gray-200 overflow-hidden">
             <div className="px-5 sm:px-6 py-4 border-b border-gray-100 flex items-start justify-between gap-3">
               <div>

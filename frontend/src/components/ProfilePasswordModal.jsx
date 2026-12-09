@@ -70,7 +70,7 @@ export default function ProfilePasswordModal({ user, userName, userRole, userEma
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[900] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[3px]"
+      className="work-modal fixed inset-0 z-[900] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[3px]"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !busy) onClose()
       }}

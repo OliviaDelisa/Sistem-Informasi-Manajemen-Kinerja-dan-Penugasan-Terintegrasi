@@ -153,7 +153,7 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
   };
 
   return (
-    <div className="admin-page-spacing p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col gap-6">
+    <div data-work-page className="admin-page-spacing p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col gap-6">
       {/* Clean Top Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
@@ -833,8 +833,8 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
                   </button>
                 )}
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+              <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Tabel ringkasan kinerja pegawai">
+                <table className="w-full text-sm max-sm:min-w-[600px]">
                   <thead className="bg-emerald-50/85 text-left text-[11px] font-bold text-[#0F5132] uppercase tracking-wider border-b border-emerald-200/80">
                     <tr>
                       <th className="px-6 py-3.5">Pegawai</th>
@@ -890,7 +890,7 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
 
       {/* Drill-down Modal */}
       {drilldownModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+        <div className="work-modal fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[85dvh] flex flex-col overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">

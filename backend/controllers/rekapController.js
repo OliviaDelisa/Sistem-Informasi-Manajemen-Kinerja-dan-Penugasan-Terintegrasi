@@ -19,6 +19,30 @@ function buildInClause(ids) {
     return { clause: `(${ids.map(() => "?").join(",")})`, params: ids };
 }
 
+async function getCommitteeMemberships(employeeIds, period) {
+    const employees = buildInClause(employeeIds);
+    const where = [`a.id_pengguna IN ${employees.clause}`, "a.status_respons IN ('menunggu', 'diterima')"];
+    const params = [...employees.params];
+    if (period.startDate && period.endDate) {
+        where.push("k.periode_mulai <= ? AND k.periode_selesai >= ?");
+        params.push(period.endDate, period.startDate);
+    }
+    const [memberships] = await db.execute(
+        `SELECT a.id_pengguna, a.peran, a.status_respons, k.id_kepanitiaan, k.nama_kegiatan,
+                k.periode_mulai, k.periode_selesai, k.status_kepanitiaan
+         FROM anggota_kepanitiaan a
+         JOIN kepanitiaan k ON k.id_kepanitiaan = a.id_kepanitiaan
+         WHERE ${where.join(" AND ")}
+         ORDER BY k.periode_mulai DESC, k.id_kepanitiaan DESC`,
+        params,
+    );
+    return memberships;
+}
+
+function isCommitteeLogbook(logbook) {
+    return logbook.id_kepanitiaan != null || logbook.kategori === "Kepanitiaan";
+}
+
 /**
  * GET /api/rekap?periode=...&startDate=...&endDate=...&unit=...&pegawai=...
  * UC-18: Rekap Kinerja, Beban Kerja & Presensi
@@ -87,6 +111,7 @@ async function getRekapKinerja(req, res) {
 
         const empIds = filteredEmployees.map((e) => e.id_pengguna);
         const inEmp = buildInClause(empIds);
+        const memberships = await getCommitteeMemberships(empIds, period);
 
         // 1. Penugasan dalam periode + tugas aktif saat ini (untuk indeks beban kerja aktual)
         const taskWhere = [`pg.id_penerima IN ${inEmp.clause}`];
@@ -105,7 +130,7 @@ async function getRekapKinerja(req, res) {
         );
 
         const [allActiveTasks] = await db.execute(
-            `SELECT pg.id_penugasan, pg.id_penerima, pg.deskripsi, pg.prioritas, pg.tenggat,
+            `SELECT pg.id_penugasan, pg.id_penerima, pg.id_kepanitiaan, pg.deskripsi, pg.prioritas, pg.tenggat,
                     pg.status, pg.persen_progres, pg.tgl_penugasan
              FROM penugasan pg
              WHERE pg.id_penerima IN ${inEmp.clause}
@@ -121,7 +146,7 @@ async function getRekapKinerja(req, res) {
             lbParams.push(period.startDate, period.endDate);
         }
         const [logbooks] = await db.execute(
-            `SELECT l.id_logbook, l.id_pengguna, l.tgl_kegiatan, l.kategori, l.judul,
+            `SELECT l.id_logbook, l.id_pengguna, l.id_kepanitiaan, l.tgl_kegiatan, l.kategori, l.judul,
                     l.uraian, l.hasil, l.periode, l.status
              FROM logbook l
              WHERE ${lbWhere.join(" AND ")}
@@ -165,6 +190,7 @@ async function getRekapKinerja(req, res) {
             const pTasks = periodTasks.filter((t) => Number(t.id_penerima) === emp.id_pengguna);
             const activeTasks = allActiveTasks.filter((t) => Number(t.id_penerima) === emp.id_pengguna);
             const workload = calculateWorkloadMetrics(activeTasks);
+            const committeeTasks = pTasks.filter((task) => task.id_kepanitiaan != null).length;
 
             const tugasSelesai = pTasks.filter((t) => ["Selesai", "Diverifikasi"].includes(t.status)).length;
             const tugasValidCount = pTasks.filter((t) => !["Dibatalkan", "Ditolak"].includes(t.status));
@@ -175,6 +201,7 @@ async function getRekapKinerja(req, res) {
                 : 0;
 
             const empLogbooks = logbooks.filter((l) => Number(l.id_pengguna) === emp.id_pengguna);
+            const committeeLogbooks = empLogbooks.filter(isCommitteeLogbook).length;
             const logbookTervalidasi = empLogbooks.filter(
                 (l) => normalizeLogbookStatus(l.status) === "Tervalidasi",
             ).length;
@@ -215,12 +242,16 @@ async function getRekapKinerja(req, res) {
                 nama_unit: emp.nama_unit,
                 penugasan: {
                     total_periode: pTasks.length,
+                    reguler_periode: pTasks.length - committeeTasks,
+                    kepanitiaan_periode: committeeTasks,
                     aktif: workload.tugas_aktif,
+                    aktif_kepanitiaan: workload.tugas_aktif_kepanitiaan,
                     selesai: tugasSelesai,
                     rata_progres: rataProgres,
                     mendesak: workload.tugas_mendesak,
                     terlambat: workload.tugas_terlambat,
                 },
+                jumlah_kepanitiaan: memberships.filter((item) => Number(item.id_pengguna) === emp.id_pengguna).length,
                 beban_kerja: {
                     indeks: workload.indeks_beban,
                     poin: workload.poin_beban,
@@ -231,6 +262,8 @@ async function getRekapKinerja(req, res) {
                 },
                 logbook: {
                     total: empLogbooks.length,
+                    kegiatan: empLogbooks.length - committeeLogbooks,
+                    kepanitiaan: committeeLogbooks,
                     tervalidasi: logbookTervalidasi,
                     diajukan: logbookDiajukan,
                     perlu_perbaikan: logbookRevisi,
@@ -303,6 +336,7 @@ async function getDetailRekapPegawai(req, res) {
                 message: "Akses ditolak. Pegawai tidak berada dalam lingkup wewenang Anda.",
             });
         }
+        const memberships = await getCommitteeMemberships([idPegawai], period);
 
         const taskWhere = ["pg.id_penerima = ?"];
         const taskParams = [idPegawai];
@@ -312,9 +346,10 @@ async function getDetailRekapPegawai(req, res) {
         }
 
         const [tasks] = await db.execute(
-            `SELECT pg.*, p_beri.nama AS nama_pemberi
+            `SELECT pg.*, p_beri.nama AS nama_pemberi, k.nama_kegiatan AS nama_kepanitiaan
              FROM penugasan pg
              LEFT JOIN pengguna p_beri ON p_beri.id_pengguna = pg.id_pemberi
+             LEFT JOIN kepanitiaan k ON k.id_kepanitiaan = pg.id_kepanitiaan
              WHERE ${taskWhere.join(" AND ")}
              ORDER BY pg.tenggat ASC, pg.id_penugasan DESC`,
             taskParams,
@@ -334,8 +369,10 @@ async function getDetailRekapPegawai(req, res) {
             lbParams.push(period.startDate, period.endDate);
         }
         const [logbooks] = await db.execute(
-            `SELECT l.*, v.keputusan, v.waktu_validasi, v.status_tanda_tangan, p_val.nama AS nama_validator
+            `SELECT l.*, k.nama_kegiatan AS nama_kepanitiaan,
+                    v.keputusan, v.waktu_validasi, v.status_tanda_tangan, p_val.nama AS nama_validator
              FROM logbook l
+             LEFT JOIN kepanitiaan k ON k.id_kepanitiaan = l.id_kepanitiaan
              LEFT JOIN validasi_logbook v ON v.id_validasi = (
                  SELECT v2.id_validasi FROM validasi_logbook v2
                  WHERE v2.id_logbook = l.id_logbook
@@ -372,8 +409,10 @@ async function getDetailRekapPegawai(req, res) {
             periode: period.periodeLabel,
             beban_kerja: calculateWorkloadMetrics(activeTasks),
             penugasan: tasks,
+            kepanitiaan: memberships,
             logbook: logbooks.map((lb) => ({
                 ...lb,
+                is_kepanitiaan: isCommitteeLogbook(lb),
                 statusLabel: normalizeLogbookStatus(lb.status),
             })),
             presensi,

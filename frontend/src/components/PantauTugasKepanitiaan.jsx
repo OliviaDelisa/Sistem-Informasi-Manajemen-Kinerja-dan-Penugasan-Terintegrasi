@@ -93,7 +93,7 @@ export default function PantauTugasKepanitiaan({ idKepanitiaan, userId, anggota 
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto" tabIndex={0} role="region" aria-label="Ringkasan tugas anggota">
         <div className="px-4 py-3 text-sm font-bold text-slate-800 border-b border-slate-100">Progres per Anggota</div>
         <table className="w-full min-w-[640px] text-left text-xs">
           <thead className="bg-emerald-50/85 border-b border-emerald-200/80 text-[#0F5132] font-bold uppercase tracking-wider text-[11px]">
@@ -124,7 +124,7 @@ export default function PantauTugasKepanitiaan({ idKepanitiaan, userId, anggota 
         </table>
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto" tabIndex={0} role="region" aria-label="Rincian tugas kepanitiaan">
         <div className="px-4 py-3 text-sm font-bold text-slate-800 border-b border-slate-100">Daftar Tugas ({tugas.length})</div>
         <table className="w-full min-w-[900px] text-left text-xs">
           <thead className="bg-emerald-50/85 border-b border-emerald-200/80 text-[#0F5132] font-bold uppercase tracking-wider text-[11px]">

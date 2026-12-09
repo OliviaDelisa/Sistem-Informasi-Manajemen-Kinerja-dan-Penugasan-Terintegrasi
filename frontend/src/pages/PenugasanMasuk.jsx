@@ -194,7 +194,7 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
   };
 
   return (
-    <main className="flex-1 p-6 md:p-8 flex flex-col gap-6 max-w-7xl mx-auto w-full">
+    <main data-work-page className="flex-1 p-6 md:p-8 flex flex-col gap-6 max-w-7xl mx-auto w-full">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
@@ -320,8 +320,8 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
 
       {/* Table */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Daftar penugasan masuk">
+          <table className="w-full text-left border-collapse max-sm:min-w-[600px]">
             <thead>
               <tr className="bg-emerald-50/85 border-b border-emerald-200/80 text-[11px] font-bold text-[#0F5132] uppercase tracking-wider">
                 <th className="py-3.5 px-5 w-12">No</th>

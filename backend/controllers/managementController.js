@@ -278,15 +278,20 @@ async function resetUserPassword(req, res) {
         });
         if (!user) return res.status(404).json({ message: "Akun tidak ditemukan." });
 
-        // Notifikasi email reset password (non-blocking, fail-safe)
-        emailService.sendResetPasswordEmail({
+        // Reset sudah tersimpan. Hasil pengiriman email dilaporkan terpisah.
+        const delivery = await emailService.sendResetPasswordEmail({
             to: user.username,
             nama: user.nama,
             username: user.username,
             temporaryPassword,
-        });
+        }).catch(() => ({ sent: false, reason: "SEND_FAILED" }));
 
-        return res.json({ message: "Buat password sementara satu kali. Pengguna wajib menggantinya saat masuk.", user, temporaryPassword });
+        return res.set("Cache-Control", "no-store").json({
+            message: "Password berhasil direset. Pengguna wajib menggantinya saat masuk.",
+            user,
+            temporaryPassword,
+            email: { sent: delivery.sent, reason: delivery.reason ?? null },
+        });
     } catch (error) {
         console.error("Gagal mereset password:", error);
         return res.status(500).json({ message: "Password tidak dapat direset." });

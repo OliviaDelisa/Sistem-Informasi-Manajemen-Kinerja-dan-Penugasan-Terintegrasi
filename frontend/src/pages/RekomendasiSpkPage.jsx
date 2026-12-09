@@ -41,8 +41,8 @@ export default function RekomendasiSpkPage({ user, onSelectCandidateForAssignmen
   const handleAnalyze = async (e) => {
     e.preventDefault();
     setFormError('');
-    if (!deskripsi.trim() || !tenggat) {
-      setFormError('Deskripsi penugasan dan tenggat waktu wajib diisi.');
+    if (!tenggat) {
+      setFormError('Tenggat waktu wajib diisi.');
       return;
     }
 
@@ -96,7 +96,7 @@ export default function RekomendasiSpkPage({ user, onSelectCandidateForAssignmen
 
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-semibold text-slate-700">
-              Deskripsi Tugas <span className="text-rose-600">*</span>
+              Deskripsi Tugas (opsional)
             </label>
             <textarea
               rows={4}
@@ -130,13 +130,6 @@ export default function RekomendasiSpkPage({ user, onSelectCandidateForAssignmen
                 className="h-10 px-3 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-medium focus:bg-white focus:border-[#0F5132] focus:outline-none"
               />
             </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 p-3 rounded-xl bg-emerald-50/60 border border-emerald-200/60 text-[11px] text-[#0F5132]">
-            <span>Beban Kerja: <strong>40%</strong></span>
-            <span>Jadwal: <strong>25%</strong></span>
-            <span>Rekam Jejak: <strong>20%</strong></span>
-            <span>Tupoksi: <strong>15%</strong></span>
           </div>
 
           <button
@@ -242,9 +235,16 @@ export default function RekomendasiSpkPage({ user, onSelectCandidateForAssignmen
                           <strong className="text-[#0F5132]">{cand.ketersediaan_persen}%</strong>
                         </div>
                         <div>
-                          <span className="text-slate-400 block">Tupoksi</span>
-                          <strong className="text-slate-800">{cand.rincian_skor?.kesesuaian || 0}/100</strong>
+                          <span className="text-slate-400 block">Konflik Tenggat</span>
+                          <strong className="text-slate-800">{cand.konflik_tenggat}</strong>
                         </div>
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                        {hasilSpk.kriteria.map(({ key, nama, bobot }) => (
+                          <span key={key}>
+                            {nama} ({bobot.toLocaleString('id-ID', { maximumFractionDigits: 2 })}%) · {cand.rincian_skor[key].toLocaleString('id-ID')}/100
+                          </span>
+                        ))}
                       </div>
                     </div>
                   ))}

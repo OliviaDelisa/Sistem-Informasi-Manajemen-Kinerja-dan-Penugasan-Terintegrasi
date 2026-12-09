@@ -5,6 +5,7 @@ import {
   getRoleDefinition,
 } from './roleConfig';
 import { fetchCalonPenerima } from '../services/penugasanApi';
+import AssignmentRecommendation from './AssignmentRecommendation';
 
 export default function DelegateModal({
   isOpen,
@@ -14,8 +15,9 @@ export default function DelegateModal({
   currentUser = null,
   onDelegate
 }) {
+  const assignmentDeadline = String(assignment?.tenggat_kalender ?? assignment?.tenggat ?? '').slice(0, 10);
   const [idPenerimaDelegasi, setIdPenerimaDelegasi] = useState('');
-  const [tenggat, setTenggat] = useState('2026-11-28');
+  const [tenggat, setTenggat] = useState(assignmentDeadline);
   const [alasanDelegasi, setAlasanDelegasi] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -24,6 +26,8 @@ export default function DelegateModal({
   const [loadingCandidates, setLoadingCandidates] = useState(false);
 
   const userDef = useMemo(() => getRoleDefinition(currentUser), [currentUser]);
+  const isKasi = userDef?.roleKey === 'kasi';
+  const userId = currentUser?.id ?? currentUser?.id_pengguna;
   const isDelegationAllowed = currentUser ? canUserDelegate(currentUser) : true;
   const fallbackSubordinates = useMemo(
     () => (currentUser ? filterAllowedTargets(currentUser, subordinates) : subordinates),
@@ -33,15 +37,17 @@ export default function DelegateModal({
   // FR-04 (#89): Ambil daftar calon penerima yang sudah difilter dari pengguna yang pernah menolak
   useEffect(() => {
     let active = true;
-    if (!isOpen || !assignment?.id_penugasan || !currentUser?.id) {
+    if (!isOpen || !assignment?.id_penugasan || !userId) {
       setCandidates(null);
       setRejectedIds([]);
       setLoadingCandidates(false);
       return;
     }
 
+    setCandidates(null);
+    setRejectedIds([]);
     setLoadingCandidates(true);
-    fetchCalonPenerima(assignment.id_penugasan, currentUser.id)
+    fetchCalonPenerima(assignment.id_penugasan, userId)
       .then((res) => {
         if (!active) return;
         const list = currentUser ? filterAllowedTargets(currentUser, res.data || []) : (res.data || []);
@@ -60,23 +66,22 @@ export default function DelegateModal({
     return () => {
       active = false;
     };
-  }, [isOpen, assignment?.id_penugasan, currentUser]);
+  }, [isOpen, assignment?.id_penugasan, currentUser, userId]);
 
   const availableSubordinates = candidates !== null ? candidates : fallbackSubordinates;
 
   useEffect(() => {
     setErrorMsg('');
-    if (availableSubordinates.length > 0) {
-      setIdPenerimaDelegasi(String(availableSubordinates[0].id_pengguna));
-    } else {
-      setIdPenerimaDelegasi('');
-    }
-    if (assignment?.tenggat) {
-      setTenggat(String(assignment.tenggat).slice(0, 10));
-    } else {
-      setTenggat('2026-11-28');
-    }
+    setIdPenerimaDelegasi('');
+    setTenggat(assignmentDeadline);
     setAlasanDelegasi('');
+  }, [assignment, assignmentDeadline, isOpen]);
+
+  useEffect(() => {
+    setIdPenerimaDelegasi((selected) => {
+      const stillAvailable = availableSubordinates.some((subordinate) => String(subordinate.id_pengguna) === selected);
+      return stillAvailable ? selected : String(availableSubordinates[0]?.id_pengguna ?? '');
+    });
   }, [assignment, availableSubordinates, isOpen]);
 
   if (!isOpen || !assignment) return null;
@@ -114,7 +119,7 @@ export default function DelegateModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4 overflow-y-auto">
+    <div className="work-modal fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4 overflow-y-auto">
       <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-gray-100 overflow-hidden my-auto">
         {/* Header */}
         <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-white">
@@ -155,7 +160,7 @@ export default function DelegateModal({
                 <strong>Pemberi Asal:</strong> {assignment.nama_pemberi} ({assignment.jabatan_pemberi})
               </span>
               <span>
-                <strong>Tenggat Asli:</strong> {assignment.tenggat ? String(assignment.tenggat).slice(0, 10) : '-'}
+                <strong>Tenggat Asli:</strong> {assignmentDeadline || '-'}
               </span>
             </div>
           </div>
@@ -213,6 +218,17 @@ export default function DelegateModal({
               </div>
             )}
           </div>
+
+          {isKasi && isDelegationAllowed && (
+            <AssignmentRecommendation
+              key={JSON.stringify([userId, assignment.id_penugasan, tenggat])}
+              userId={userId}
+              input={{ id_penugasan_delegasi: assignment.id_penugasan, tenggat }}
+              candidates={availableSubordinates}
+              disabled={loadingCandidates}
+              onSelect={setIdPenerimaDelegasi}
+            />
+          )}
 
           {/* Input Tenggat Selesai Bawahan (DATE) */}
           <div className="flex flex-col gap-1.5">

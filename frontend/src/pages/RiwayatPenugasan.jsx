@@ -129,7 +129,7 @@ export default function RiwayatPenugasan({ user, initialSelectedId = null, onCle
     const progressUpdates = detailData?.progress_updates || [];
 
     return (
-      <main className="flex-1 p-6 md:p-8 flex flex-col gap-6 max-w-7xl mx-auto w-full">
+      <main data-work-page className="flex-1 p-6 md:p-8 flex flex-col gap-6 max-w-7xl mx-auto w-full">
         <div>
           <button
             type="button"
@@ -358,7 +358,7 @@ export default function RiwayatPenugasan({ user, initialSelectedId = null, onCle
   }
 
   return (
-    <main className="flex-1 p-6 md:p-8 flex flex-col gap-6 max-w-7xl mx-auto w-full">
+    <main data-work-page className="flex-1 p-6 md:p-8 flex flex-col gap-6 max-w-7xl mx-auto w-full">
       <div>
         <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
           Riwayat Penugasan
@@ -396,8 +396,8 @@ export default function RiwayatPenugasan({ user, initialSelectedId = null, onCle
 
       {/* FR-05 (#46): Format Tabel Terstruktur untuk Riwayat Penugasan */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Daftar riwayat penugasan">
+          <table className="w-full text-left border-collapse max-sm:min-w-[600px]">
             <thead>
               <tr className="bg-slate-50/80 border-b border-slate-200/70 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                 <th className="py-3.5 px-5">Tanggal Dibuat</th>

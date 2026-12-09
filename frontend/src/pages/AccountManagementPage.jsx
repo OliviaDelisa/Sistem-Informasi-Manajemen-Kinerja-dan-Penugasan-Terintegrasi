@@ -1,5 +1,5 @@
 import { useNotification } from '../context/NotificationContext'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import AccountForm from '../components/AccountForm'
 import {
   createUser,
@@ -26,12 +26,19 @@ export default function AccountManagementPage({ actorId }) {
   const [roles, setRoles] = useState([])
   const [showForm, setShowForm] = useState(false)
   const [editingUser, setEditingUser] = useState(null)
-  const { showSuccess, showError } = useNotification()
+  const { showSuccess, showError, showWarning } = useNotification()
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState('all')
   const [unitFilter, setUnitFilter] = useState('all')
   const [unassignedFilter, setUnassignedFilter] = useState(false)
   const [temporaryCredential, setTemporaryCredential] = useState(null)
+  const [resetTarget, setResetTarget] = useState(null)
+  const [resetPending, setResetPending] = useState(false)
+  const resetDialog = useRef(null)
+
+  useEffect(() => {
+    if (resetTarget && !resetDialog.current?.open) resetDialog.current?.showModal()
+  }, [resetTarget])
 
   useEffect(() => {
     Promise.all([getUsers(), getUnits(), getPositions()])
@@ -90,14 +97,34 @@ export default function AccountManagementPage({ actorId }) {
     }
   }
 
-  async function handleReset(user) {
-    if (!window.confirm(`Buat password sementara baru untuk ${user.nama}? Password lama tidak dapat digunakan dan pengguna wajib menggantinya saat masuk.`)) return
+  async function handleReset(event) {
+    event.preventDefault()
+    if (!resetTarget || resetPending) return
+
+    setResetPending(true)
     try {
-      const result = await resetUserPassword(user.id_pengguna, actorId)
-      setTemporaryCredential({ username: user.username, password: result.temporaryPassword })
-      showSuccess(`Password sementara ${user.nama} berhasil dibuat dan notifikasi dikirim ke email pengguna. Salin sekarang karena hanya ditampilkan sekali.`, { title: 'Reset Password Berhasil' })
+      const result = await resetUserPassword(resetTarget.id_pengguna, actorId)
+      const username = result.user.username
+      resetDialog.current?.close()
+      if (result.email.sent) {
+        setTemporaryCredential(null)
+        showSuccess(`Password berhasil direset. Email berisi password sementara dikirim ke ${username}.`)
+      } else {
+        setTemporaryCredential({ username, password: result.temporaryPassword })
+        const instructions = {
+          SMTP_NOT_CONFIGURED: 'SMTP belum dikonfigurasi.',
+          INVALID_RECIPIENT: 'Alamat email akun tidak valid.',
+          SMTP_UNREACHABLE: 'Backend tidak dapat terhubung ke server email.',
+          SMTP_AUTH_FAILED: 'Server email menolak login akun pengirim.',
+        }
+        const reason = instructions[result.email.reason] ?? 'Layanan email belum berhasil mengirim pesan.'
+        showWarning(`Password berhasil direset, tetapi email gagal dikirim. ${reason} Salin password sementara dari halaman ini.`)
+      }
     } catch (error) {
+      resetDialog.current?.close()
       showError(error.message)
+    } finally {
+      setResetPending(false)
     }
   }
 
@@ -189,7 +216,9 @@ export default function AccountManagementPage({ actorId }) {
                   <td><span className={`status-pill ${user.status_akun === 'aktif' ? '' : 'danger'}`}>{user.status_akun}</span></td>
                   <td className="table-actions">
                     <button className="table-action" onClick={() => openEditForm(user)}>Edit</button>
-                    <button className="table-action danger" onClick={() => handleReset(user)}>Buat password sementara</button>
+                    <button type="button" className="table-action danger" aria-haspopup="dialog" onClick={() => setResetTarget(user)}>
+                      Reset Password
+                    </button>
                   </td>
                 </tr>
               )) : (
@@ -201,6 +230,34 @@ export default function AccountManagementPage({ actorId }) {
           </table>
         </div>
       </div>
+
+      <dialog
+        ref={resetDialog}
+        aria-labelledby="reset-password-title"
+        onClose={() => setResetTarget(null)}
+        onCancel={(event) => { if (resetPending) event.preventDefault() }}
+        className="m-auto w-[calc(100%-24px)] max-w-md rounded-2xl border border-slate-200 bg-white p-0 shadow-xl backdrop:bg-slate-900/50"
+      >
+        {resetTarget && (
+          <form onSubmit={handleReset} className="space-y-4 p-4 sm:p-6">
+            <h2 id="reset-password-title" className="text-base font-bold text-slate-900">Reset Password</h2>
+            <div className="rounded-xl bg-slate-50 px-3 py-2.5">
+              <p className="font-semibold text-slate-900">{resetTarget.nama}</p>
+              <p className="wrap-anywhere text-xs text-slate-600">{resetTarget.username}</p>
+            </div>
+            <p className="text-sm text-slate-600">
+              Password lama akan berhenti berlaku. Sistem akan mengirim password sementara ke email di atas.
+              Pengguna wajib mengganti password saat masuk.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" autoFocus className="outline-button" disabled={resetPending} onClick={() => resetDialog.current?.close()}>Batal</button>
+              <button type="submit" className="primary-button" disabled={resetPending}>
+                {resetPending ? 'Mereset…' : 'Reset Password'}
+              </button>
+            </div>
+          </form>
+        )}
+      </dialog>
 
       {showForm && <div className="org-modal-backdrop" onMouseDown={(event) => {
         if (event.target === event.currentTarget) { setShowForm(false); setEditingUser(null) }

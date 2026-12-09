@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Sidebar from '../components/Sidebar'
 import Topbar from '../components/Topbar'
+import MobileNavigation from '../components/MobileNavigation'
 import MetricCard from '../components/MetricCard'
 import { getDashboardSummary } from '../services/managementApi'
 
@@ -18,16 +19,6 @@ export default function DashboardPage({ role, activeMenu, setActiveMenu, onLogou
       .catch((requestError) => setError(requestError.message))
   }, [])
 
-  useEffect(() => {
-    const desktop = window.matchMedia('(min-width: 48rem)')
-    const closeOnDesktop = (event) => {
-      if (event.matches) mobileMenu.current?.close()
-    }
-
-    desktop.addEventListener('change', closeOnDesktop)
-    return () => desktop.removeEventListener('change', closeOnDesktop)
-  }, [])
-
   const closeMobileMenu = () => mobileMenu.current?.close()
 
   const roleUsers = summary.usersByRole.find((item) => item.roleName === role.label)?.total || 0
@@ -43,15 +34,7 @@ export default function DashboardPage({ role, activeMenu, setActiveMenu, onLogou
       <div className="hidden md:block">
         <Sidebar role={role} collapsed={collapsed} setCollapsed={setCollapsed} activeMenu={activeMenu} setActiveMenu={setActiveMenu} onLogout={onLogout} />
       </div>
-      <dialog
-        ref={mobileMenu}
-        id="mobile-navigation"
-        aria-label="Menu utama"
-        className="mobile-navigation"
-        onClick={(event) => {
-          if (event.target === event.currentTarget) closeMobileMenu()
-        }}
-      >
+      <MobileNavigation dialogRef={mobileMenu}>
         <Sidebar
           role={role}
           activeMenu={activeMenu}
@@ -65,7 +48,7 @@ export default function DashboardPage({ role, activeMenu, setActiveMenu, onLogou
           }}
           onClose={closeMobileMenu}
         />
-      </dialog>
+      </MobileNavigation>
       <div className="main-area">
         <Topbar role={role} onOpenMenu={() => mobileMenu.current?.showModal()} activeMenu={activeMenu} onLogout={onLogout} />
         <main className="dashboard-content">

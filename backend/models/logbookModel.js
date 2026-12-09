@@ -669,11 +669,27 @@ async function getCommitteeReviewQueue(reviewerId) {
 
 async function logbookAuditData(connection, idLogbook) {
     const [[row]] = await connection.execute(
-        `SELECT judul, kategori, tgl_kegiatan, waktu, nomor_sk, uraian, target, hasil, status, id_peninjau_aktif
+        `SELECT judul, kategori, tgl_kegiatan, waktu, nomor_sk, uraian, target, hasil, status, id_peninjau_aktif,
+                id_penugasan, id_kepanitiaan, kuantitas, satuan_kuantitas, tgl_pengajuan
          FROM logbook WHERE id_logbook = ?`,
         [Number(idLogbook)],
     );
     return row;
+}
+
+async function auditLogbookChange(connection, { idLogbook, idPengguna, before, evidence, type, description }) {
+    const after = await logbookAuditData(connection, idLogbook);
+    if (!evidence && JSON.stringify(before) === JSON.stringify(after)) return;
+
+    await catatAudit({
+        id_pengguna: idPengguna,
+        jenis_aktivitas: type,
+        objek_diubah: "logbook",
+        id_objek: idLogbook,
+        data_sebelum: before,
+        data_sesudah: evidence ? { ...after, bukti_ditambahkan: evidence.fileName } : after,
+        keterangan: `${description}: ${after.judul}.`,
+    }, connection);
 }
 
 async function createLogbook(data) {
@@ -1883,20 +1899,25 @@ async function saveEvidenceBuffer(connection, idLogbook, { berkasDataBase64, jen
     const storedName = `${fileName}${extension}`;
     const relativeLocation = `/uploads/logbook/${storedFileName}`;
 
-    const [ins] = await connection.execute(
-        `INSERT INTO bukti_logbook
-            (id_logbook, nama_berkas, jenis_berkas, ukuran_berkas, lokasi_berkas, keterangan)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [
-            Number(idLogbook),
-            storedName,
-            jenisBerkas,
-            `${(imageBuffer.length / (1024 * 1024)).toFixed(2)} MB`,
-            relativeLocation,
-            keteranganEviden || storedName,
-        ]
-    );
-    return { savedImagePath, idBukti: ins.insertId };
+    try {
+        const [ins] = await connection.execute(
+            `INSERT INTO bukti_logbook
+                (id_logbook, nama_berkas, jenis_berkas, ukuran_berkas, lokasi_berkas, keterangan)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+            [
+                Number(idLogbook),
+                storedName,
+                jenisBerkas,
+                `${(imageBuffer.length / (1024 * 1024)).toFixed(2)} MB`,
+                relativeLocation,
+                keteranganEviden || storedName,
+            ]
+        );
+        return { savedImagePath, idBukti: ins.insertId, fileName: storedName };
+    } catch (error) {
+        await fs.unlink(savedImagePath).catch(() => {});
+        throw error;
+    }
 }
 
 /**
@@ -1926,6 +1947,7 @@ async function syncCompletedAssignmentToLogbook(connection, { idPenugasan, idPen
     );
 
     const hasilText = String(catatanProgres || "").trim() || "Penugasan diselesaikan (100%).";
+    const before = existing ? await logbookAuditData(connection, existing.id_logbook) : null;
     let idLogbook;
     let created = false;
 
@@ -1958,18 +1980,27 @@ async function syncCompletedAssignmentToLogbook(connection, { idPenugasan, idPen
         created = true;
     }
 
-    let savedImagePath = null;
+    let evidence = null;
     if (bukti && bukti.berkasDataBase64 && bukti.jenisBerkas) {
-        const saved = await saveEvidenceBuffer(connection, idLogbook, {
+        evidence = await saveEvidenceBuffer(connection, idLogbook, {
             berkasDataBase64: bukti.berkasDataBase64,
             jenisBerkas: bukti.jenisBerkas,
             berkasNama: bukti.berkasNama || `bukti-penugasan-${idPenugasan}`,
             keteranganEviden: bukti.keteranganEviden || `Bukti penyelesaian Penugasan #${idPenugasan}`,
         });
-        savedImagePath = saved.savedImagePath;
     }
 
-    return { synced: true, created, idLogbook, savedImagePath };
+    try {
+        await auditLogbookChange(connection, {
+            idLogbook, idPengguna, before, evidence,
+            type: created ? "TAMBAH_LOGBOOK" : "UBAH_LOGBOOK",
+            description: `${created ? "Membuat" : "Memperbarui"} logbook #${idLogbook} otomatis dari penugasan #${idPenugasan}`,
+        });
+    } catch (error) {
+        if (evidence) await fs.unlink(evidence.savedImagePath).catch(() => {});
+        throw error;
+    }
+    return { synced: true, created, idLogbook, savedImagePath: evidence?.savedImagePath ?? null };
 }
 
 /**
@@ -2139,6 +2170,7 @@ async function saveWorksheetItem(data) {
         const nextUraian = String(data.uraian || existing.uraian || "").trim();
         const nextHasil = String(data.hasil ?? existing.hasil ?? "").trim() || null;
         const nextWaktu = data.waktu ? String(data.waktu).trim().slice(0, 100) : "08:00 - 16:00";
+        const before = await logbookAuditData(connection, idLogbookExisting);
 
         await connection.execute(
             `UPDATE logbook
@@ -2148,16 +2180,22 @@ async function saveWorksheetItem(data) {
             [nextUraian, nextHasil, nextWaktu, safeKuantitas, safeSatuan, idLogbookExisting]
         );
 
+        let evidence = null;
         if (data.berkasDataBase64 && data.jenisBerkas) {
-            const saved = await saveEvidenceBuffer(connection, idLogbookExisting, {
+            evidence = await saveEvidenceBuffer(connection, idLogbookExisting, {
                 berkasDataBase64: data.berkasDataBase64,
                 jenisBerkas: data.jenisBerkas,
                 berkasNama: data.berkasNama || `bukti-logbook-${idLogbookExisting}`,
                 keteranganEviden: data.keteranganEviden || existing.judul,
             });
-            savedImagePath = saved.savedImagePath;
+            savedImagePath = evidence.savedImagePath;
         }
 
+        await auditLogbookChange(connection, {
+            idLogbook: idLogbookExisting, idPengguna, before, evidence,
+            type: "UBAH_LOGBOOK",
+            description: `Mengubah item worksheet harian pada logbook #${idLogbookExisting}`,
+        });
         await connection.commit();
         return { idLogbook: idLogbookExisting, updated: true };
     } catch (err) {
@@ -2328,12 +2366,9 @@ async function reviewDailyWorksheet({ idPengguna, tanggal, idSupervisor, action,
  * Cegah duplikasi per (id_penugasan, id_pengguna, id_kepanitiaan), penuhi constraint fk_logbook_penugasan,
  * fk_logbook_anggota, dan ck_logbook_ajukan.
  */
-async function syncCompletedCommitteeTaskToLogbook({ idKepanitiaan, idTugas, idPengguna, catatanProgres = "", bukti = null }) {
-    const connection = await db.getConnection();
+async function syncCompletedCommitteeTaskToLogbook(connection, { idKepanitiaan, idTugas, idPengguna, catatanProgres = "", bukti = null }) {
     let savedImagePath = null;
     try {
-        await connection.beginTransaction();
-
         const [[task]] = await connection.execute(
             `SELECT pg.id_penugasan, pg.id_pemberi, pg.id_penerima, pg.id_kepanitiaan, pg.deskripsi,
                     k.nama_kegiatan, k.dasar_penugasan,
@@ -2348,7 +2383,6 @@ async function syncCompletedCommitteeTaskToLogbook({ idKepanitiaan, idTugas, idP
             [Number(idTugas), Number(idKepanitiaan), Number(idPengguna)]
         );
         if (!task) {
-            await connection.rollback();
             return { synced: false, reason: "TASK_NOT_FOUND" };
         }
 
@@ -2361,6 +2395,7 @@ async function syncCompletedCommitteeTaskToLogbook({ idKepanitiaan, idTugas, idP
         );
 
         const hasilText = String(catatanProgres || "").trim() || "Tugas kepanitiaan diselesaikan (100%).";
+        const before = existing ? await logbookAuditData(connection, existing.id_logbook) : null;
         let idLogbook;
         let created = false;
 
@@ -2400,24 +2435,26 @@ async function syncCompletedCommitteeTaskToLogbook({ idKepanitiaan, idTugas, idP
             created = true;
         }
 
+        let evidence = null;
         if (bukti && bukti.berkasDataBase64 && bukti.jenisBerkas) {
-            const saved = await saveEvidenceBuffer(connection, idLogbook, {
+            evidence = await saveEvidenceBuffer(connection, idLogbook, {
                 berkasDataBase64: bukti.berkasDataBase64,
                 jenisBerkas: bukti.jenisBerkas,
                 berkasNama: bukti.berkasNama || `bukti-kepanitiaan-${idTugas}`,
                 keteranganEviden: bukti.keteranganEviden || `Bukti tugas kepanitiaan #${idTugas}`,
             });
-            savedImagePath = saved.savedImagePath;
+            savedImagePath = evidence.savedImagePath;
         }
 
-        await connection.commit();
-        return { synced: true, created, idLogbook };
+        await auditLogbookChange(connection, {
+            idLogbook, idPengguna, before, evidence,
+            type: created ? "TAMBAH_LOGBOOK" : "UBAH_LOGBOOK",
+            description: `${created ? "Membuat" : "Memperbarui"} logbook #${idLogbook} otomatis dari tugas kepanitiaan #${idTugas}`,
+        });
+        return { synced: true, created, idLogbook, savedImagePath };
     } catch (err) {
-        await connection.rollback();
         if (savedImagePath) await fs.unlink(savedImagePath).catch(() => {});
         throw err;
-    } finally {
-        connection.release();
     }
 }
 
@@ -2526,6 +2563,7 @@ async function uploadCommitteeLogbookEvidence({ idLogbook, idPengguna, hasil, be
 
         const nextHasil = typeof hasil === "string" && hasil.trim() ? hasil.trim() : existing.hasil;
         const nextStatus = existing.status === "perlu_revisi" ? "diajukan" : existing.status;
+        const before = await logbookAuditData(connection, idLogbook);
 
         await connection.execute(
             `UPDATE logbook
@@ -2534,16 +2572,24 @@ async function uploadCommitteeLogbookEvidence({ idLogbook, idPengguna, hasil, be
             [nextHasil, nextStatus, existing.id_ketua || null, Number(idLogbook)]
         );
 
+        let evidence = null;
         if (berkasDataBase64 && jenisBerkas) {
-            const saved = await saveEvidenceBuffer(connection, Number(idLogbook), {
+            evidence = await saveEvidenceBuffer(connection, Number(idLogbook), {
                 berkasDataBase64,
                 jenisBerkas,
                 berkasNama: berkasNama || `bukti-kepanitiaan-${idLogbook}`,
                 keteranganEviden: existing.judul,
             });
-            savedImagePath = saved.savedImagePath;
+            savedImagePath = evidence.savedImagePath;
         }
 
+        const resubmitted = nextStatus !== existing.status;
+        const action = resubmitted ? "Mengirim ulang" : evidence ? "Mengunggah bukti" : "Mengubah hasil";
+        await auditLogbookChange(connection, {
+            idLogbook, idPengguna, before, evidence,
+            type: resubmitted ? "KIRIM_ULANG_LOGBOOK" : "UBAH_LOGBOOK",
+            description: `${action} logbook kepanitiaan #${idLogbook}`,
+        });
         await connection.commit();
         return { idLogbook: Number(idLogbook), status: nextStatus };
     } catch (err) {

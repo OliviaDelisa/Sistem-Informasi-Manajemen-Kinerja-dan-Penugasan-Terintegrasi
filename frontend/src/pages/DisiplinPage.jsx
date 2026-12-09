@@ -140,7 +140,7 @@ export default function DisiplinPage({ user }) {
   };
 
   return (
-    <div className="p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col gap-6">
+    <div data-work-page className="p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col gap-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">Catatan Disiplin Pegawai</h1>
 
@@ -208,8 +208,8 @@ export default function DisiplinPage({ user }) {
             Belum ada catatan pelanggaran disiplin.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Daftar disiplin">
+            <table className="w-full text-sm max-sm:min-w-[600px]">
               <thead className="bg-emerald-50/85 text-left text-[11px] font-bold text-[#0F5132] uppercase tracking-wider border-b border-emerald-200/80">
                 <tr>
                   <th className="px-5 py-3.5">Tanggal</th>
@@ -270,7 +270,7 @@ export default function DisiplinPage({ user }) {
 
       {/* Modal Tambah / Ubah */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4 overflow-y-auto">
+        <div className="work-modal fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-xl overflow-hidden my-auto">
             <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
               <h2 className="text-base font-bold text-slate-900">

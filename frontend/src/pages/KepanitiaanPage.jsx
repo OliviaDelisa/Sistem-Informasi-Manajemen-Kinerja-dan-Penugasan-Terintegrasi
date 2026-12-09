@@ -143,7 +143,7 @@ function TambahKepanitiaanModal({ userId, onClose, onSaved }) {
   const inputClass = 'w-full px-3 py-2 border border-gray-300 rounded-lg text-xs'
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-2 sm:p-4">
+    <div className="work-modal fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-2 sm:p-4">
       <form onSubmit={handleSubmit} className="bg-white rounded-2xl w-full max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] flex flex-col shadow-2xl overflow-hidden">
         <div className="px-6 py-4 bg-[#0F5132] text-white flex items-center justify-between">
           <h3 className="font-bold text-base">Tambah Kepanitiaan</h3>
@@ -299,7 +299,7 @@ function TambahAnggotaModal({ userId, detail, onClose, onSaved }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div className="work-modal fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
       <form onSubmit={handleSubmit} className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
         <div className="px-6 py-4 bg-[#0F5132] text-white flex items-center justify-between">
           <h3 className="font-bold text-base">Tambah Anggota Kepanitiaan</h3>
@@ -444,7 +444,7 @@ export default function KepanitiaanPage({ user }) {
   if (selectedId) {
     const countRespons = (status) => (detail?.anggota || []).filter((a) => a.statusRespons === status).length
     return (
-      <div className="admin-page-spacing p-6 sm:p-8 space-y-5">
+      <div data-work-page className="admin-page-spacing p-6 sm:p-8 space-y-5">
         <button type="button" onClick={() => setSelectedId(null)} className="px-3.5 py-2 rounded-xl bg-white hover:bg-gray-50 border border-gray-200 text-xs font-bold text-gray-700">
           ← Kembali ke daftar kepanitiaan
         </button>
@@ -539,7 +539,7 @@ export default function KepanitiaanPage({ user }) {
 
   // ─── Daftar ───
   return (
-    <div className="admin-page-spacing p-6 sm:p-8 space-y-5">
+    <div data-work-page className="admin-page-spacing p-6 sm:p-8 space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">{title}</h1>
         {canCreate && (

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import './App.css'
 import './dashboard.css'
 import DashboardPage from './pages/DashboardPage'
@@ -14,12 +14,12 @@ import PenugasanMasuk from './pages/PenugasanMasuk'
 import RiwayatPenugasan from './pages/RiwayatPenugasan'
 import PenugasanSidebar from './components/PenugasanSidebar'
 import PenugasanHeader from './components/PenugasanHeader'
+import MobileNavigation from './components/MobileNavigation'
 import LogbookPage from './pages/LogbookPage'
 import KepanitiaanPage from './pages/KepanitiaanPage'
 import KepanitiaanSaya from './pages/KepanitiaanSaya'
 import DashboardKinerjaPage from './pages/DashboardKinerjaPage'
 import RekapKinerjaPage from './pages/RekapKinerjaPage'
-import RekomendasiSpkPage from './pages/RekomendasiSpkPage'
 import DisiplinPage from './pages/DisiplinPage'
 import CatatanDisiplinPage from './pages/CatatanDisiplinPage'
 import AuditTrailPage from './pages/AuditTrailPage'
@@ -29,12 +29,12 @@ import { fetchSubordinates } from './services/logbookApi'
 import { useNotification } from './context/NotificationContext'
 
 function App() {
+  const mobileMenu = useRef(null)
   const { showSuccess, showError } = useNotification()
   const [loggedIn, setLoggedIn] = useState(false)
   const [user, setUser] = useState(null)
   const [activeMenu, setActiveMenu] = useState('Dashboard')
   const [selectedRiwayatId, setSelectedRiwayatId] = useState(null)
-  const [prefillAssignment, setPrefillAssignment] = useState(null)
   const [loginError, setLoginError] = useState('')
   const [SubordinateSummary, setSubordinateSummary] = useState(0)
   const [kepanitiaanPending, setKepanitiaanPending] = useState(0)
@@ -160,11 +160,6 @@ function App() {
     setActiveMenu('riwayat')
   }
 
-  function handleSelectSpkCandidate(prefill) {
-    setPrefillAssignment(prefill)
-    setActiveMenu('penugasan')
-  }
-
   if (!loggedIn) {
     return <LoginPage onLogin={handleLogin} error={loginError} />
   }
@@ -179,27 +174,34 @@ function App() {
   if (['dekan', 'kepalaKantor', 'kasi', 'tendik', 'dosen'].includes(user?.roleKey)) {
     const showKepanitiaanDekan = activeMenu === 'kepanitiaan' && user.roleKey === 'dekan'
     const showKepanitiaanSaya = activeMenu === 'kepanitiaan' && user.roleKey !== 'dekan'
+    const closeMobileMenu = () => mobileMenu.current?.close()
+    const sidebarProps = {
+      roleKey: user.roleKey,
+      userPosition: user.position || role.label,
+      activeMenu,
+      SubordinateSummary,
+      kepanitiaanPending,
+      onSelectMenu: (menuId) => {
+        closeMobileMenu()
+        setSelectedRiwayatId(null)
+        setActiveMenu(menuId)
+        const targetPath = menuId === 'catatan-disiplin' ? '/catatan-disiplin' : '/'
+        if (window.location.pathname !== targetPath) window.history.pushState({}, '', targetPath)
+      },
+      onLogout: () => {
+        closeMobileMenu()
+        handleLogout()
+      },
+    }
     return (
-      <div className="flex min-h-screen bg-[#F4F7F5]">
-        <PenugasanSidebar
-          roleKey={user.roleKey}
-          userPosition={user.position || role.label}
-          activeMenu={activeMenu}
-          SubordinateSummary={SubordinateSummary}
-          kepanitiaanPending={kepanitiaanPending}
-          onSelectMenu={(menuId) => {
-            setSelectedRiwayatId(null)
-            setActiveMenu(menuId)
-            if (typeof window !== 'undefined') {
-              const targetPath = menuId === 'catatan-disiplin' ? '/catatan-disiplin' : '/'
-              if (window.location.pathname !== targetPath) {
-                window.history.pushState({}, '', targetPath)
-              }
-            }
-          }}
-          onLogout={handleLogout}
-        />
-        <div className="flex-1 flex flex-col min-w-0 overflow-x-hidden">
+      <div className="work-portal flex min-h-screen bg-[#F4F7F5]">
+        <div className="hidden md:block">
+          <PenugasanSidebar {...sidebarProps} />
+        </div>
+        <MobileNavigation dialogRef={mobileMenu}>
+          <PenugasanSidebar {...sidebarProps} onClose={closeMobileMenu} />
+        </MobileNavigation>
+        <div className="flex-1 flex flex-col min-w-0 md:overflow-x-hidden">
           <PenugasanHeader
             user={user}
             userId={user.id}
@@ -210,6 +212,7 @@ function App() {
             userEmail={user.username}
             onOpenRiwayatDetail={handleOpenRiwayatDetail}
             onLogout={handleLogout}
+            onOpenMenu={() => mobileMenu.current?.showModal()}
           />
           {activeMenu === 'dashboard' && user.roleKey !== 'dosen' && (
             <DashboardKinerjaPage user={user} onNavigate={setActiveMenu} />
@@ -218,8 +221,6 @@ function App() {
             <PenugasanPimpinan
               user={user}
               onOpenRiwayatDetail={handleOpenRiwayatDetail}
-              prefillAssignment={prefillAssignment}
-              onConsumePrefill={() => setPrefillAssignment(null)}
             />
           )}
           {activeMenu === 'penugasan-masuk' && user.roleKey !== 'dosen' && (
@@ -248,12 +249,6 @@ function App() {
           {activeMenu === 'rekap' && user.roleKey !== 'dosen' && (
             <RekapKinerjaPage user={user} />
           )}
-          {activeMenu === 'spk' && ['kasi', 'dekan', 'kepalaKantor'].includes(user.roleKey) && (
-            <RekomendasiSpkPage
-              user={user}
-              onSelectCandidateForAssignment={handleSelectSpkCandidate}
-            />
-          )}
           {activeMenu === 'disiplin' && user.roleKey === 'kepalaKantor' && (
             <DisiplinPage user={user} />
           )}
@@ -263,7 +258,7 @@ function App() {
           {(
             (user.roleKey === 'dosen' && !['kepanitiaan', 'validasi-kepanitiaan'].includes(activeMenu)) ||
             (user.roleKey === 'dekan' && activeMenu === 'validasi-kepanitiaan') ||
-            (!['dashboard', 'penugasan', 'penugasan-masuk', 'riwayat', 'logbook', 'validasi-kepanitiaan', 'rekap', 'spk', 'disiplin', 'catatan-disiplin'].includes(activeMenu) && !showKepanitiaanDekan && !showKepanitiaanSaya)
+            (!['dashboard', 'penugasan', 'penugasan-masuk', 'riwayat', 'logbook', 'validasi-kepanitiaan', 'rekap', 'disiplin', 'catatan-disiplin'].includes(activeMenu) && !showKepanitiaanDekan && !showKepanitiaanSaya)
           ) && (
             <div className="p-12 flex flex-col items-center justify-center min-h-[360px] text-center">
               <h2 className="text-lg font-bold text-slate-900">

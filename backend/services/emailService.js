@@ -1,7 +1,7 @@
 /**
  * Layanan Email Reusable SIM-KP FTI UNAND (#63, #71)
  *
- * Seluruh fungsi bersifat NON-BLOCKING & FAIL-SAFE:
+ * Seluruh fungsi dapat dipanggil secara non-blocking dan mengembalikan status pengiriman:
  * - Tidak pernah melempar error ke pemanggil (selalu resolve).
  * - Jika SMTP belum dikonfigurasi atau alamat tujuan bukan email valid,
  *   hanya mencatat console.warn dan mengembalikan { sent: false, reason }.
@@ -32,6 +32,10 @@ function getTransporter() {
         host: process.env.SMTP_HOST,
         port,
         secure,
+        dnsTimeout: 5000,
+        connectionTimeout: 5000,
+        greetingTimeout: 5000,
+        socketTimeout: 10000,
         auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
     });
     return cachedTransporter;
@@ -122,10 +126,19 @@ async function sendMail({ to, subject, html, text, context = "email" }) {
             html,
             text,
         });
+        if (Array.isArray(info.accepted) && info.accepted.length === 0) {
+            return { sent: false, reason: "SEND_FAILED" };
+        }
         return { sent: true, messageId: info.messageId };
     } catch (error) {
         console.warn(`[emailService] Gagal mengirim ${context} ke "${to}": ${error.message}`);
-        return { sent: false, reason: "SEND_FAILED", error: error.message };
+        let reason = "SEND_FAILED";
+        if (error.code === "EAUTH") {
+            reason = "SMTP_AUTH_FAILED";
+        } else if (["EDNS", "ETIMEDOUT", "ECONNECTION", "ESOCKET", "ETLS"].includes(error.code)) {
+            reason = "SMTP_UNREACHABLE";
+        }
+        return { sent: false, reason, error: error.message };
     }
 }
 

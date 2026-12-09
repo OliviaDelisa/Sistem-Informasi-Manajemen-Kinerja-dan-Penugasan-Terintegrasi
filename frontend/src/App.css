@@ -24,6 +24,73 @@ html:has(.mobile-navigation[open]) {
   overflow: hidden;
 }
 
+@media (width < 48rem) {
+  .work-modal {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .work-modal > :is(div, form):only-child {
+    margin-block: auto;
+  }
+}
+
+@media (max-width: 639px) {
+  .work-portal [data-work-page] {
+    min-width: 0;
+    padding: 16px 12px 28px;
+  }
+
+  .work-portal :where(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea),
+  .worksheet-items :where(input:not([type="file"]), textarea) {
+    min-width: 0;
+    max-width: 100%;
+    font-size: 16px;
+  }
+
+  .work-portal :where([role="region"][tabindex]) {
+    max-width: 100%;
+    overscroll-behavior-inline: contain;
+  }
+
+  .worksheet-items :is(table, tbody, tr, td) {
+    display: block;
+    min-width: 0;
+  }
+
+  .worksheet-items thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .worksheet-items td {
+    padding: 5px 12px;
+  }
+
+  .worksheet-items td:first-child {
+    padding-top: 12px;
+  }
+
+  .worksheet-items td:last-child {
+    padding-bottom: 12px;
+  }
+
+  .worksheet-items td[data-field]::before {
+    content: attr(data-field);
+    display: block;
+    margin-bottom: 4px;
+    color: #475569;
+    font-weight: 600;
+  }
+
+  .worksheet-items :is(button, label) {
+    min-height: 44px;
+  }
+}
+
 .main-area {
   flex: 1;
   min-width: 0;

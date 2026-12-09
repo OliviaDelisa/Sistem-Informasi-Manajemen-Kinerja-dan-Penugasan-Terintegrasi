@@ -316,9 +316,9 @@ export default function DailyWorksheetModal({
           Tidak ada item pada kategori ini untuk tanggal {tanggal}.
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-emerald-200/70">
-          <table className="w-full text-left border-collapse min-w-[820px]">
-            <thead className="bg-emerald-50/85 border-b border-emerald-200/80 text-[10.5px] font-bold text-[#0F5132] uppercase tracking-wider">
+        <div className="worksheet-items overflow-x-auto rounded-xl border border-emerald-200/70" tabIndex={0} role="region" aria-label={title}>
+          <table role="table" aria-label={title} className="w-full text-left border-collapse min-w-[820px]">
+            <thead role="rowgroup" className="bg-emerald-50/85 border-b border-emerald-200/80 text-[10.5px] font-bold text-[#0F5132] uppercase tracking-wider">
               <tr>
                 <th className="py-2.5 px-3 w-[26%]">Nama Tugas / Uraian</th>
                 <th className="py-2.5 px-3 w-[14%]">Kategori &amp; Status</th>
@@ -328,7 +328,7 @@ export default function DailyWorksheetModal({
                 <th className="py-2.5 px-3 w-[10%] text-right">Aksi</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 bg-white text-xs">
+            <tbody role="rowgroup" className="divide-y divide-slate-100 bg-white text-xs">
               {items.map(([key, row]) => {
                 const locked = isViewerMode || row.status === 'divalidasi';
                 const isSaving = savingKey === key;
@@ -338,12 +338,13 @@ export default function DailyWorksheetModal({
                     : null;
 
                 return (
-                  <tr key={key} className="align-top hover:bg-emerald-50/20">
-                    <td className="p-3">
+                  <tr key={key} role="row" className="align-top hover:bg-emerald-50/20">
+                    <td role="cell" className="p-3">
                       <div className="font-bold text-slate-900 text-xs leading-snug mb-1.5">
                         {row.judul}
                       </div>
                       <textarea
+                        aria-label={`Uraian ${row.judul}`}
                         rows={2}
                         disabled={locked}
                         value={row.uraian}
@@ -353,7 +354,7 @@ export default function DailyWorksheetModal({
                       />
                     </td>
 
-                    <td className="p-3">
+                    <td role="cell" className="p-3">
                       <div className="flex flex-col gap-1.5 items-start">
                         <span
                           className={`inline-flex px-2 py-0.5 rounded-md text-[10px] font-bold border ${
@@ -373,10 +374,11 @@ export default function DailyWorksheetModal({
                       </div>
                     </td>
 
-                    <td className="p-3">
+                    <td role="cell" data-field="Kuantitas capaian" className="p-3">
                       <div className="flex items-center gap-1.5">
                         <input
                           type="number"
+                          aria-label={`Kuantitas ${row.judul}`}
                           min={0}
                           disabled={locked}
                           value={row.kuantitas}
@@ -386,6 +388,7 @@ export default function DailyWorksheetModal({
                         />
                         <input
                           type="text"
+                          aria-label={`Satuan ${row.judul}`}
                           disabled={locked}
                           value={row.satuan}
                           onChange={(e) => updateField(key, 'satuan', e.target.value)}
@@ -396,8 +399,9 @@ export default function DailyWorksheetModal({
                       </div>
                     </td>
 
-                    <td className="p-3">
+                    <td role="cell" data-field="Hasil kegiatan" className="p-3">
                       <textarea
+                        aria-label={`Hasil ${row.judul}`}
                         rows={2}
                         disabled={locked}
                         value={row.hasil}
@@ -407,7 +411,7 @@ export default function DailyWorksheetModal({
                       />
                     </td>
 
-                    <td className="p-3">
+                    <td role="cell" className="p-3">
                       <div className="flex flex-col gap-1.5">
                         {evidenceUrl && (
                           <a
@@ -439,7 +443,7 @@ export default function DailyWorksheetModal({
                       </div>
                     </td>
 
-                    <td className="p-3 text-right">
+                    <td role="cell" className="p-3 text-right">
                       {isViewerMode ? (
                         <StatusPill status={row.status} />
                       ) : locked ? (
@@ -467,7 +471,7 @@ export default function DailyWorksheetModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[850] flex items-center justify-center bg-slate-900/55 p-3 sm:p-5 backdrop-blur-[3px]"
+      className="work-modal fixed inset-0 z-[850] flex items-center justify-center bg-slate-900/55 p-3 sm:p-5 backdrop-blur-[3px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -475,12 +479,13 @@ export default function DailyWorksheetModal({
       <div
         role="dialog"
         aria-modal="true"
+        aria-labelledby="daily-worksheet-title"
         className="w-full max-w-6xl max-h-[92dvh] rounded-2xl bg-white border border-emerald-200/80 shadow-2xl flex flex-col overflow-hidden"
       >
         {/* Top Header */}
-        <div className="px-6 py-4 bg-gradient-to-r from-[#0b3f22] to-[#0F5132] text-white flex flex-wrap items-center justify-between gap-3">
+        <div className="px-3 sm:px-6 py-3 sm:py-4 bg-gradient-to-r from-[#0b3f22] to-[#0F5132] text-white flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-extrabold tracking-tight">Worksheet Logbook Harian</h2>
+            <h2 id="daily-worksheet-title" className="text-base font-extrabold tracking-tight">Worksheet Logbook Harian</h2>
             <p className="text-[11.5px] text-emerald-100/90 mt-0.5">
               {formatDateLong(tanggal)}
               {worksheet?.user ? ` · ${worksheet.user.nama} (${worksheet.user.nama_jabatan})` : ''}
@@ -491,13 +496,13 @@ export default function DailyWorksheetModal({
               type="date"
               value={tanggal}
               onChange={(e) => setTanggal(e.target.value)}
-              className="h-9 px-3 rounded-xl bg-white/15 border border-white/25 text-white text-xs font-semibold focus:outline-none focus:bg-white/20"
+              className="h-11 sm:h-9 px-3 rounded-xl bg-white/15 border border-white/25 text-white text-base sm:text-xs font-semibold focus:outline-none focus:bg-white/20"
             />
             <button
               type="button"
               onClick={onClose}
               aria-label="Tutup worksheet"
-              className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center font-bold cursor-pointer"
+              className="size-11 sm:size-9 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center font-bold cursor-pointer"
             >
               ✕
             </button>
@@ -505,7 +510,7 @@ export default function DailyWorksheetModal({
         </div>
 
         {/* Body */}
-        <div className="p-5 sm:p-6 overflow-y-auto flex-1">
+        <div className="p-3 sm:p-6 overflow-y-auto max-sm:min-h-0 max-sm:overscroll-contain flex-1">
           {loading ? (
             <div className="py-12 text-center text-xs font-semibold text-slate-500">
               Memuat worksheet harian...

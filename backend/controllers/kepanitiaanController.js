@@ -3,7 +3,6 @@ const path = require("path");
 const crypto = require("crypto");
 const db = require("../config/database");
 const kepanitiaanModel = require("../models/kepanitiaanModel");
-const logbookModel = require("../models/logbookModel");
 const emailService = require("../services/emailService");
 
 const ROLE_SUPERADMIN = "Superadmin";
@@ -547,32 +546,22 @@ async function updateProgresTugas(req, res) {
             throw httpError(403, "Anda hanya dapat memperbarui progres tugas milik Anda.");
         }
 
+        const bukti = req.body?.berkasDataBase64 && req.body?.jenisBerkas
+            ? {
+                berkasDataBase64: req.body.berkasDataBase64,
+                jenisBerkas: req.body.jenisBerkas,
+                berkasNama: req.body.berkasNama,
+                keteranganEviden: catatan || tugas.deskripsi,
+            }
+            : null;
         const hasil = await kepanitiaanModel.updateProgresTugas({
             idPenugasan: idTugas,
+            idKepanitiaan: id,
             idPengguna: user.id_pengguna,
             persen,
             catatan,
+            bukti,
         });
-
-        // Modul 7 (#73): Auto-sync tugas kepanitiaan 100% ke Logbook Kepanitiaan
-        let syncedLogbook = null;
-        if (hasil.status === "Selesai") {
-            const bukti = req.body?.berkasDataBase64 && req.body?.jenisBerkas
-                ? {
-                    berkasDataBase64: req.body.berkasDataBase64,
-                    jenisBerkas: req.body.jenisBerkas,
-                    berkasNama: req.body.berkasNama,
-                    keteranganEviden: catatan || tugas.deskripsi,
-                }
-                : null;
-            syncedLogbook = await logbookModel.syncCompletedCommitteeTaskToLogbook({
-                idKepanitiaan: id,
-                idTugas,
-                idPengguna: user.id_pengguna,
-                catatanProgres: catatan,
-                bukti,
-            });
-        }
 
         // Notifikasi email tugas kepanitiaan selesai ke pemberi tugas / Ketua (non-blocking, fail-safe)
         if (hasil.status === "Selesai" && tugas.idPemberi) {
@@ -595,7 +584,7 @@ async function updateProgresTugas(req, res) {
             message: hasil.status === "Selesai"
                 ? "Tugas ditandai selesai (100%) dan otomatis tercatat ke Logbook Kepanitiaan."
                 : "Progres berhasil diperbarui.",
-            data: { ...hasil, syncedLogbookId: syncedLogbook?.idLogbook || null },
+            data: hasil,
         });
     } catch (error) {
         sendError(res, error);

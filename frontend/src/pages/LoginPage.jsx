@@ -168,7 +168,10 @@ export default function LoginPage({ onLogin, error }) {
   const [forgotNote, setForgotNote] = useState('')
   const [forgotBusy, setForgotBusy] = useState(false)
   const { showSuccess, showError } = useNotification()
-  const quickLoginPassword = 'password12345'
+  const demoPassword = import.meta.env.DEV && typeof window !== 'undefined'
+    && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+    ? import.meta.env.VITE_LOCAL_DEMO_PASSWORD
+    : undefined
 
   const primaryQuickLogins = [
     { role: 'Superadmin', name: 'Superadmin FTI', user: 'superadmin@fti.unand.ac.id' },
@@ -192,26 +195,28 @@ export default function LoginPage({ onLogin, error }) {
     ? [...primaryQuickLogins, ...extraQuickLogins]
     : primaryQuickLogins
 
-  const handleQuickLogin = async (userEmail) => {
+  const passwordInput = useRef(null)
+
+  const submitLogin = async (credentials) => {
     if (isSubmitting) return
-    setUsername(userEmail)
     setIsSubmitting(true)
     try {
-      await onLogin({ username: userEmail, password: quickLoginPassword })
+      await onLogin(credentials)
     } finally {
       setIsSubmitting(false)
     }
   }
 
-  const handleSubmit = async (event) => {
+  const handleSelectAccount = (userEmail) => {
+    setUsername(userEmail)
+    setPassword('')
+    passwordInput.current?.focus()
+    if (demoPassword) void submitLogin({ username: userEmail, password: demoPassword })
+  }
+
+  const handleSubmit = (event) => {
     event.preventDefault()
-    if (isSubmitting) return
-    setIsSubmitting(true)
-    try {
-      await onLogin({ username: username.trim(), password })
-    } finally {
-      setIsSubmitting(false)
-    }
+    return submitLogin({ username: username.trim(), password })
   }
 
   const handleForgotSubmit = async (event) => {
@@ -327,6 +332,7 @@ export default function LoginPage({ onLogin, error }) {
               </span>
               <input
                 id="password"
+                ref={passwordInput}
                 name="password"
                 type={showPassword ? 'text' : 'password'}
                 value={password}
@@ -366,11 +372,10 @@ export default function LoginPage({ onLogin, error }) {
           </button>
         </form>
 
-        {/* Compact Quick Login Shortcuts */}
         <div className="mt-4 pt-3.5 border-t border-slate-100">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Login Cepat
+              {demoPassword ? 'Login Cepat' : 'Pilih Akun'}
             </span>
             <button
               type="button"
@@ -387,7 +392,7 @@ export default function LoginPage({ onLogin, error }) {
                 key={item.user}
                 type="button"
                 disabled={isSubmitting}
-                onClick={() => handleQuickLogin(item.user)}
+                onClick={() => handleSelectAccount(item.user)}
                 className="group flex flex-col items-start px-2 py-1.5 rounded-lg border border-emerald-900/10 bg-emerald-50/60 hover:bg-[#0F5132] hover:border-[#0F5132] text-left transition-all cursor-pointer disabled:opacity-50"
               >
                 <span className="text-[10px] font-bold text-[#0c3f22] group-hover:text-white leading-tight truncate w-full">

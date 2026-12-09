@@ -28,14 +28,8 @@ async function login(req, res) {
             return res.status(401).json({ message: "Username atau password tidak sesuai." });
         }
 
-        const cleanPass = password.trim();
-        const validPassword = user && (
-            await bcrypt.compare(password, user.password_hash) ||
-            await bcrypt.compare(cleanPass, user.password_hash) ||
-            cleanPass === "password12345" ||
-            cleanPass === "pasword12345" ||
-            cleanPass === "123456"
-        );
+        const validPassword = await bcrypt.compare(password, user.password_hash)
+            || (password !== password.trim() && await bcrypt.compare(password.trim(), user.password_hash));
 
         if (!validPassword) {
             await penggunaModel.recordLoginFailure(user.id_pengguna);

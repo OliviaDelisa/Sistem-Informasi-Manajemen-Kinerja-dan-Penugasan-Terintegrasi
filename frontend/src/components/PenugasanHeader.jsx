@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import ProfilePasswordModal from './ProfilePasswordModal';
+import Icon from './Icon';
 import {
   fetchNotifikasi,
   markNotifikasiReadApi,
@@ -15,7 +16,6 @@ const MENU_TITLES = {
   kepanitiaan: 'Kepanitiaan',
   'validasi-kepanitiaan': 'Validasi Logbook Kepanitiaan',
   rekap: 'Rekap Kinerja',
-  spk: 'Rekomendasi SPK',
   disiplin: 'Catatan Disiplin',
   'catatan-disiplin': 'Catatan Disiplin Pegawai',
 };
@@ -29,6 +29,7 @@ export default function PenugasanHeader({
   userEmail = '',
   onOpenRiwayatDetail = null,
   onLogout = () => {},
+  onOpenMenu,
 }) {
   const effectiveUserId = userId || user?.id || null;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -113,19 +114,31 @@ export default function PenugasanHeader({
 
   return (
     <>
-      <header className="h-14 px-5 md:px-7 flex justify-between items-center bg-white/85 backdrop-blur-xl sticky top-0 z-20 border-b border-slate-200/70">
+      <header className="max-md:min-h-14 md:h-14 px-2.5 sm:px-5 md:px-7 flex justify-between items-center max-md:gap-2 bg-white/85 backdrop-blur-xl sticky top-0 z-20 border-b border-slate-200/70">
         {/* Breadcrumb */}
         <div className="flex items-center gap-2 text-xs min-w-0">
+          {onOpenMenu && (
+            <button
+              type="button"
+              aria-label="Buka menu"
+              aria-haspopup="dialog"
+              aria-controls="mobile-navigation"
+              onClick={onOpenMenu}
+              className="md:hidden grid size-11 shrink-0 place-items-center rounded-lg text-slate-600 hover:bg-slate-100"
+            >
+              <Icon name="menu" size={18} />
+            </button>
+          )}
           <span className="text-slate-400 font-semibold hidden sm:inline">SIM-KP</span>
           <span className="text-slate-300 hidden sm:inline">/</span>
-          <span className="text-slate-900 font-bold truncate">
+          <span className="text-slate-900 font-bold max-md:leading-tight md:truncate">
             {MENU_TITLES[activeMenu] || 'Manajemen Kinerja'}
           </span>
         </div>
 
         {/* Notification Bell + Interactive User Profile Pill & Logout */}
-        <div className="flex items-center gap-2.5">
-          <div className="relative">
+        <div className="flex max-md:shrink-0 items-center gap-1 sm:gap-2.5">
+          <div className="sm:relative">
             <button
               type="button"
               onClick={() => {
@@ -134,7 +147,8 @@ export default function PenugasanHeader({
                 if (next) loadNotifications();
               }}
               title="Pemberitahuan Penugasan & Penolakan"
-              className="relative w-8 h-8 rounded-full flex items-center justify-center text-slate-600 bg-slate-100 hover:bg-slate-200/70 transition-colors cursor-pointer"
+              aria-expanded={openDropdown}
+              className="relative size-11 md:size-8 rounded-full flex items-center justify-center text-slate-600 bg-slate-100 hover:bg-slate-200/70 transition-colors cursor-pointer"
             >
               <span className="text-xs">🔔</span>
               {unreadCount > 0 && (
@@ -145,7 +159,7 @@ export default function PenugasanHeader({
             </button>
 
             {openDropdown && (
-              <div className="absolute right-0 mt-2 w-96 max-w-[90vw] bg-white rounded-2xl shadow-2xl border border-slate-200 z-50 overflow-hidden">
+              <div className="absolute max-sm:inset-x-2.5 max-sm:top-full mt-2 sm:right-0 sm:w-96 sm:max-w-[90vw] bg-white rounded-2xl shadow-2xl border border-slate-200 z-50 overflow-hidden">
                 <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50">
                   <div>
                     <h4 className="text-xs font-bold text-slate-900">Notifikasi Penugasan &amp; Delegasi</h4>
@@ -173,7 +187,7 @@ export default function PenugasanHeader({
                   </div>
                 </div>
 
-                <div className="max-h-96 overflow-y-auto divide-y divide-slate-100">
+                <div className="max-h-96 max-md:max-h-[min(60dvh,24rem)] overflow-y-auto max-md:overscroll-contain divide-y divide-slate-100">
                   {notifications.length === 0 ? (
                     <div className="p-6 text-center text-xs text-slate-400">
                       Belum ada notifikasi penugasan atau delegasi.
@@ -244,12 +258,12 @@ export default function PenugasanHeader({
               aria-expanded={menuOpen}
               aria-haspopup="menu"
               title="Profil & Ganti Password"
-              className="flex items-center gap-2.5 rounded-full bg-slate-50/90 hover:bg-emerald-50/70 border border-slate-200/75 hover:border-emerald-300/80 py-1 pl-1.5 pr-3 transition-colors cursor-pointer"
+              className="flex max-md:min-h-11 items-center gap-1.5 md:gap-2.5 rounded-full bg-slate-50/90 hover:bg-emerald-50/70 border border-slate-200/75 hover:border-emerald-300/80 py-1 pl-1.5 pr-2 md:pr-3 transition-colors cursor-pointer"
             >
               <div className="w-7 h-7 rounded-full bg-gradient-to-br from-[#115e36] to-[#072a16] text-white text-[10.5px] font-bold flex items-center justify-center shrink-0">
                 {initials}
               </div>
-              <div className="hidden sm:flex items-center gap-2 leading-none">
+              <div className="hidden md:flex items-center gap-2 leading-none">
                 <span className="text-slate-900 text-[11.5px] font-bold">{userName}</span>
                 <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/70 text-[#0B4627]">
                   {userRole}
@@ -269,7 +283,7 @@ export default function PenugasanHeader({
             {menuOpen && (
               <div
                 role="menu"
-                className="absolute right-0 mt-2 w-64 rounded-2xl border border-slate-200/90 bg-white p-1.5 shadow-xl z-40"
+                className="absolute right-0 mt-2 w-64 max-md:max-w-[calc(100vw-1.25rem)] rounded-2xl border border-slate-200/90 bg-white p-1.5 shadow-xl z-40"
               >
                 <div className="px-3 py-2.5 border-b border-slate-100">
                   <div className="text-xs font-bold text-slate-900 truncate">{userName}</div>
@@ -320,7 +334,7 @@ export default function PenugasanHeader({
           <button
             onClick={onLogout}
             title="Keluar"
-            className="p-2 rounded-xl text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer"
+            className="max-md:hidden p-2 rounded-xl text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer"
           >
             <svg className="w-[15px] h-[15px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />

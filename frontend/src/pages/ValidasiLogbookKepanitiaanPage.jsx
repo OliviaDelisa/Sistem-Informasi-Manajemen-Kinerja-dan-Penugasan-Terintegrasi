@@ -186,7 +186,7 @@ export default function ValidasiLogbookKepanitiaanPage({ user }) {
   const pendingReviewCount = reviewRows.filter((r) => ['diajukan', 'direview'].includes(r.status)).length
 
   return (
-    <main className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-5">
+    <main data-work-page className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">Logbook Kepanitiaan</h1>
@@ -461,8 +461,8 @@ export default function ValidasiLogbookKepanitiaanPage({ user }) {
               Tidak ada logbook kepanitiaan anggota yang menunggu validasi Anda.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Daftar logbook kepanitiaan">
+              <table className="w-full text-left text-xs max-sm:min-w-[600px]">
                 <thead className="bg-emerald-50/85 text-[#0F5132] border-b border-emerald-200/80 text-[11px] font-bold uppercase tracking-wider">
                   <tr>
                     <th className="px-4 py-3">Kepanitiaan / Kegiatan</th>
@@ -507,7 +507,7 @@ export default function ValidasiLogbookKepanitiaanPage({ user }) {
       {/* Modal Detail & Validasi / Revisi Ketua Panitia */}
       {selectedReview && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-6"
+          className="work-modal fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-6"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget && !saving) setSelectedReview(null)
           }}

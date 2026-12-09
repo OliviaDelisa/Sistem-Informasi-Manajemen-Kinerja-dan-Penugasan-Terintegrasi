@@ -43,7 +43,7 @@ function Meta({ item }) {
 
 function SuksesModal({ info, onClose }) {
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div className="work-modal fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl w-full max-w-sm shadow-2xl p-6 text-center">
         <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-2xl text-[#0F5132]">✓</div>
         <h3 className="text-base font-bold text-[#0B1C30]">Penugasan Berhasil Diterima</h3>
@@ -144,7 +144,7 @@ export default function KepanitiaanSaya({ user, onResponded }) {
       : null
 
     return (
-      <div className="p-6 sm:p-8 space-y-5">
+      <div data-work-page className="p-6 sm:p-8 space-y-5">
         <button type="button" onClick={() => setSelectedId(null)} className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700">
           ← Kembali
         </button>
@@ -184,7 +184,7 @@ export default function KepanitiaanSaya({ user, onResponded }) {
               )}
             </div>
 
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto" tabIndex={0} role="region" aria-label="Daftar anggota kepanitiaan">
               <div className="px-4 py-3 text-sm font-bold text-slate-800 border-b border-slate-100">Daftar Anggota</div>
               <table className="w-full min-w-[680px] text-left text-xs">
                 <thead className="bg-emerald-50/85 border-b border-emerald-200/80 text-[#0F5132] font-bold uppercase tracking-wider text-[11px]">
@@ -254,7 +254,7 @@ export default function KepanitiaanSaya({ user, onResponded }) {
   const diterima = items.filter((i) => i.statusRespons === 'diterima')
 
   return (
-    <div className="p-6 sm:p-8 space-y-6">
+    <div data-work-page className="p-6 sm:p-8 space-y-6">
 
       <div>
         <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">Kepanitiaan</h1>

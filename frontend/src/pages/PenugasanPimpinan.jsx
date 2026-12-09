@@ -66,8 +66,6 @@ function StatusBadge({ status }) {
 export default function PenugasanPimpinan({
   user,
   onOpenRiwayatDetail,
-  prefillAssignment = null,
-  onConsumePrefill = null,
 }) {
   const [tasks, setTasks] = useState([]);
   const [subordinates, setSubordinates] = useState([]);
@@ -83,7 +81,6 @@ export default function PenugasanPimpinan({
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editItem, setEditItem] = useState(null);
-  const [spkPrefill, setSpkPrefill] = useState(null);
   const [delegateItem, setDelegateItem] = useState(null);
   const [cancelItem, setCancelItem] = useState(null);
   const [detailModalId, setDetailModalId] = useState(null);
@@ -91,15 +88,6 @@ export default function PenugasanPimpinan({
   const userDef = useMemo(() => getRoleDefinition(user), [user]);
   const isDekan = userDef?.code === 'LEVEL_1_DEKAN';
   const isKasi = userDef?.code === 'LEVEL_4_KASI';
-
-  useEffect(() => {
-    if (prefillAssignment) {
-      setEditItem(null);
-      setSpkPrefill(prefillAssignment);
-      setIsCreateOpen(true);
-      if (onConsumePrefill) onConsumePrefill();
-    }
-  }, [prefillAssignment, onConsumePrefill]);
 
   const canDelegate = user ? canUserDelegate(user) : true;
   const allowedSubordinates = useMemo(
@@ -209,7 +197,7 @@ export default function PenugasanPimpinan({
   };
 
   return (
-    <main className="flex-1 p-6 md:p-8 flex flex-col gap-6 max-w-7xl mx-auto w-full">
+    <main data-work-page className="flex-1 p-6 md:p-8 flex flex-col gap-6 max-w-7xl mx-auto w-full">
       {/* Clean Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -364,8 +352,8 @@ export default function PenugasanPimpinan({
 
       {/* Table */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Daftar penugasan">
+          <table className="w-full text-left border-collapse max-sm:min-w-[600px]">
             <thead>
               <tr className="bg-emerald-50/85 border-b border-emerald-200/80 text-[11px] font-bold text-[#0F5132] uppercase tracking-wider">
                 <th className="py-3.5 px-5">Tanggal Dibuat</th>
@@ -530,12 +518,10 @@ export default function PenugasanPimpinan({
         onClose={() => {
           setIsCreateOpen(false);
           setEditItem(null);
-          setSpkPrefill(null);
         }}
         subordinates={allowedSubordinates}
         currentUser={user}
         editData={editItem}
-        prefillData={spkPrefill}
         onSubmit={handleSaveAssignment}
       />
 

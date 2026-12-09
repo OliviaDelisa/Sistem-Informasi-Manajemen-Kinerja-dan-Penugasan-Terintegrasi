@@ -102,7 +102,7 @@ function BeriTugasModal({ anggota, saving, error, onClose, onSubmit }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div className="work-modal fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
       <form
         onSubmit={handleFormSubmit}
         className="bg-white rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden"
@@ -476,7 +476,7 @@ export default function TugasKepanitiaan({ idKepanitiaan, userId, onChanged }) {
           </div>
         ) : (
           <>
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto" tabIndex={0} role="region" aria-label="Tabel tugas anggota">
               <div className="px-4 py-3 text-sm font-bold text-slate-800 border-b border-slate-100">Progres Anggota</div>
               <table className="w-full min-w-[640px] text-left text-xs">
                 <thead className="bg-emerald-50/85 border-b border-emerald-200/80 text-[#0F5132] font-bold uppercase tracking-wider text-[11px]">
@@ -505,7 +505,7 @@ export default function TugasKepanitiaan({ idKepanitiaan, userId, onChanged }) {
               </table>
             </div>
 
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto" tabIndex={0} role="region" aria-label="Tabel tugas kepanitiaan">
               <div className="px-4 py-3 text-sm font-bold text-slate-800 border-b border-slate-100">Daftar Tugas ({data.tugas.length})</div>
               <table className="w-full min-w-[860px] text-left text-xs">
                 <thead className="bg-emerald-50/85 border-b border-emerald-200/80 text-[#0F5132] font-bold uppercase tracking-wider text-[11px]">
@@ -565,7 +565,7 @@ export default function TugasKepanitiaan({ idKepanitiaan, userId, onChanged }) {
         />
       )}
       {showCloseConfirm && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="work-modal fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div role="dialog" aria-modal="true" aria-labelledby="close-kepanitiaan-title" className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
             <div className="px-6 py-4 bg-[#0F5132] text-white">
               <h3 id="close-kepanitiaan-title" className="font-bold text-base">Selesaikan Kepanitiaan</h3>
