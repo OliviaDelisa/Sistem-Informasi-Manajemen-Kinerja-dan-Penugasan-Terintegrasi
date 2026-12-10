@@ -3,11 +3,27 @@ import { createPortal } from 'react-dom'
 import { changePasswordRequest } from '../services/authApi'
 import { useNotification } from '../context/NotificationContext'
 
+function EyeIcon({ visible }) {
+  return visible ? (
+    <svg viewBox="0 0 24 24" width={18} height={18} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
+      <line x1="1" y1="1" x2="23" y2="23" />
+    </svg>
+  ) : (
+    <svg viewBox="0 0 24 24" width={18} height={18} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  )
+}
+
 export default function ProfilePasswordModal({ user, userName, userRole, userEmail, onClose }) {
   const [passwordSaatIni, setPasswordSaatIni] = useState('')
   const [passwordBaru, setPasswordBaru] = useState('')
   const [konfirmasi, setKonfirmasi] = useState('')
-  const [showPass, setShowPass] = useState(false)
+  const [showCurrent, setShowCurrent] = useState(false)
+  const [showNew, setShowNew] = useState(false)
+  const [showConfirm, setShowConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const { showSuccess, showError, showWarning } = useNotification()
 
@@ -126,62 +142,85 @@ export default function ProfilePasswordModal({ user, userName, userRole, userEma
 
         {/* Change Password Form */}
         <form onSubmit={handleSubmit} className="px-6 py-5 space-y-3">
-          <div className="flex items-center justify-between">
+          <div>
             <h3 className="text-[12.5px] font-bold text-slate-800">Ganti Password Mandiri</h3>
-            <button
-              type="button"
-              onClick={() => setShowPass((v) => !v)}
-              className="text-[11px] font-semibold text-[#0F5132] hover:underline cursor-pointer"
-            >
-              {showPass ? 'Sembunyikan' : 'Tampilkan'}
-            </button>
           </div>
 
           <div>
             <label htmlFor="prof-cur-pass" className="block text-[11px] font-semibold text-slate-700 mb-1">
               Password Saat Ini *
             </label>
-            <input
-              id="prof-cur-pass"
-              type={showPass ? 'text' : 'password'}
-              value={passwordSaatIni}
-              onChange={(e) => setPasswordSaatIni(e.target.value)}
-              autoComplete="current-password"
-              required
-              className="w-full h-9.5 px-3 rounded-xl border border-slate-200 bg-slate-50/80 text-xs text-slate-900 focus:bg-white focus:border-[#0F5132] focus:outline-none focus:ring-3 focus:ring-[#0F5132]/15"
-            />
+            <div className="relative">
+              <input
+                id="prof-cur-pass"
+                type={showCurrent ? 'text' : 'password'}
+                value={passwordSaatIni}
+                onChange={(e) => setPasswordSaatIni(e.target.value)}
+                autoComplete="current-password"
+                required
+                className="w-full h-9.5 pl-3 pr-10 rounded-xl border border-slate-200 bg-slate-50/80 text-xs text-slate-900 focus:bg-white focus:border-[#0F5132] focus:outline-none focus:ring-3 focus:ring-[#0F5132]/15"
+              />
+              <button
+                type="button"
+                onClick={() => setShowCurrent((v) => !v)}
+                aria-label={showCurrent ? 'Sembunyikan password' : 'Lihat password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <EyeIcon visible={showCurrent} />
+              </button>
+            </div>
           </div>
 
           <div>
             <label htmlFor="prof-new-pass" className="block text-[11px] font-semibold text-slate-700 mb-1">
               Password Baru (minimal 12 karakter) *
             </label>
-            <input
-              id="prof-new-pass"
-              type={showPass ? 'text' : 'password'}
-              value={passwordBaru}
-              onChange={(e) => setPasswordBaru(e.target.value)}
-              minLength={12}
-              autoComplete="new-password"
-              required
-              className="w-full h-9.5 px-3 rounded-xl border border-slate-200 bg-slate-50/80 text-xs text-slate-900 focus:bg-white focus:border-[#0F5132] focus:outline-none focus:ring-3 focus:ring-[#0F5132]/15"
-            />
+            <div className="relative">
+              <input
+                id="prof-new-pass"
+                type={showNew ? 'text' : 'password'}
+                value={passwordBaru}
+                onChange={(e) => setPasswordBaru(e.target.value)}
+                minLength={12}
+                autoComplete="new-password"
+                required
+                className="w-full h-9.5 pl-3 pr-10 rounded-xl border border-slate-200 bg-slate-50/80 text-xs text-slate-900 focus:bg-white focus:border-[#0F5132] focus:outline-none focus:ring-3 focus:ring-[#0F5132]/15"
+              />
+              <button
+                type="button"
+                onClick={() => setShowNew((v) => !v)}
+                aria-label={showNew ? 'Sembunyikan password' : 'Lihat password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <EyeIcon visible={showNew} />
+              </button>
+            </div>
           </div>
 
           <div>
             <label htmlFor="prof-confirm-pass" className="block text-[11px] font-semibold text-slate-700 mb-1">
               Konfirmasi Password Baru *
             </label>
-            <input
-              id="prof-confirm-pass"
-              type={showPass ? 'text' : 'password'}
-              value={konfirmasi}
-              onChange={(e) => setKonfirmasi(e.target.value)}
-              minLength={12}
-              autoComplete="new-password"
-              required
-              className="w-full h-9.5 px-3 rounded-xl border border-slate-200 bg-slate-50/80 text-xs text-slate-900 focus:bg-white focus:border-[#0F5132] focus:outline-none focus:ring-3 focus:ring-[#0F5132]/15"
-            />
+            <div className="relative">
+              <input
+                id="prof-confirm-pass"
+                type={showConfirm ? 'text' : 'password'}
+                value={konfirmasi}
+                onChange={(e) => setKonfirmasi(e.target.value)}
+                minLength={12}
+                autoComplete="new-password"
+                required
+                className="w-full h-9.5 pl-3 pr-10 rounded-xl border border-slate-200 bg-slate-50/80 text-xs text-slate-900 focus:bg-white focus:border-[#0F5132] focus:outline-none focus:ring-3 focus:ring-[#0F5132]/15"
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirm((v) => !v)}
+                aria-label={showConfirm ? 'Sembunyikan password' : 'Lihat password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <EyeIcon visible={showConfirm} />
+              </button>
+            </div>
           </div>
 
           <div className="flex items-center justify-end gap-2 pt-2">

@@ -144,7 +144,15 @@ function App() {
         })
       }
     } catch (error) {
-      showError(error.message || 'Username atau password salah.', { title: 'Login Gagal' })
+      const errorMessage = error.message || 'Username atau password salah.'
+      setLoginError(errorMessage)
+      let title = 'Login Gagal'
+      if (error.locked || error.code === 'ACCOUNT_LOCKED') {
+        title = 'Akun Terkunci Sementara'
+      } else if (error.code === 'ACCOUNT_INACTIVE') {
+        title = 'Akun Nonaktif'
+      }
+      showError(errorMessage, { title })
     }
   }
 

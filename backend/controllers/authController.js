@@ -20,20 +20,53 @@ async function login(req, res) {
 
     try {
         const user = await penggunaModel.findByUsername(username.trim());
-        if (!user || user.status_akun !== "aktif") {
+        if (!user) {
             return res.status(401).json({ message: "Username atau password tidak sesuai." });
         }
 
+        if (user.status_akun !== "aktif") {
+            return res.status(403).json({
+                code: "ACCOUNT_INACTIVE",
+                message: "Akun Anda sedang nonaktif. Silakan hubungi Superadmin.",
+            });
+        }
+
         if (user.akun_terkunci) {
-            return res.status(401).json({ message: "Username atau password tidak sesuai." });
+            const sisaMenit = Math.max(1, Number(user.sisa_menit_terkunci) || 15);
+            return res.status(423).json({
+                code: "ACCOUNT_LOCKED",
+                locked: true,
+                gagalLogin: Number(user.gagal_login || 5),
+                maxPercobaan: 5,
+                sisaMenit,
+                message: `Akun terkunci sementara karena 5 kali percobaan login gagal. Silakan tunggu ${sisaMenit} menit lagi atau hubungi Superadmin untuk reset password.`,
+            });
         }
 
         const validPassword = await bcrypt.compare(password, user.password_hash)
             || (password !== password.trim() && await bcrypt.compare(password.trim(), user.password_hash));
 
         if (!validPassword) {
-            await penggunaModel.recordLoginFailure(user.id_pengguna);
-            return res.status(401).json({ message: "Username atau password tidak sesuai." });
+            const failure = await penggunaModel.recordLoginFailure(user.id_pengguna);
+            if (failure.terkunci) {
+                return res.status(423).json({
+                    code: "ACCOUNT_LOCKED",
+                    locked: true,
+                    gagalLogin: failure.gagalLogin,
+                    maxPercobaan: 5,
+                    sisaMenit: failure.sisaMenit,
+                    message: `Password salah (percobaan gagal ${failure.gagalLogin} dari 5). Akun Anda dikunci sementara selama ${failure.sisaMenit} menit. Silakan tunggu atau hubungi Superadmin untuk reset password.`,
+                });
+            }
+            const sisaPercobaan = Math.max(0, 5 - failure.gagalLogin);
+            return res.status(401).json({
+                code: "INVALID_PASSWORD",
+                locked: false,
+                gagalLogin: failure.gagalLogin,
+                maxPercobaan: 5,
+                sisaPercobaan,
+                message: `Password salah (percobaan gagal ${failure.gagalLogin} dari 5). Sisa ${sisaPercobaan} percobaan lagi sebelum akun terkunci 15 menit.`,
+            });
         }
 
         await penggunaModel.clearLoginFailures(user.id_pengguna);

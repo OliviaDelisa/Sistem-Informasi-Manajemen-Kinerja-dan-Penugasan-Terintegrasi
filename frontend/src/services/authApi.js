@@ -14,14 +14,21 @@ async function postAuth(path, body, fallbackMessage) {
 
   const payload = await response.json().catch(() => ({}))
   if (!response.ok) {
-    if (payload.message) throw new Error(payload.message)
-    if (response.status === 404) {
-      throw new Error('Endpoint login tidak ditemukan. Periksa alamat API dan pastikan backend berjalan.')
+    let message = payload.message
+    if (!message) {
+      if (response.status === 404) {
+        message = 'Endpoint login tidak ditemukan. Periksa alamat API dan pastikan backend berjalan.'
+      } else if (response.status >= 500) {
+        message = 'Backend gagal memproses login. Periksa terminal backend dan koneksi MySQL.'
+      } else {
+        message = `${fallbackMessage} (HTTP ${response.status}).`
+      }
     }
-    if (response.status >= 500) {
-      throw new Error('Backend gagal memproses login. Periksa terminal backend dan koneksi MySQL.')
-    }
-    throw new Error(`${fallbackMessage} (HTTP ${response.status}).`)
+    const err = new Error(message)
+    err.status = response.status
+    err.code = payload.code || null
+    err.locked = Boolean(payload.locked)
+    throw err
   }
   return payload
 }

@@ -52,18 +52,6 @@ function SidePanel({ title, onClose, children }) {
   )
 }
 
-function ancestorIds(unit, units) {
-  const ancestors = new Set()
-  let parentId = unit.id_induk
-  while (parentId && !ancestors.has(Number(parentId))) {
-    ancestors.add(Number(parentId))
-    const parent = units.find((item) => Number(item.id_unit) === Number(parentId))
-    if (!parent) break
-    parentId = parent.id_induk
-  }
-  return ancestors
-}
-
 export default function PositionManagementPage({ actorId }) {
   const [tab, setTab] = useState(tabs[0])
   const [units, setUnits] = useState([])
@@ -74,7 +62,7 @@ export default function PositionManagementPage({ actorId }) {
   const { showSuccess, showError } = useNotification()
   const [formError, setFormError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [unitForm, setUnitForm] = useState({ namaUnit: '', idInduk: '' })
+  const [unitForm, setUnitForm] = useState({ namaUnit: '' })
   const [positionForm, setPositionForm] = useState({
     namaJabatan: '', untukJenis: 'tendik', idJabatanAtasan: '',
   })
@@ -105,9 +93,7 @@ export default function PositionManagementPage({ actorId }) {
   function openUnitForm(unit = null) {
     setFormError('')
     setEditing(unit)
-    setUnitForm(unit
-      ? { namaUnit: unit.nama_unit, idInduk: unit.id_induk || '' }
-      : { namaUnit: '', idInduk: '' })
+    setUnitForm(unit ? { namaUnit: unit.nama_unit } : { namaUnit: '' })
     setDrawer('unit')
   }
 
@@ -129,7 +115,7 @@ export default function PositionManagementPage({ actorId }) {
     try {
       const payload = {
         namaUnit: unitForm.namaUnit,
-        idInduk: unitForm.idInduk ? Number(unitForm.idInduk) : null,
+        idInduk: null,
       }
       if (editing) await updateUnit(editing.id_unit, payload, actorId)
       else await createUnit(payload, actorId)
@@ -240,11 +226,7 @@ export default function PositionManagementPage({ actorId }) {
     }
   }
 
-  const editedUnit = drawer === 'unit' ? editing : null
   const editedPosition = drawer === 'position' ? editing : null
-  const activeUnits = units.filter((unit) => unit.aktif && (
-    !editedUnit || (unit.id_unit !== editedUnit.id_unit && !ancestorIds(unit, units).has(Number(editedUnit.id_unit)))
-  ))
   const positionName = positionForm.namaJabatan.trim().toLowerCase()
   const presetName = Object.keys(positionParents).find((name) => name.toLowerCase() === positionName)
   const expectedParentNames = presetName ? positionParents[presetName] : null
@@ -294,10 +276,7 @@ export default function PositionManagementPage({ actorId }) {
                 {units.map((unit) => (
                   <tr key={unit.id_unit}>
                     <td>
-                      <span className="org-tree-name" style={{ '--org-depth': ancestorIds(unit, units).size }}>
-                        <strong>{unit.nama_unit}</strong>
-                        {unit.nama_induk && unit.kode_induk !== 'fakultas_fti' && <small>{unit.nama_induk}</small>}
-                      </span>
+                      <strong>{unit.nama_unit}</strong>
                     </td>
                     <td>{unit.akun_aktif}</td>
                     <td><span className={`status-pill ${unit.aktif ? '' : 'danger'}`}>{unit.aktif ? 'Aktif' : 'Nonaktif'}</span></td>
@@ -313,7 +292,7 @@ export default function PositionManagementPage({ actorId }) {
                     </td>
                   </tr>
                 ))}
-                {!units.length && <tr><td className="table-empty" colSpan="4">Belum ada unit kerja. Tambahkan unit induk terlebih dahulu.</td></tr>}
+                {!units.length && <tr><td className="table-empty" colSpan="4">Belum ada unit kerja. Tambahkan unit kerja terlebih dahulu.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -415,11 +394,7 @@ export default function PositionManagementPage({ actorId }) {
         <SidePanel title={editing ? 'Ubah unit kerja' : 'Tambah unit kerja'} onClose={() => setDrawer('')}>
           <form className="management-form" onSubmit={submitUnit}>
             {formError && <p className="org-form-error" role="alert">{formError}</p>}
-            <label>Nama unit<input value={unitForm.namaUnit} onChange={(event) => setUnitForm({ ...unitForm, namaUnit: event.target.value })} required /></label>
-            <label>Unit induk<select value={unitForm.idInduk} onChange={(event) => setUnitForm({ ...unitForm, idInduk: event.target.value })}>
-              <option value="">Unit paling atas (tidak di bawah unit lain)</option>
-              {activeUnits.map((unit) => <option key={unit.id_unit} value={unit.id_unit}>{unit.nama_unit}</option>)}
-            </select><small className="form-hint">Kosongkan hanya untuk unit teratas.</small></label>
+            <label>Nama unit<input value={unitForm.namaUnit} onChange={(event) => setUnitForm({ namaUnit: event.target.value })} required /></label>
             <div className="form-actions"><button type="button" className="outline-button" onClick={() => setDrawer('')}>Batal</button><button className="primary-button" disabled={busy}>{busy ? 'Menyimpan...' : 'Simpan unit'}</button></div>
           </form>
         </SidePanel>
