@@ -193,8 +193,8 @@ Kembalikan hasil hanya dalam format JSON sesuai skema.`;
         new Set(
             [
                 (process.env.GEMINI_OCR_MODEL || "").trim(),
-                "gemini-3.5-flash-lite",
                 "gemini-2.5-flash",
+                "gemini-3.5-flash-lite",
             ].filter(Boolean)
         )
     );
@@ -230,8 +230,13 @@ Kembalikan hasil hanya dalam format JSON sesuai skema.`;
         } catch (err) {
             lastError = err;
             const msg = String(err?.message || "");
-            // Hanya coba model berikutnya bila error 404 / NOT_FOUND
-            if (!msg.includes("404") && !msg.includes("NOT_FOUND")) {
+            const isModelIssue =
+                msg.includes("404") ||
+                msg.includes("NOT_FOUND") ||
+                msg.includes("INVALID_ARGUMENT") ||
+                msg.includes("400");
+            // Coba model cadangan bila model tidak tersedia / invalid
+            if (!isModelIssue) {
                 throw err;
             }
         }

@@ -318,7 +318,8 @@ async function sendPdfFile(res, info) {
     } catch {
         throw httpError(404, "File dokumen tidak ditemukan di penyimpanan.");
     }
-    res.type("application/pdf");
+    res.type(info.sk_mime_type || "application/pdf");
+    res.setHeader("Content-Disposition", `inline; filename="${(info.berkas_nama_asli || "dokumen-sk.pdf").replace(/[\r\n"]/g, "_")}"`);
     res.sendFile(diskPath);
 }
 
@@ -425,7 +426,7 @@ async function responSaya(req, res) {
                     committeeName: row.nama_kegiatan,
                     peran: saya.peran,
                     status,
-                    alasan,
+                    alasan: null,
                 });
             }
         })().catch(() => {});

@@ -9,6 +9,36 @@
  * Level 5: Staff / Tendik -> Pelaksana akhir (Tidak dapat membuat atau mendelegasikan tugas)
  */
 
+const KEPALA_KANTOR_POSITIONS = Object.freeze([
+    "Kepala Kantor Sekretariat",
+    "Kepala Kantor",
+]);
+
+const KASI_POSITIONS = Object.freeze([
+    "Kasi Umum",
+    "Kepala Seksi Keuangan dan Aset",
+    "Kasi Administrasi dan Umum",
+    "Kasi Keuangan dan Aset",
+]);
+
+const TENDIK_POSITIONS = Object.freeze([
+    "Pengadministrasi Persuratan",
+    "Keamanan",
+    "Pengelola Keuangan",
+    "Teknisi Laboratorium",
+    "Pengadministrasi Umum",
+    "Pengelola Informasi Akademik",
+    "Pengadministrasi Akademik Jurusan Sistem Informasi",
+    "Pengadministrasi Akademik Jurusan Sistem Komputer",
+    "Pengolah Data dan Informasi Departemen Informatika",
+    "Pengadministrasi Akademik",
+    "Pengadministrasi Kepegawaian",
+    "Staff U&K FTI Unand",
+    "Staff A&K FTI Unand",
+    "Staf Administrasi dan Umum",
+    "Staf Keuangan dan Aset",
+]);
+
 const ROLE_HIERARCHY = Object.freeze({
     LEVEL_1_DEKAN: Object.freeze({
         level: 1,
@@ -38,9 +68,9 @@ const ROLE_HIERARCHY = Object.freeze({
         allowedTargetLevel: 3,
         allowedTargetRoleKeys: Object.freeze(["kepalaKantor"]),
         allowedTargetDbRoles: Object.freeze(["Kepala Kantor"]),
-        allowedTargetPositions: Object.freeze(["Kepala Kantor"]),
+        allowedTargetPositions: KEPALA_KANTOR_POSITIONS,
         requireDirectSubordinate: false,
-        targetLabel: "Kepala Kantor",
+        targetLabel: "Kepala Kantor Sekretariat",
     }),
     LEVEL_3_KEPALA_KANTOR: Object.freeze({
         level: 3,
@@ -48,18 +78,15 @@ const ROLE_HIERARCHY = Object.freeze({
         roleKey: "kepalaKantor",
         dbRoleName: "Kepala Kantor",
         label: "Level 3 — Kepala Kantor Sekretariat",
-        positions: Object.freeze(["Kepala Kantor"]),
+        positions: KEPALA_KANTOR_POSITIONS,
         canCreateAssignment: true,
         canDelegate: true,
         allowedTargetLevel: 4,
         allowedTargetRoleKeys: Object.freeze(["kasi"]),
         allowedTargetDbRoles: Object.freeze(["Kasi"]),
-        allowedTargetPositions: Object.freeze([
-            "Kasi Administrasi dan Umum",
-            "Kasi Keuangan dan Aset",
-        ]),
+        allowedTargetPositions: KASI_POSITIONS,
         requireDirectSubordinate: false,
-        targetLabel: "Kasi Administrasi & Umum / Kasi Keuangan & Aset",
+        targetLabel: "Kasi Umum / Kepala Seksi Keuangan & Aset",
     }),
     LEVEL_4_KASI: Object.freeze({
         level: 4,
@@ -67,19 +94,13 @@ const ROLE_HIERARCHY = Object.freeze({
         roleKey: "kasi",
         dbRoleName: "Kasi",
         label: "Level 4 — Kepala Seksi (Kasi)",
-        positions: Object.freeze([
-            "Kasi Administrasi dan Umum",
-            "Kasi Keuangan dan Aset",
-        ]),
+        positions: KASI_POSITIONS,
         canCreateAssignment: true,
         canDelegate: true,
         allowedTargetLevel: 5,
         allowedTargetRoleKeys: Object.freeze(["tendik"]),
         allowedTargetDbRoles: Object.freeze(["Tendik"]),
-        allowedTargetPositions: Object.freeze([
-            "Staf Administrasi dan Umum",
-            "Staf Keuangan dan Aset",
-        ]),
+        allowedTargetPositions: TENDIK_POSITIONS,
         requireDirectSubordinate: true,
         targetLabel: "Staff / Tendik Seksi",
     }),
@@ -89,10 +110,7 @@ const ROLE_HIERARCHY = Object.freeze({
         roleKey: "tendik",
         dbRoleName: "Tendik",
         label: "Level 5 — Staff / Tenaga Kependidikan (Tendik)",
-        positions: Object.freeze([
-            "Staf Administrasi dan Umum",
-            "Staf Keuangan dan Aset",
-        ]),
+        positions: TENDIK_POSITIONS,
         canCreateAssignment: false,
         canDelegate: false,
         allowedTargetLevel: null,

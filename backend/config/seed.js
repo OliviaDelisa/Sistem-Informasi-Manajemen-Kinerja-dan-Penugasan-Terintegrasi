@@ -1,3 +1,8 @@
+const {
+    OFFICIAL_TENDIK_POSITIONS,
+    syncOfficialTendik,
+} = require("../scripts/syncTendikFti");
+
 const defaultPasswordHash = "$2b$10$54tXygE7XRyOQqb7iy7LfeMuSEy5oUdtO0SCmuEZNvxx.3G27eXMG";
 const units = [
     { code: "fakultas_fti", name: "Fakultas Teknologi Informasi", parent: null },
@@ -19,6 +24,7 @@ const positions = [
     { name: "Staf Keuangan dan Aset", type: "tendik" },
     { name: "Staf Administrasi dan Umum", type: "tendik" },
     { name: "Staf SDM", type: "tendik" },
+    ...OFFICIAL_TENDIK_POSITIONS,
 ];
 const positionAliases = [
     ["Superadmin", "Staf SDM"],
@@ -304,28 +310,6 @@ async function seedDatabase(connection) {
         ["Dr. Eng. Lusi Susanti, S.T., M.Eng", "dosen", "0015087604", "lusi.susanti@fti.unand.ac.id", "Fakultas Teknologi Informasi", "Dekan", "Dekan / Wakil Dekan", null],
         ["Dr. Eng. Rian Ferdian, M.T.", "dosen", "0016098601", "rian.ferdian@fti.unand.ac.id", "Fakultas Teknologi Informasi", "Wakil Dekan I", "Dekan / Wakil Dekan", "lusi.susanti@fti.unand.ac.id"],
         ["Husnil Kamil, M.T.", "dosen", "0018018202", "husnil.kamil@fti.unand.ac.id", "Fakultas Teknologi Informasi", "Wakil Dekan II", "Dekan / Wakil Dekan", "lusi.susanti@fti.unand.ac.id"],
-
-        // Pejabat Struktural (Kepala Kantor & Kasi)
-        ["Eka Arianti, S.Kom", "tendik", null, "eka.arianti@fti.unand.ac.id", "Kantor FTI", "Kepala Kantor", "Kepala Kantor", "lusi.susanti@fti.unand.ac.id"],
-        ["Yuhendra, S.E., M.M.", "tendik", null, "yuhendra@fti.unand.ac.id", "Kantor FTI", "Kasi Administrasi dan Umum", "Kasi", "eka.arianti@fti.unand.ac.id"],
-        ["Riki Basra, A.Md", "tendik", null, "riki.basra@fti.unand.ac.id", "Kantor FTI", "Kasi Keuangan dan Aset", "Kasi", "eka.arianti@fti.unand.ac.id"],
-
-        // Staf / Tenaga Kependidikan (Tendik) - 15 Orang
-        ["Dewi Herlina, A.Md", "tendik", null, "dewi.herlina@fti.unand.ac.id", "Kantor FTI", "Staf Keuangan dan Aset", "Tendik", "riki.basra@fti.unand.ac.id"],
-        ["Afdal", "tendik", null, "afdal@fti.unand.ac.id", "Kantor FTI", "Staf Administrasi dan Umum", "Tendik", "yuhendra@fti.unand.ac.id"],
-        ["Erizal", "tendik", null, "erizal@fti.unand.ac.id", "Kantor FTI", "Staf Administrasi dan Umum", "Tendik", "yuhendra@fti.unand.ac.id"],
-        ["Sri Madona, S.Kom", "tendik", null, "sri.madona@fti.unand.ac.id", "Kantor FTI", "Staf Administrasi dan Umum", "Tendik", "yuhendra@fti.unand.ac.id"],
-        ["Sri Wahyu Hasni, A.Md", "tendik", null, "sri.wahyu@fti.unand.ac.id", "Kantor FTI", "Staf Administrasi dan Umum", "Tendik", "yuhendra@fti.unand.ac.id"],
-        ["Yogi Pratama Fikri", "tendik", null, "yogi.pratama@fti.unand.ac.id", "Kantor FTI", "Staf Administrasi dan Umum", "Tendik", "yuhendra@fti.unand.ac.id"],
-        ["Zaharman", "tendik", null, "zaharman@fti.unand.ac.id", "Kantor FTI", "Staf Administrasi dan Umum", "Tendik", "yuhendra@fti.unand.ac.id"],
-        ["Miranda Syafitri, S.E.", "tendik", null, "miranda.syafitri@fti.unand.ac.id", "Kantor FTI", "Staf Administrasi dan Umum", "Tendik", "yuhendra@fti.unand.ac.id"],
-        ["Nindy Malisha, S.E.", "tendik", null, "nindy.malisha@fti.unand.ac.id", "Departemen Sistem Informasi", "Staf Administrasi dan Umum", "Tendik", "yuhendra@fti.unand.ac.id"],
-        ["Nur Kumala Sari, S.Kom", "tendik", null, "nur.kumala@fti.unand.ac.id", "Departemen Teknik Komputer", "Staf Administrasi dan Umum", "Tendik", "yuhendra@fti.unand.ac.id"],
-        ["Qadriasih Wina Putri, M.M.", "tendik", null, "qadriasih.wina@fti.unand.ac.id", "Departemen Informatika", "Staf Administrasi dan Umum", "Tendik", "yuhendra@fti.unand.ac.id"],
-        ["Diva Jannatul Makwa, A.Md.T", "tendik", null, "diva.jannatul@fti.unand.ac.id", "Kantor FTI", "Staf Keuangan dan Aset", "Tendik", "riki.basra@fti.unand.ac.id"],
-        ["Khalifatul Amin, A.Md", "tendik", null, "khalifatul.amin@fti.unand.ac.id", "Kantor FTI", "Staf Keuangan dan Aset", "Tendik", "riki.basra@fti.unand.ac.id"],
-        ["Derison", "tendik", null, "derison@fti.unand.ac.id", "Kantor FTI", "Staf Administrasi dan Umum", "Tendik", "yuhendra@fti.unand.ac.id"],
-        ["Zufrial", "tendik", null, "zufrial@fti.unand.ac.id", "Kantor FTI", "Staf Administrasi dan Umum", "Tendik", "yuhendra@fti.unand.ac.id"],
     ];
     const newAccounts = new Set();
     for (const [nama, jenis, nidn, email, unitName, posName, roleName] of defaultAccounts) {
@@ -352,6 +336,9 @@ async function seedDatabase(connection) {
             }
         }
     }
+
+    // Sinkronisasi 19 Tenaga Kependidikan (Tendik) Resmi FTI Universitas Andalas
+    await syncOfficialTendik(connection, { passwordHash: defaultPasswordHash });
 
     // Re-route every pending entry directly from the owner's role to its designated reviewer.
     // This also repairs entries created under the older multi-step approval flow.
@@ -399,13 +386,18 @@ async function seedDatabase(connection) {
          FROM penugasan pg
          INNER JOIN pengguna pemberi ON pemberi.id_pengguna = pg.id_pemberi
          INNER JOIN jabatan jp ON jp.id_jabatan = pemberi.id_jabatan
+         INNER JOIN \`role\` rp ON rp.id_role = pemberi.id_role
          INNER JOIN pengguna penerima ON penerima.id_pengguna = pg.id_penerima
          INNER JOIN jabatan jr ON jr.id_jabatan = penerima.id_jabatan
-         WHERE (jp.nama_jabatan = 'Dekan' AND jr.nama_jabatan NOT IN ('Wakil Dekan I', 'Wakil Dekan II'))
-            OR (jp.nama_jabatan IN ('Wakil Dekan I', 'Wakil Dekan II') AND jr.nama_jabatan <> 'Kepala Kantor')
-            OR (jp.nama_jabatan = 'Kepala Kantor' AND jr.nama_jabatan NOT IN ('Kasi Administrasi dan Umum', 'Kasi Keuangan dan Aset'))
-            OR (jp.nama_jabatan IN ('Kasi Administrasi dan Umum', 'Kasi Keuangan dan Aset') AND jr.nama_jabatan NOT IN ('Staf Administrasi dan Umum', 'Staf Keuangan dan Aset'))
-            OR (jp.nama_jabatan IN ('Staf Administrasi dan Umum', 'Staf Keuangan dan Aset'))`
+         INNER JOIN \`role\` rr ON rr.id_role = penerima.id_role
+         WHERE pg.id_kepanitiaan IS NULL
+           AND (
+             (jp.nama_jabatan = 'Dekan' AND jr.nama_jabatan NOT IN ('Wakil Dekan I', 'Wakil Dekan II'))
+             OR (jp.nama_jabatan IN ('Wakil Dekan I', 'Wakil Dekan II') AND rr.nama_role <> 'Kepala Kantor')
+             OR (rp.nama_role = 'Kepala Kantor' AND rr.nama_role <> 'Kasi')
+             OR (rp.nama_role = 'Kasi' AND rr.nama_role <> 'Tendik')
+             OR (rp.nama_role = 'Tendik')
+           )`
     );
     if (Number(skipLevelCheck.cnt) > 0) {
         await connection.execute("DELETE FROM audit_trail WHERE objek_diubah = 'PENUGASAN'");
@@ -427,7 +419,7 @@ async function seedDatabase(connection) {
         const idWadek1 = await getUserId("rian.ferdian@fti.unand.ac.id");
         const idWadek2 = await getUserId("husnil.kamil@fti.unand.ac.id");
         const idKaKantor = await getUserId("eka.arianti@fti.unand.ac.id");
-        const idKasiKeu = await getUserId("riki.basra@fti.unand.ac.id");
+        const idKasiKeu = await getUserId("widya.astuti@fti.unand.ac.id");
         const idKasiAdm = await getUserId("yuhendra@fti.unand.ac.id");
         const idTendikDewi = await getUserId("dewi.herlina@fti.unand.ac.id");
         const idTendikDiva = await getUserId("diva.jannatul@fti.unand.ac.id");
@@ -482,7 +474,7 @@ async function seedDatabase(connection) {
                 [p1, idWadek2, p1, idKaKantor, p1, idKaKantor]
             );
 
-            // 2. [Level 2 -> Level 3] Delegasi dari Kepala Kantor (Eka Arianti, S.Kom) ke Kasi Keuangan & Aset (Riki Basra, A.Md)
+            // 2. [Level 2 -> Level 3] Delegasi dari Kepala Kantor (Eka Arianti, S.Kom) ke Kasi Keuangan & Aset (Widya Astuti, SE., M.Si)
             const [res2] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, id_penugasan_asal, deskripsi, prioritas, tenggat, status, persen_progres, catatan_progres, alasan_delegasi, tgl_penugasan)
                  VALUES (?, ?, ?, ?, 'Tinggi', '2026-11-25', 'Dikerjakan', 70, 'Verifikasi SPJ belanja modal dan barang sudah mencapai 70%.', 'Mohon segera siapkan kertas kerja rincian realisasi anggaran Seksi Keuangan & Aset.', '2026-11-11')`,
@@ -502,13 +494,13 @@ async function seedDatabase(connection) {
             await connection.execute(
                 `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
                  VALUES
-                 (?, ?, NULL, 'Ditugaskan', 0, 'Delegasi penugasan dari Kepala Kantor (Eka Arianti, S.Kom) kepada Kasi Keuangan dan Aset (Riki Basra, A.Md) [Level 2 → Level 3]', '2026-11-11 10:00:00'),
-                 (?, ?, 'Ditugaskan', 'Diterima', 0, 'Delegasi diterima oleh Kasi Keuangan dan Aset (Riki Basra, A.Md)', '2026-11-11 11:00:00'),
+                 (?, ?, NULL, 'Ditugaskan', 0, 'Delegasi penugasan dari Kepala Kantor (Eka Arianti, S.Kom) kepada Kasi Keuangan dan Aset (Widya Astuti, SE., M.Si) [Level 2 → Level 3]', '2026-11-11 10:00:00'),
+                 (?, ?, 'Ditugaskan', 'Diterima', 0, 'Delegasi diterima oleh Kasi Keuangan dan Aset (Widya Astuti, SE., M.Si)', '2026-11-11 11:00:00'),
                  (?, ?, 'Diterima', 'Dikerjakan', 70, 'Verifikasi SPJ belanja modal dan barang sudah mencapai 70%.', '2026-11-14 15:10:00')`,
                 [p2, idKaKantor, p2, idKasiKeu, p2, idKasiKeu]
             );
 
-            // 3. [Level 3 -> Level 4] Sub-delegasi dari Kasi Keuangan (Riki Basra, A.Md) ke Staff/Tendik (Dewi Herlina, A.Md)
+            // 3. [Level 3 -> Level 4] Sub-delegasi dari Kasi Keuangan (Widya Astuti, SE., M.Si) ke Staff/Tendik (Dewi Herlina, A.Md)
             const [res3] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, id_penugasan_asal, deskripsi, prioritas, tenggat, status, persen_progres, catatan_progres, alasan_delegasi, tgl_penugasan)
                  VALUES (?, ?, ?, ?, 'Tinggi', '2026-11-23', 'Dikerjakan', 80, 'Telah memeriksa 32 dari 40 berkas kuitansi perjalanan dinas.', 'Lakukan pengecekan bukti pengeluaran riil dan kelengkapan kuitansi SPJ.', '2026-11-12')`,
@@ -528,13 +520,13 @@ async function seedDatabase(connection) {
             await connection.execute(
                 `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
                  VALUES
-                 (?, ?, NULL, 'Ditugaskan', 0, 'Delegasi dari Kasi Keuangan dan Aset (Riki Basra, A.Md) kepada Pengelola Keuangan (Dewi Herlina, A.Md) [Level 3 → Level 4]', '2026-11-12 09:00:00'),
+                 (?, ?, NULL, 'Ditugaskan', 0, 'Delegasi dari Kasi Keuangan dan Aset (Widya Astuti, SE., M.Si) kepada Pengelola Keuangan (Dewi Herlina, A.Md) [Level 3 → Level 4]', '2026-11-12 09:00:00'),
                  (?, ?, 'Ditugaskan', 'Diterima', 0, 'Tugas diterima oleh Dewi Herlina, A.Md (Pelaksana Akhir Level 4)', '2026-11-12 09:45:00'),
                  (?, ?, 'Diterima', 'Dikerjakan', 80, 'Telah memeriksa 32 dari 40 berkas kuitansi perjalanan dinas.', '2026-11-15 16:00:00')`,
                 [p3, idKasiKeu, p3, idTendikDewi, p3, idTendikDewi]
             );
 
-            // 4. [Level 1 -> Level 2] Tugas dari Wakil Dekan II (Husnil Kamil, M.T.) ke Kepala Kantor (Eka Arianti, S.Kom), lalu didelegasikan [Level 2 -> Level 3] ke Kasi Keuangan & Aset (Riki Basra, A.Md)
+            // 4. [Level 1 -> Level 2] Tugas dari Wakil Dekan II (Husnil Kamil, M.T.) ke Kepala Kantor (Eka Arianti, S.Kom), lalu didelegasikan [Level 2 -> Level 3] ke Kasi Keuangan & Aset (Widya Astuti, SE., M.Si)
             const [res4] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, deskripsi, prioritas, tenggat, status, persen_progres, catatan_progres, tgl_penugasan)
                  VALUES (?, ?, ?, 'Tinggi', '2026-11-26', 'Diterima', 20, 'Telah diterima oleh Kepala Kantor dan didelegasikan ke Kasi Keuangan dan Aset.', '2026-11-16')`,
@@ -554,7 +546,7 @@ async function seedDatabase(connection) {
                 [p4, idWadek2, p4, idKaKantor]
             );
 
-            // 5. [Level 2 -> Level 3] Delegasi Tugas #4 dari Kepala Kantor (Eka Arianti, S.Kom) ke Kasi Keuangan & Aset (Riki Basra, A.Md)
+            // 5. [Level 2 -> Level 3] Delegasi Tugas #4 dari Kepala Kantor (Eka Arianti, S.Kom) ke Kasi Keuangan & Aset (Widya Astuti, SE., M.Si)
             const [res5] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, id_penugasan_asal, deskripsi, prioritas, tenggat, status, persen_progres, alasan_delegasi, tgl_penugasan)
                  VALUES (?, ?, ?, ?, 'Tinggi', '2026-11-25', 'Ditugaskan', 0, 'Lakukan rekonsiliasi data aset laboratorium bersama teknisi lab di seksi Anda.', '2026-11-16')`,
@@ -568,7 +560,7 @@ async function seedDatabase(connection) {
             );
             await connection.execute(
                 `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
-                 VALUES (?, ?, NULL, 'Ditugaskan', 0, 'Delegasi dari Kepala Kantor (Eka Arianti, S.Kom) kepada Kasi Keuangan dan Aset (Riki Basra, A.Md) [Level 2 → Level 3]', '2026-11-16 10:45:00')`,
+                 VALUES (?, ?, NULL, 'Ditugaskan', 0, 'Delegasi dari Kepala Kantor (Eka Arianti, S.Kom) kepada Kasi Keuangan dan Aset (Widya Astuti, SE., M.Si) [Level 2 → Level 3]', '2026-11-16 10:45:00')`,
                 [p5, idKaKantor]
             );
 
@@ -596,7 +588,7 @@ async function seedDatabase(connection) {
                 [res7.insertId, idWadek1]
             );
 
-            // 8. [Level 3 -> Level 4] Tugas Baru dari Kasi Keuangan & Aset (Riki Basra, A.Md) ke Staff/Tendik (Dewi Herlina, A.Md)
+            // 8. [Level 3 -> Level 4] Tugas Baru dari Kasi Keuangan & Aset (Widya Astuti, SE., M.Si) ke Staff/Tendik (Dewi Herlina, A.Md)
             const [res8] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, deskripsi, prioritas, tenggat, status, persen_progres, tgl_penugasan)
                  VALUES (?, ?, ?, 'Sedang', '2026-11-27', 'Ditugaskan', 0, '2026-11-17')`,
@@ -604,11 +596,11 @@ async function seedDatabase(connection) {
             );
             await connection.execute(
                 `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
-                 VALUES (?, ?, NULL, 'Ditugaskan', 0, 'Penugasan dibuat oleh Kasi Keuangan dan Aset (Riki Basra, A.Md) kepada Dewi Herlina, A.Md [Level 3 → Level 4]', '2026-11-17 13:20:00')`,
+                 VALUES (?, ?, NULL, 'Ditugaskan', 0, 'Penugasan dibuat oleh Kasi Keuangan dan Aset (Widya Astuti, SE., M.Si) kepada Dewi Herlina, A.Md [Level 3 → Level 4]', '2026-11-17 13:20:00')`,
                 [res8.insertId, idKasiKeu]
             );
 
-            // 9. [Level 3 -> Level 4] Tugas Selesai dari Kasi Keuangan & Aset (Riki Basra, A.Md) ke Diva Jannatul Makwa, A.Md.T
+            // 9. [Level 3 -> Level 4] Tugas Selesai dari Kasi Keuangan & Aset (Widya Astuti, SE., M.Si) ke Diva Jannatul Makwa, A.Md.T
             const [res9] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, deskripsi, prioritas, tenggat, status, persen_progres, catatan_progres, tgl_penugasan, tgl_selesai)
                  VALUES (?, ?, ?, 'Rendah', '2026-11-14', 'Selesai', 100, 'Seluruh daftar inventaris ruangan dan laboratorium telah diperbarui dan diserahkan ke Kasi.', '2026-11-05', '2026-11-13')`,
@@ -622,7 +614,7 @@ async function seedDatabase(connection) {
             await connection.execute(
                 `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
                  VALUES
-                 (?, ?, NULL, 'Ditugaskan', 0, 'Penugasan dibuat oleh Kasi Keuangan dan Aset (Riki Basra, A.Md) [Level 3 → Level 4]', '2026-11-05 09:00:00'),
+                 (?, ?, NULL, 'Ditugaskan', 0, 'Penugasan dibuat oleh Kasi Keuangan dan Aset (Widya Astuti, SE., M.Si) [Level 3 → Level 4]', '2026-11-05 09:00:00'),
                  (?, ?, 'Ditugaskan', 'Diterima', 0, 'Diterima oleh Diva Jannatul Makwa, A.Md.T', '2026-11-05 10:00:00'),
                  (?, ?, 'Diterima', 'Selesai', 100, 'Seluruh daftar inventaris ruangan dan laboratorium telah diperbarui dan diserahkan ke Kasi.', '2026-11-13 16:30:00')`,
                 [res9.insertId, idKasiKeu, res9.insertId, idTendikDiva, res9.insertId, idTendikDiva]

@@ -4,6 +4,7 @@ import {
   getRoleDefinition,
 } from './roleConfig';
 import AssignmentRecommendation from './AssignmentRecommendation';
+import { fetchCalonPenerima } from '../services/penugasanApi';
 
 export default function CreateAssignmentModal({
   isOpen,
@@ -20,18 +21,44 @@ export default function CreateAssignmentModal({
   const [attachmentFile, setAttachmentFile] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [rejectedUserIds, setRejectedUserIds] = useState([]);
 
   const userDef = useMemo(() => getRoleDefinition(currentUser), [currentUser]);
   const isKasi = userDef?.roleKey === 'kasi' || userDef?.code === 'LEVEL_4_KASI';
-  const filteredSubordinates = useMemo(
-    () => (currentUser ? filterAllowedTargets(currentUser, subordinates) : subordinates),
-    [currentUser, subordinates]
-  );
+  const filteredSubordinates = useMemo(() => {
+    const base = currentUser ? filterAllowedTargets(currentUser, subordinates) : subordinates;
+    if (!editData || rejectedUserIds.length === 0) return base;
+    const blocked = new Set(rejectedUserIds.map(Number));
+    return base.filter((sub) => !blocked.has(Number(sub.id_pengguna)));
+  }, [currentUser, subordinates, editData, rejectedUserIds]);
+
+  useEffect(() => {
+    let active = true;
+    const actorId = currentUser?.id ?? currentUser?.id_pengguna;
+    if (isOpen && editData?.id_penugasan && actorId) {
+      fetchCalonPenerima(editData.id_penugasan, actorId)
+        .then((res) => {
+          if (active) setRejectedUserIds(res.rejected_user_ids || []);
+        })
+        .catch(() => {
+          if (active) setRejectedUserIds([]);
+        });
+    } else {
+      setRejectedUserIds([]);
+    }
+    return () => {
+      active = false;
+    };
+  }, [isOpen, editData?.id_penugasan, currentUser]);
 
   useEffect(() => {
     setErrorMsg('');
     if (editData) {
-      setIdPenerima(String(editData.id_penerima || ''));
+      const blocked = new Set(rejectedUserIds.map(Number));
+      const initialReceiver = editData.id_penerima && !blocked.has(Number(editData.id_penerima))
+        ? String(editData.id_penerima)
+        : '';
+      setIdPenerima(initialReceiver);
       setPrioritas(editData.prioritas || 'Sedang');
       setTenggat(String(editData.tenggat_kalender ?? editData.tenggat ?? '').slice(0, 10));
       setDeskripsi(editData.deskripsi || '');
@@ -42,7 +69,7 @@ export default function CreateAssignmentModal({
       setDeskripsi('');
     }
     setAttachmentFile(null);
-  }, [editData, filteredSubordinates, isOpen]);
+  }, [editData, filteredSubordinates, rejectedUserIds, isOpen]);
 
   if (!isOpen) return null;
 

@@ -20,7 +20,6 @@ import KepanitiaanPage from './pages/KepanitiaanPage'
 import KepanitiaanSaya from './pages/KepanitiaanSaya'
 import DashboardKinerjaPage from './pages/DashboardKinerjaPage'
 import RekapKinerjaPage from './pages/RekapKinerjaPage'
-import DisiplinPage from './pages/DisiplinPage'
 import CatatanDisiplinPage from './pages/CatatanDisiplinPage'
 import AuditTrailPage from './pages/AuditTrailPage'
 import ValidasiLogbookKepanitiaanPage from './pages/ValidasiLogbookKepanitiaanPage'
@@ -119,7 +118,8 @@ function App() {
       setSelectedRiwayatId(null)
 
       const wantsCatatanDisiplin =
-        typeof window !== 'undefined' && window.location.pathname === '/catatan-disiplin'
+        typeof window !== 'undefined' &&
+        (window.location.pathname === '/catatan-disiplin' || window.location.pathname === '/disiplin')
 
       if (loggedInUser.roleKey === 'dekan' && wantsCatatanDisiplin) {
         setActiveMenu('catatan-disiplin')
@@ -249,16 +249,14 @@ function App() {
           {activeMenu === 'rekap' && user.roleKey !== 'dosen' && (
             <RekapKinerjaPage user={user} />
           )}
-          {activeMenu === 'disiplin' && user.roleKey === 'kepalaKantor' && (
-            <DisiplinPage user={user} />
-          )}
           {activeMenu === 'catatan-disiplin' && user.roleKey === 'dekan' && (
             <CatatanDisiplinPage user={user} />
           )}
           {(
             (user.roleKey === 'dosen' && !['kepanitiaan', 'validasi-kepanitiaan'].includes(activeMenu)) ||
             (user.roleKey === 'dekan' && activeMenu === 'validasi-kepanitiaan') ||
-            (!['dashboard', 'penugasan', 'penugasan-masuk', 'riwayat', 'logbook', 'validasi-kepanitiaan', 'rekap', 'disiplin', 'catatan-disiplin'].includes(activeMenu) && !showKepanitiaanDekan && !showKepanitiaanSaya)
+            (user.roleKey !== 'dekan' && activeMenu === 'catatan-disiplin') ||
+            (!['dashboard', 'penugasan', 'penugasan-masuk', 'riwayat', 'logbook', 'validasi-kepanitiaan', 'rekap', 'catatan-disiplin'].includes(activeMenu) && !showKepanitiaanDekan && !showKepanitiaanSaya)
           ) && (
             <div className="p-12 flex flex-col items-center justify-center min-h-[360px] text-center">
               <h2 className="text-lg font-bold text-slate-900">

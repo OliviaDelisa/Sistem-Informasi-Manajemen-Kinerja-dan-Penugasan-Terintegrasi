@@ -177,8 +177,8 @@ export default function LoginPage({ onLogin, error }) {
     { role: 'Superadmin', name: 'Superadmin FTI', user: 'superadmin@fti.unand.ac.id' },
     { role: 'Dekan', name: 'Lusi Susanti', user: 'lusi.susanti@fti.unand.ac.id' },
     { role: 'Ka. Kantor', name: 'Eka Arianti', user: 'eka.arianti@fti.unand.ac.id' },
-    { role: 'Kasi Keu', name: 'Riki Basra', user: 'riki.basra@fti.unand.ac.id' },
-    { role: 'Kasi Adm', name: 'Yuhendra', user: 'yuhendra@fti.unand.ac.id' },
+    { role: 'Kasi Keu', name: 'Widya Astuti', user: 'widya.astuti@fti.unand.ac.id' },
+    { role: 'Kasi Umum', name: 'Yuhendra', user: 'yuhendra@fti.unand.ac.id' },
     { role: 'Tendik', name: 'Dewi Herlina', user: 'dewi.herlina@fti.unand.ac.id' },
   ]
 

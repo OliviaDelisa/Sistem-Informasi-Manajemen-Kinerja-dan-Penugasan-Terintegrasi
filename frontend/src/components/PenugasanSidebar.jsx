@@ -20,7 +20,6 @@ const MENU_BY_ROLE = {
     { id: 'validasi-kepanitiaan', label: 'Logbook Kepanitiaan', icon: 'check-badge' },
     { id: 'logbook', label: 'Logbook Kegiatan', icon: 'book' },
     { id: 'rekap', label: 'Rekap Kinerja', icon: 'bar-chart' },
-    { id: 'disiplin', label: 'Catatan Disiplin', icon: 'alert' },
   ],
   kasi: [
     { id: 'dashboard', label: 'Dashboard', icon: 'grid' },

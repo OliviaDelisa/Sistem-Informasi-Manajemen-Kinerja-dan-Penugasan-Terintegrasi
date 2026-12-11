@@ -109,9 +109,9 @@ router.patch("/penugasan/:id/progress", authenticate, penugasanController.update
 
 // UC-09, FR-05 (#88) & FR-04 (#42): Melihat Riwayat Penugasan, Detail & Timeline Lini Masa Utuh
 router.get("/riwayat-penugasan", authenticate, penugasanController.listRiwayatPenugasan);
-router.get("/riwayat-penugasan/:id", penugasanController.getDetailRiwayatPenugasan);
-router.get("/penugasan/:id/timeline", penugasanController.getDetailRiwayatPenugasan);
-router.get("/penugasan/:id/detail", penugasanController.getDetailRiwayatPenugasan);
+router.get("/riwayat-penugasan/:id", authenticate, penugasanController.getDetailRiwayatPenugasan);
+router.get("/penugasan/:id/timeline", authenticate, penugasanController.getDetailRiwayatPenugasan);
+router.get("/penugasan/:id/detail", authenticate, penugasanController.getDetailRiwayatPenugasan);
 
 // Notifikasi Penugasan, Penolakan (1-Level Up), & Pembaruan Progres
 router.get("/notifikasi", penugasanController.listNotifikasi);

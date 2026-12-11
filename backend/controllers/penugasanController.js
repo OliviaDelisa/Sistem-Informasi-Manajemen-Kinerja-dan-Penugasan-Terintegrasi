@@ -669,6 +669,15 @@ async function updatePenugasan(req, res) {
 
         // Jika tugas sebelumnya berstatus Ditolak dan diubah/dialihkan ke penerima baru, kembalikan status menjadi Ditugaskan
         const wasRejected = existing.status === "Ditolak";
+        if (wasRejected || Number(id_penerima) !== Number(existing.id_penerima)) {
+            const rejectedIds = await getRejectedUserIdsForTask(connection, id_penugasan);
+            if (rejectedIds.includes(Number(id_penerima))) {
+                await connection.rollback();
+                return res.status(400).json({
+                    message: "Penerima yang dipilih sebelumnya telah menolak penugasan ini. Silakan pilih bawahan lain."
+                });
+            }
+        }
         const newStatus = wasRejected ? "Ditugaskan" : existing.status;
 
         await connection.execute(

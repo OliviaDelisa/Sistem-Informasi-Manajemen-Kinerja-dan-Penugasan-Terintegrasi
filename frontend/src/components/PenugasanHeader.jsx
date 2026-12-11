@@ -16,7 +16,6 @@ const MENU_TITLES = {
   kepanitiaan: 'Kepanitiaan',
   'validasi-kepanitiaan': 'Validasi Logbook Kepanitiaan',
   rekap: 'Rekap Kinerja',
-  disiplin: 'Catatan Disiplin',
   'catatan-disiplin': 'Catatan Disiplin Pegawai',
 };
 
