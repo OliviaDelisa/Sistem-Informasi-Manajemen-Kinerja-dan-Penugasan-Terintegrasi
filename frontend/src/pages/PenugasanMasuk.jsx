@@ -186,7 +186,7 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
 
   const handleDismissNotif = async (idNotifikasi) => {
     try {
-      await markNotifikasiReadApi(idNotifikasi);
+      await markNotifikasiReadApi(idNotifikasi, user?.id);
       await loadData();
     } catch (err) {
       console.error(err);

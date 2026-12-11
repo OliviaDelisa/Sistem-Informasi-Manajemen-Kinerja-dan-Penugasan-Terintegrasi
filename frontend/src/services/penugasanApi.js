@@ -245,10 +245,10 @@ export async function fetchNotifikasi(userId) {
   return parseResponse(res, "Gagal memuat notifikasi.");
 }
 
-export async function markNotifikasiReadApi(idNotifikasi) {
+export async function markNotifikasiReadApi(idNotifikasi, userId = null) {
   const res = await fetch(`${API_BASE_URL}/notifikasi/${idNotifikasi}/baca`, {
     method: "PATCH",
-    headers: { "Content-Type": "application/json" }
+    headers: buildHeaders(userId, true)
   });
   return parseResponse(res, "Gagal menandai notifikasi.");
 }

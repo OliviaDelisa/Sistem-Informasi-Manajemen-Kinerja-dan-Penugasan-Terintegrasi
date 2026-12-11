@@ -114,8 +114,8 @@ router.get("/penugasan/:id/timeline", authenticate, penugasanController.getDetai
 router.get("/penugasan/:id/detail", authenticate, penugasanController.getDetailRiwayatPenugasan);
 
 // Notifikasi Penugasan, Penolakan (1-Level Up), & Pembaruan Progres
-router.get("/notifikasi", penugasanController.listNotifikasi);
-router.patch("/notifikasi/baca-semua", penugasanController.markAllNotifikasiRead);
-router.patch("/notifikasi/:id/baca", penugasanController.markNotifikasiRead);
+router.get("/notifikasi", authenticate, penugasanController.listNotifikasi);
+router.patch("/notifikasi/baca-semua", authenticate, penugasanController.markAllNotifikasiRead);
+router.patch("/notifikasi/:id/baca", authenticate, penugasanController.markNotifikasiRead);
 
 module.exports = router;

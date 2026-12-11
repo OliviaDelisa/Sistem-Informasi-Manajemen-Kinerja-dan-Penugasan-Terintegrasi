@@ -846,7 +846,7 @@ async function delegatePenugasan(req, res) {
         await connection.beginTransaction();
 
         const [[targetTask]] = await connection.execute(
-            "SELECT * FROM penugasan WHERE id_penugasan = ? LIMIT 1",
+            "SELECT * FROM penugasan WHERE id_penugasan = ? LIMIT 1 FOR UPDATE",
             [id_penugasan]
         );
         if (!targetTask) {
@@ -882,7 +882,8 @@ async function delegatePenugasan(req, res) {
             `SELECT c.*, p.nama AS nama_penerima
              FROM penugasan c
              LEFT JOIN pengguna p ON p.id_pengguna = c.id_penerima
-             WHERE c.id_penugasan_asal = ?`,
+             WHERE c.id_penugasan_asal = ?
+             FOR UPDATE`,
             [id_penugasan]
         );
 
@@ -1647,6 +1648,31 @@ async function getDetailRiwayatPenugasan(req, res) {
         const { chainIds } = await getChainTaskIds(connection, id_penugasan);
         const placeholders = chainIds.map(() => "?").join(", ");
 
+        // Proteksi IDOR: hanya Superadmin, Dekan (Level 1), atau pihak yang terlibat dalam rantai delegasi yang berhak melihat detail/timeline
+        const requesterId = Number(req.user?.id_pengguna || req.headers["x-user-id"] || req.query.userId);
+        const requester = requesterId ? await getUserInfo(connection, requesterId) : null;
+        if (!requester) {
+            return res.status(401).json({ message: "Sesi pengguna tidak valid." });
+        }
+        const requesterLevel = getHierarchyLevel(requester);
+        let canViewChain = requesterLevel === 1 || requester.nama_role === "Superadmin";
+        if (!canViewChain) {
+            const [chainAuthRows] = await connection.execute(
+                `SELECT id_pemberi, id_penerima FROM penugasan WHERE id_penugasan IN (${placeholders})`,
+                chainIds
+            );
+            canViewChain = chainAuthRows.some(
+                (r) =>
+                    Number(r.id_pemberi) === Number(requester.id_pengguna) ||
+                    Number(r.id_penerima) === Number(requester.id_pengguna)
+            );
+        }
+        if (!canViewChain) {
+            return res.status(403).json({
+                message: "Anda tidak memiliki izin untuk melihat detail atau lini masa penugasan ini."
+            });
+        }
+
         // Ambil seluruh riwayat kronologis lintas level delegasi (FR-05 #88)
         const [riwayat] = await connection.execute(
             `SELECT rp.*, u.nama AS nama_pengguna, j.nama_jabatan,
@@ -1753,11 +1779,11 @@ async function getDetailRiwayatPenugasan(req, res) {
     }
 }
 
-// GET /api/notifikasi?userId=...
+// GET /api/notifikasi
 async function listNotifikasi(req, res) {
-    const userId = Number(req.query.userId || req.headers["x-user-id"]);
+    const userId = Number(req.user?.id_pengguna || req.headers["x-user-id"]);
     if (!userId) {
-        return res.json({ data: [], unreadCount: 0 });
+        return res.status(401).json({ message: "Autentikasi diperlukan." });
     }
     const connection = await db.getConnection();
     try {
@@ -1789,11 +1815,15 @@ async function listNotifikasi(req, res) {
 // PATCH /api/notifikasi/:id/baca
 async function markNotifikasiRead(req, res) {
     const id_notifikasi = Number(req.params.id);
+    const userId = Number(req.user?.id_pengguna || req.headers["x-user-id"]);
+    if (!userId) {
+        return res.status(401).json({ message: "Autentikasi diperlukan." });
+    }
     const connection = await db.getConnection();
     try {
         await connection.execute(
-            "UPDATE notifikasi SET sudah_dibaca = TRUE WHERE id_notifikasi = ?",
-            [id_notifikasi]
+            "UPDATE notifikasi SET sudah_dibaca = TRUE WHERE id_notifikasi = ? AND id_penerima = ?",
+            [id_notifikasi, userId]
         );
         return res.json({ message: "Notifikasi ditandai sudah dibaca." });
     } catch (error) {
@@ -1806,9 +1836,9 @@ async function markNotifikasiRead(req, res) {
 
 // PATCH /api/notifikasi/baca-semua
 async function markAllNotifikasiRead(req, res) {
-    const userId = Number(req.body.userId || req.query.userId || req.headers["x-user-id"]);
+    const userId = Number(req.user?.id_pengguna || req.headers["x-user-id"]);
     if (!userId) {
-        return res.status(400).json({ message: "ID pengguna wajib diisi." });
+        return res.status(401).json({ message: "Autentikasi diperlukan." });
     }
     const connection = await db.getConnection();
     try {

@@ -62,7 +62,7 @@ export default function PenugasanHeader({
   const handleMarkRead = async (notif) => {
     try {
       if (!notif.sudah_dibaca) {
-        await markNotifikasiReadApi(notif.id_notifikasi);
+        await markNotifikasiReadApi(notif.id_notifikasi, user?.id);
         await loadNotifications();
       }
       if (notif.id_penugasan && onOpenRiwayatDetail) {
