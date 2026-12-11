@@ -13,6 +13,7 @@ import {
   updateTupoksi,
   updateUnit,
 } from '../services/managementApi'
+import { downloadTupoksiPdf } from '../services/hierarchyApi'
 import './organization.css'
 
 const tabs = ['Unit Kerja', 'Jabatan', 'Tupoksi']
@@ -69,6 +70,22 @@ export default function PositionManagementPage({ actorId }) {
   const [newTupoksi, setNewTupoksi] = useState('')
   const [editingTupoksiId, setEditingTupoksiId] = useState(null)
   const [editingTupoksiText, setEditingTupoksiText] = useState('')
+  const [downloadingPdfKey, setDownloadingPdfKey] = useState('')
+
+  async function handleExportPdf(jabatanId = null, label = '') {
+    const key = jabatanId ? `jab-${jabatanId}` : 'all'
+    if (downloadingPdfKey) return
+    setDownloadingPdfKey(key)
+    try {
+      const safeLabel = label ? label.replace(/[^a-zA-Z0-9]+/g, '_') : 'Semua_Jabatan'
+      await downloadTupoksiPdf(actorId, jabatanId, `Tupoksi_FTI_Unand_${safeLabel}.pdf`)
+      showSuccess('Dokumen PDF Tupoksi berhasil diunduh.')
+    } catch (err) {
+      showError(err.message || 'Gagal mengunduh PDF Tupoksi.')
+    } finally {
+      setDownloadingPdfKey('')
+    }
+  }
 
   const loadData = useCallback(async () => {
     const [unitPayload, positionPayload] = await Promise.all([getUnits(), getPositions()])
@@ -245,8 +262,16 @@ export default function PositionManagementPage({ actorId }) {
 
   return (
     <section className="page-section organization-page">
-      <div className="page-heading">
+      <div className="page-heading" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
         <h1>Jabatan, Unit Kerja &amp; Tupoksi</h1>
+        <button
+          type="button"
+          className="outline-button"
+          disabled={Boolean(downloadingPdfKey)}
+          onClick={() => handleExportPdf(null, 'Semua_Jabatan')}
+        >
+          {downloadingPdfKey === 'all' ? 'Menyiapkan PDF...' : '📄 Unduh Semua Tupoksi (PDF)'}
+        </button>
       </div>
 
 
@@ -318,6 +343,14 @@ export default function PositionManagementPage({ actorId }) {
                       : <small>—</small>}</td>
                     <td>{position.akun_aktif}</td>
                     <td className="table-actions">
+                      <button
+                        type="button"
+                        className="table-action"
+                        disabled={Boolean(downloadingPdfKey)}
+                        onClick={() => handleExportPdf(position.id_jabatan, position.nama_jabatan)}
+                      >
+                        {downloadingPdfKey === `jab-${position.id_jabatan}` ? 'Mengunduh...' : 'Unduh PDF'}
+                      </button>
                       <button type="button" className="table-action" onClick={() => openPositionForm(position)}>Ubah</button>
                       <details className="org-actions-menu">
                         <summary aria-label={`Menu aksi ${position.nama_jabatan}`} title="Aksi lainnya">⋯</summary>

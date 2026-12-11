@@ -3,6 +3,7 @@ import {
   fetchDetailRiwayatPenugasan,
 } from '../services/penugasanApi';
 import AttachmentButton from './AttachmentButton';
+import { getPriorityMeta } from './priorityConfig';
 
 const BULAN_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
@@ -113,9 +114,19 @@ export default function AssignmentDetailModal({
               {/* Ringkasan Umum */}
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${getTimelineStatusClass(task.status)}`}>
-                    {task.status}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${getTimelineStatusClass(task.status)}`}>
+                      {task.status}
+                    </span>
+                    <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${getPriorityMeta(task.priority ?? task.prioritas).badgeClass}`}>
+                      Prioritas: {getPriorityMeta(task.priority ?? task.prioritas).fullLabel}
+                    </span>
+                    {Boolean(task.is_bypass) && (
+                      <span className="px-2.5 py-0.5 rounded-full border text-[11px] font-bold bg-amber-100 text-amber-900 border-amber-300">
+                        ⚡ Bypass / Eskalasi
+                      </span>
+                    )}
+                  </div>
                   <span className="text-xs font-extrabold text-[#0F5132]">
                     Progres Saat Ini: {task.persen_progres || 0}%
                   </span>
@@ -124,6 +135,20 @@ export default function AssignmentDetailModal({
                 <p className="text-sm font-bold text-slate-900 leading-relaxed">
                   {task.deskripsi}
                 </p>
+
+                {task.konsideran && (
+                  <div className="p-3 rounded-lg bg-white border border-slate-200 text-xs">
+                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Catatan Konsideran</span>
+                    <p className="text-slate-700 mt-1 whitespace-pre-line leading-relaxed">{task.konsideran}</p>
+                  </div>
+                )}
+
+                {Boolean(task.is_bypass) && task.bypass_reason && (
+                  <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs">
+                    <span className="text-[10px] font-bold text-amber-800 uppercase tracking-wider">Alasan Bypass / Eskalasi (Kepala Kantor Berhalangan)</span>
+                    <p className="text-amber-950 mt-1 leading-relaxed">{task.bypass_reason}</p>
+                  </div>
+                )}
 
                 <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
                   <div

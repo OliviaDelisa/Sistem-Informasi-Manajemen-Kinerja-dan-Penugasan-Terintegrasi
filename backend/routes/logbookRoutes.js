@@ -21,6 +21,7 @@ router.get('/logbook/:id/bukti/:idBukti', logbookController.getLogbookEvidence);
 router.get('/logbook/:id', logbookController.getLogbookDetail);
 router.post('/logbook', authenticate, authorizeRoles(...logbookRoles), logbookController.createLogbook);
 router.post('/logbook/:id/review', authenticate, authorizeRoles(...logbookReviewerRoles), logbookController.reviewSubordinateLogbook);
+router.patch('/logbook/:id/validate', authenticate, authorizeRoles('dekan', 'kepalaKantor', 'kasi'), logbookController.validateLogbook);
 router.patch('/logbook/:id/revisi', logbookController.submitRevision);
 
 module.exports = router;

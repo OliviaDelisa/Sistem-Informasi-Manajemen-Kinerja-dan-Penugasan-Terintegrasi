@@ -301,6 +301,61 @@ async function collectDisciplineRecords(connection, viewer) {
         console.warn("Info presensi tidak dapat dimuat untuk catatan disiplin:", presensiErr.message);
     }
 
+    // 4. Pelanggaran Logbook Kesalahan Fatal (FR-04 Tahap 7C — otomatis dari validasi logbook)
+    try {
+        const [fatalRows] = await connection.execute(
+            `SELECT d.id, d.user_id, d.source_type, d.source_id, d.category, d.description,
+                    d.reported_by, d.event_date, d.created_at,
+                    p.nama AS nama_pegawai,
+                    j.nama_jabatan,
+                    r.nama_role,
+                    u.nama_unit,
+                    rep.nama AS nama_pelapor,
+                    jrep.nama_jabatan AS jabatan_pelapor
+             FROM discipline_records d
+             INNER JOIN pengguna p ON p.id_pengguna = d.user_id
+             INNER JOIN jabatan j ON j.id_jabatan = p.id_jabatan
+             INNER JOIN \`role\` r ON r.id_role = p.id_role
+             INNER JOIN unit_kerja u ON u.id_unit = p.id_unit
+             LEFT JOIN pengguna rep ON rep.id_pengguna = d.reported_by
+             LEFT JOIN jabatan jrep ON jrep.id_jabatan = rep.id_jabatan
+             WHERE d.category = 'pelanggaran_logbook_fatal'`
+        );
+
+        for (const fr of fatalRows) {
+            if (!allowedUserIds.has(Number(fr.user_id))) continue;
+            const eventDateStr = toDateOnlyStr(fr.event_date || fr.created_at);
+            records.push({
+                id: `logbook-fatal-${fr.id}`,
+                source_type: fr.source_type || "logbook",
+                source_id: fr.source_id,
+                kategori: "pelanggaran_logbook_fatal",
+                kategori_label: "Pelanggaran Logbook Fatal",
+                tanggal: eventDateStr,
+                tenggat: eventDateStr,
+                tgl_selesai: null,
+                id_pegawai: Number(fr.user_id),
+                nama_pegawai: fr.nama_pegawai,
+                nama_jabatan: fr.nama_jabatan,
+                nama_role: fr.nama_role,
+                nama_unit: fr.nama_unit,
+                keterangan: fr.description,
+                durasi_nilai: 999,
+                durasi_satuan: "fatal",
+                durasi_label: "Kesalahan Fatal",
+                detail: {
+                    id_logbook: fr.source_id,
+                    tanggal_kejadian: eventDateStr,
+                    uraian_pelanggaran: fr.description,
+                    nama_pelapor: fr.nama_pelapor || "Atasan Validator",
+                    jabatan_pelapor: fr.jabatan_pelapor || "-",
+                },
+            });
+        }
+    } catch (fatalErr) {
+        console.warn("Info discipline_records tidak dapat dimuat:", fatalErr.message);
+    }
+
     // Urutkan dari yang paling terbaru
     records.sort((a, b) => {
         const cmp = (b.tanggal || "").localeCompare(a.tanggal || "");
@@ -378,6 +433,7 @@ async function getCatatanDisiplinSummary(req, res) {
         const tugasLewatTenggat = filtered.filter((r) => r.kategori === "tugas_lewat_tenggat").length;
         const tugasSelesaiTerlambat = filtered.filter((r) => r.kategori === "tugas_selesai_terlambat").length;
         const presensiTerlambat = filtered.filter((r) => r.kategori === "presensi_terlambat").length;
+        const pelanggaranLogbookFatal = filtered.filter((r) => r.kategori === "pelanggaran_logbook_fatal").length;
         const pegawaiTerdampak = new Set(filtered.map((r) => r.id_pegawai)).size;
 
         return res.json({
@@ -385,6 +441,8 @@ async function getCatatanDisiplinSummary(req, res) {
             tugas_lewat_tenggat: tugasLewatTenggat,
             tugas_selesai_terlambat: tugasSelesaiTerlambat,
             presensi_terlambat: presensiTerlambat,
+            pelanggaran_logbook_fatal: pelanggaranLogbookFatal,
+            total_pelanggaran_logbook_fatal: pelanggaranLogbookFatal,
             pegawai_terdampak: pegawaiTerdampak,
             read_only: true,
         });

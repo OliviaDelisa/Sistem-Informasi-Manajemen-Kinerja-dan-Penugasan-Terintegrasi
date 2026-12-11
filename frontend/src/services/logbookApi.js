@@ -202,3 +202,14 @@ export async function saveWorksheetItem(payload) {
   if (!res.ok || !json.success) throw new Error(json.message || `HTTP ${res.status}`);
   return json;
 }
+
+export async function validateLogbookApi(idLogbook, payload, userId) {
+  const res = await fetch(`${API_BASE_URL}/logbook/${idLogbook}/validate`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'x-user-id': String(userId || '') },
+    body: JSON.stringify(payload),
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) throw new Error(json.message || `HTTP ${res.status}`);
+  return json;
+}

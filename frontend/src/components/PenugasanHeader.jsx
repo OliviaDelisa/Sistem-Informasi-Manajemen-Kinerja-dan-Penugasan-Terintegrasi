@@ -194,6 +194,9 @@ export default function PenugasanHeader({
                   ) : (
                     notifications.map((n) => {
                       const isReject = n.jenis === 'PENOLAKAN_TUGAS';
+                      const isDeadline = n.jenis === 'deadline_reminder';
+                      const isBypass = n.jenis === 'BYPASS_TEMBUSAN' || n.jenis === 'TUGAS_BYPASS';
+                      const isTransfer = n.jenis === 'TUGAS_DIALIHKAN_MASUK' || n.jenis === 'TUGAS_DIALIHKAN_KELUAR';
                       return (
                         <div
                           key={n.id_notifikasi}
@@ -202,6 +205,10 @@ export default function PenugasanHeader({
                             !n.sudah_dibaca
                               ? isReject
                                 ? 'bg-rose-50/70 hover:bg-rose-50'
+                                : isDeadline
+                                ? 'bg-orange-50/80 hover:bg-orange-50'
+                                : isBypass
+                                ? 'bg-amber-50/80 hover:bg-amber-50'
                                 : 'bg-emerald-50/60 hover:bg-emerald-50'
                               : 'bg-white hover:bg-slate-50'
                           }`}
@@ -211,6 +218,12 @@ export default function PenugasanHeader({
                               className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
                                 isReject
                                   ? 'bg-rose-100 text-rose-800'
+                                  : isDeadline
+                                  ? 'bg-orange-100 text-orange-800 border border-orange-200'
+                                  : isBypass
+                                  ? 'bg-amber-100 text-amber-900 border border-amber-200'
+                                  : isTransfer
+                                  ? 'bg-indigo-100 text-indigo-800'
                                   : n.jenis === 'TUGAS_SELESAI'
                                   ? 'bg-emerald-100 text-emerald-800'
                                   : 'bg-sky-100 text-sky-800'
@@ -218,11 +231,17 @@ export default function PenugasanHeader({
                             >
                               {isReject
                                 ? '⚠️ PENOLAKAN TUGAS (1-LEVEL UP)'
+                                : isDeadline
+                                ? '⏰ MENDEKATI TENGGAT (H-1)'
+                                : isBypass
+                                ? '⚡ BYPASS / ESKALASI'
+                                : isTransfer
+                                ? '⇄ ALIH TUGAS PELAKSANA'
                                 : n.jenis === 'TUGAS_SELESAI'
                                 ? '✓ TUGAS SELESAI'
                                 : n.jenis === 'PROGRES_DIPERBARUI'
                                 ? '↑ PROGRES DIPERBARUI'
-                                : '📋 PENUGASAN / DELEGASI'}
+                                : '📋 PENUGASAN MASUK'}
                             </span>
                             {!n.sudah_dibaca && (
                               <span className="w-2 h-2 rounded-full bg-rose-600 shrink-0 mt-1" />

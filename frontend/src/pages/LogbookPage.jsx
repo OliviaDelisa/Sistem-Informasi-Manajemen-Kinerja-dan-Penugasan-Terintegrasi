@@ -1,5 +1,6 @@
 import { useNotification } from '../context/NotificationContext';
 import DailyWorksheetModal from '../components/DailyWorksheetModal';
+import LogbookFatalRejectModal from '../components/LogbookFatalRejectModal';
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { API_BASE_URL } from '../services/apiConfig';
 import { 
@@ -12,8 +13,18 @@ import {
   fetchDekanAssignedLogbooks,
   fetchSubordinateLogbooks,
   reviewSubordinateLogbook,
+  validateLogbookApi,
   fetchLogbookDetail
 } from '../services/logbookApi';
+
+function getTodayWibDateStr() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
@@ -341,6 +352,8 @@ export default function LogbookPage({ user, onQueueCountChange }) {
   const isKasi = roleSlug === 'kasi';
   const isKepalaKantor = roleSlug === 'kepalakantor';
   const isDekan = roleSlug === 'dekan';
+  const isWakilDekan = /wakil dekan/i.test(user?.position || user?.jabatan || '');
+  const [fatalRejectOpen, setFatalRejectOpen] = useState(false);
   const hasTupoksi = user?.jenisPengguna === 'tendik' || isTendik || isKasi || isKepalaKantor;
   const isManualSourceRole = isDekan || isKepalaKantor || isKasi || isTendik;
   const isSupervisorRole = isKasi || isKepalaKantor || isDekan;
@@ -458,7 +471,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
   const [isSavingRevisionDraft, setIsSavingRevisionDraft] = useState(false);
 
   // ─── FORM STATE (Tambah Logbook) ────────────────────────────────────────────
-  const [formTanggal, setFormTanggal] = useState(() => new Date().toISOString().slice(0, 10));
+  const [formTanggal, setFormTanggal] = useState(() => getTodayWibDateStr());
   const [formDurasi, setFormDurasi] = useState('3');
   const [formKategori, setFormKategori] = useState(isDosen ? 'Kepanitiaan' : hasTupoksi ? 'Penugasan Tupoksi' : 'Penugasan Tambahan');
   const [formSumberKepanitiaan, setFormSumberKepanitiaan] = useState('');
@@ -1627,34 +1640,79 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                     Logbook sedang menunggu pemeriksaan dari {subordinateDetailData.logbook.nama_peninjau_aktif}.
                   </p>
                 )}
-                {/* Modul 6 (#50 & #61): Tombol Validasi/Revisi hanya untuk atasan langsung 1 tingkat (disembunyikan untuk Dekan & Read-Only) */}
-                {!isDekan && subordinateProfile?.canValidate !== false ? (
-                <div className="flex flex-wrap items-center justify-end gap-3 pt-4 border-t border-gray-100">
+                {/* Modul 6 (#50 & #61) & Tahap 7C (FR-03/FR-04): Tombol Validasi / Tolak Fatal untuk atasan langsung 1 tingkat & Wakil Dekan I/II */}
+                {((!isDekan && subordinateProfile?.canValidate !== false) || isWakilDekan) ? (
+                <div className="flex flex-wrap items-center justify-end gap-2.5 pt-4 border-t border-gray-100">
                   <button
                     type="button"
-                    onClick={() => handleDetailAction('revisi')}
-                    disabled={isSubmittingDetailReview || !subordinateDetailData.logbook.canReview}
-                    className="px-5 py-2.5 rounded-xl border border-indigo-200 bg-[#EEF2FF] hover:bg-[#E0E7FF] text-[#3730A3] font-bold text-xs sm:text-sm flex items-center gap-2 cursor-pointer transition-all active:scale-95 disabled:opacity-50"
+                    onClick={() => setFatalRejectOpen(true)}
+                    disabled={isSubmittingDetailReview}
+                    className="px-4 py-2.5 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 font-bold text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 disabled:opacity-50"
                   >
-                    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M12 20h9" />
-                      <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-                    </svg>
-                    <span>Minta Perbaikan (Revisi)</span>
+                    <span>✕ Tolak / Kesalahan Fatal</span>
                   </button>
+
+                  {!isWakilDekan && (
+                    <button
+                      type="button"
+                      onClick={() => handleDetailAction('revisi')}
+                      disabled={isSubmittingDetailReview || !subordinateDetailData.logbook.canReview}
+                      className="px-4 py-2.5 rounded-xl border border-indigo-200 bg-[#EEF2FF] hover:bg-[#E0E7FF] text-[#3730A3] font-bold text-xs sm:text-sm flex items-center gap-2 cursor-pointer transition-all active:scale-95 disabled:opacity-50"
+                    >
+                      <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M12 20h9" />
+                        <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                      </svg>
+                      <span>Minta Perbaikan (Revisi)</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
-                    onClick={() => setIsApprovalModalOpen(true)}
-                    disabled={isSubmittingDetailReview || !subordinateDetailData.logbook.canReview}
+                    onClick={async () => {
+                      if (isWakilDekan) {
+                        try {
+                          const res = await validateLogbookApi(
+                            subordinateDetailData.logbook.id_logbook,
+                            { action: 'approve' },
+                            currentUserId
+                          );
+                          showSuccess(res.message || 'Logbook berhasil divalidasi.');
+                          setSubordinateDetailData(null);
+                          await loadSubordinateView?.();
+                        } catch (err) {
+                          showError(err.message || 'Gagal memvalidasi logbook.');
+                        }
+                      } else {
+                        setIsApprovalModalOpen(true);
+                      }
+                    }}
+                    disabled={isSubmittingDetailReview || (!isWakilDekan && !subordinateDetailData.logbook.canReview)}
                     className="px-6 py-2.5 rounded-xl bg-[#0F5132] hover:bg-[#14532D] text-white font-bold text-xs sm:text-sm shadow-sm flex items-center gap-2 cursor-pointer transition-all active:scale-95 disabled:opacity-50"
                   >
                     <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
                       <path d="m9 12 2 2 4-4" />
                     </svg>
-                    <span>Validasi &amp; Bubuhkan Approval</span>
+                    <span>{isWakilDekan ? 'Validasi (Setujui)' : 'Validasi & Bubuhkan Approval'}</span>
                   </button>
+
+                  <LogbookFatalRejectModal
+                    isOpen={fatalRejectOpen}
+                    onClose={() => setFatalRejectOpen(false)}
+                    logbookTitle={subordinateDetailData.logbook.judul || subordinateDetailData.logbook.uraian}
+                    ownerName={subordinateDetailData.logbook.nama_pemilik || subordinateProfile?.name}
+                    onSubmit={async (payload) => {
+                      const res = await validateLogbookApi(
+                        subordinateDetailData.logbook.id_logbook,
+                        payload,
+                        currentUserId
+                      );
+                      showSuccess(res.message || 'Logbook berhasil ditolak.');
+                      setSubordinateDetailData(null);
+                      if (typeof loadSubordinateView === 'function') await loadSubordinateView();
+                    }}
+                  />
                 </div>
                 ) : (
                   <div className="pt-4 border-t border-gray-100 flex items-center justify-between text-xs text-slate-500">
@@ -2563,8 +2621,18 @@ export default function LogbookPage({ user, onQueueCountChange }) {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">Tanggal Kegiatan</label>
-                  <input type="date" required value={formTanggal} onChange={(e) => setFormTanggal(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs" />
+                  <label className="block text-xs font-bold text-gray-700 mb-1">Tanggal Kegiatan (Otomatis WIB)</label>
+                  <input
+                    type="date"
+                    required
+                    value={formTanggal}
+                    readOnly
+                    disabled
+                    className="w-full px-3 py-2 border border-gray-200 bg-gray-100 text-gray-600 rounded-lg text-xs cursor-not-allowed"
+                  />
+                  <p className="text-[10.5px] text-slate-500 mt-1">
+                    Tanggal diisi otomatis sesuai hari ini (WIB).
+                  </p>
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1">Durasi Pengerjaan (jam)</label>

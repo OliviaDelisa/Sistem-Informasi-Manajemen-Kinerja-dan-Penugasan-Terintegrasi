@@ -180,8 +180,8 @@ function App() {
   }
 
   if (['dekan', 'kepalaKantor', 'kasi', 'tendik', 'dosen'].includes(user?.roleKey)) {
-    const showKepanitiaanDekan = activeMenu === 'kepanitiaan' && user.roleKey === 'dekan'
-    const showKepanitiaanSaya = activeMenu === 'kepanitiaan' && user.roleKey !== 'dekan'
+    const showKepanitiaanDekan = activeMenu === 'kepanitiaan' && (user.roleKey === 'dekan' || user.roleKey === 'kepalaKantor')
+    const showKepanitiaanSaya = activeMenu === 'kepanitiaan' && user.roleKey !== 'dekan' && user.roleKey !== 'kepalaKantor'
     const closeMobileMenu = () => mobileMenu.current?.close()
     const sidebarProps = {
       roleKey: user.roleKey,

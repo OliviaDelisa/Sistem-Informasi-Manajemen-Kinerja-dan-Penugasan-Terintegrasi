@@ -47,10 +47,12 @@ export default function ProsesSkSplitModal({
   const [ocrAlert, setOcrAlert] = useState(null) // { type: 'success' | 'warning', text: string }
 
   // Form state
-  const [namaKegiatan, setNamaKegiatan] = useState('')
+  const [namaKegiatan, setNamaKegiatan] = useState(submission?.namaKepanitiaan || submission?.namaPengajuan || '')
+  const [jenisDokumen, setJenisDokumen] = useState(submission?.jenisDokumen || 'SK')
   const [nomorSk, setNomorSk] = useState('')
-  const [periodeMulai, setPeriodeMulai] = useState('')
-  const [periodeSelesai, setPeriodeSelesai] = useState('')
+  const [konsideran, setKonsideran] = useState(submission?.konsideran || '')
+  const [periodeMulai, setPeriodeMulai] = useState(submission?.tanggalMulai || '')
+  const [periodeSelesai, setPeriodeSelesai] = useState(submission?.tanggalSelesai || '')
   // Rows: [{ rowKey, idPengguna, peran, namaDiSk, matched }]
   const [memberRows, setMemberRows] = useState([])
 
@@ -77,9 +79,12 @@ export default function ProsesSkSplitModal({
     }
   }, [userId])
 
-  // 2. Load Live Preview SK via Blob URL terautentikasi jika berasal dari pengajuan Dekan
+  // 2. Load Live Preview Dokumen via Blob URL terautentikasi jika pengajuan memiliki file
   useEffect(() => {
-    if (!submission?.id) return undefined
+    if (!submission?.id || !submission?.skFilePath) {
+      setLoadingPreview(false)
+      return undefined
+    }
     let active = true
     let createdUrl = ''
     setLoadingPreview(true)
@@ -128,8 +133,10 @@ export default function ProsesSkSplitModal({
       }
 
       const d = res.data
+      if (d.jenis_dokumen) setJenisDokumen(d.jenis_dokumen)
       if (d.nama_kepanitiaan) setNamaKegiatan(d.nama_kepanitiaan)
-      if (d.nomor_sk) setNomorSk(d.nomor_sk)
+      if (d.nomor_dokumen || d.nomor_sk) setNomorSk(d.nomor_dokumen || d.nomor_sk)
+      if (d.konsideran) setKonsideran(d.konsideran)
       if (d.tanggal_mulai) setPeriodeMulai(d.tanggal_mulai)
       if (d.tanggal_selesai) setPeriodeSelesai(d.tanggal_selesai)
 
@@ -158,11 +165,11 @@ export default function ProsesSkSplitModal({
   }
 
   useEffect(() => {
-    if (submission?.id) {
+    if (submission?.id && submission?.skFilePath) {
       executeOcr({ targetSubmissionId: submission.id })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [submission?.id])
+  }, [submission?.id, submission?.skFilePath])
 
   // Handler unggah SK langsung oleh Superadmin (tanpa pengajuan Dekan)
   function handleSelectLocalSk(file) {
@@ -285,8 +292,11 @@ export default function ProsesSkSplitModal({
       const payload = {
         idPengguna: userId,
         namaKegiatan: namaKegiatan.trim(),
+        jenisDokumen,
         nomorSk: nomorSk.trim(),
+        nomorDokumen: nomorSk.trim(),
         dasarPenugasan: nomorSk.trim(),
+        konsideran: konsideran.trim(),
         periodeMulai,
         periodeSelesai,
         anggota: memberRows.map((r) => ({
@@ -524,14 +534,39 @@ export default function ProsesSkSplitModal({
                 />
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Jenis Dokumen *</label>
+                  <select
+                    value={jenisDokumen}
+                    onChange={(e) => setJenisDokumen(e.target.value)}
+                    className={`${inputClass} bg-white`}
+                  >
+                    <option value="SK">SK</option>
+                    <option value="Surat Tugas">Surat Tugas</option>
+                    <option value="Lainnya">Lainnya</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-bold text-slate-700 mb-1">Nomor Dokumen (SK / Surat Tugas)</label>
+                  <input
+                    type="text"
+                    maxLength={150}
+                    value={nomorSk}
+                    onChange={(e) => setNomorSk(e.target.value)}
+                    placeholder="Contoh: 123/UN16.15.D/KPT/2026"
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Nomor SK / Dasar Penugasan</label>
-                <input
-                  type="text"
-                  maxLength={150}
-                  value={nomorSk}
-                  onChange={(e) => setNomorSk(e.target.value)}
-                  placeholder="Contoh: 123/UN16.15.D/KPT/2026"
+                <label className="block font-bold text-slate-700 mb-1">Catatan Konsideran</label>
+                <textarea
+                  rows={2}
+                  value={konsideran}
+                  onChange={(e) => setKonsideran(e.target.value)}
+                  placeholder="Dasar pertimbangan / rujukan surat atau rapat (opsional)..."
                   className={inputClass}
                 />
               </div>

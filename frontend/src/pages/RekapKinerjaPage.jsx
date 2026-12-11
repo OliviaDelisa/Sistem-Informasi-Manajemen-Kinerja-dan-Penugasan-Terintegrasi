@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { fetchRekapKinerja, fetchRekapDetailPegawai } from '../services/kinerjaApi';
 import UnduhLaporanDialog from '../components/UnduhLaporanDialog';
+import RankingTendikSection from '../components/RankingTendikSection';
+
+const RANKING_ALLOWED_ROLES = new Set(['dekan', 'kepalaKantor', 'kasi', 'superadmin']);
 
 function formatDate(val) {
   if (!val) return '-';
@@ -76,6 +79,8 @@ function LogbookDetailCard({ entry }) {
 }
 
 export default function RekapKinerjaPage({ user }) {
+  const canViewRanking = RANKING_ALLOWED_ROLES.has(user?.roleKey);
+  const [activeViewTab, setActiveViewTab] = useState('rekap');
   const [reportOpen, setReportOpen] = useState(false);
   const [filterMode, setFilterMode] = useState('all');
   const [periodeMonth, setPeriodeMonth] = useState('');
@@ -188,6 +193,38 @@ export default function RekapKinerjaPage({ user }) {
         </button>
       </div>
 
+      {/* Tab Switcher Tahap 7E (Khusus Atasan & Superadmin) */}
+      {canViewRanking && (
+        <div className="inline-flex items-center gap-1 p-1 rounded-2xl bg-slate-100 border border-slate-200/80">
+          <button
+            type="button"
+            onClick={() => setActiveViewTab('rekap')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              activeViewTab === 'rekap'
+                ? 'bg-white text-[#0F5132] shadow-xs border border-slate-200/70'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Rekap Kinerja &amp; Beban Kerja
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveViewTab('ranking')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              activeViewTab === 'ranking'
+                ? 'bg-white text-[#0F5132] shadow-xs border border-slate-200/70'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <span>🏆 Pemeringkatan Tendik</span>
+          </button>
+        </div>
+      )}
+
+      {canViewRanking && activeViewTab === 'ranking' ? (
+        <RankingTendikSection user={user} />
+      ) : (
+      <>
       {/* Filter Bar */}
       <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs flex flex-wrap items-end gap-3">
         <div className="flex flex-col gap-1">
@@ -561,6 +598,8 @@ export default function RekapKinerjaPage({ user }) {
             )}
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   );

@@ -28,6 +28,7 @@ const positions = [
 const positionAliases = [
     ["Superadmin", "Staf SDM"],
     ["Kasi", "Kasi Keuangan dan Aset"],
+    ["Kasi Umum", "Kasi Administrasi dan Umum"],
     ["Tendik", "Staf Keuangan dan Aset"],
 ];
 
@@ -442,7 +443,7 @@ async function seedDatabase(connection) {
                 [p0, idDekan, p0, idWadek2, p0, idWadek2]
             );
 
-            // 1. [Level 2 -> Level 3] Delegasi dari Wakil Dekan II (Husnil Kamil, M.T.) ke Kepala Kantor (Eka Arianti, S.Kom)
+            // 1. [Level 2 -> Level 3] Delegasi dari Wakil Dekan II (Husnil Kamil, M.T.) ke Kepala Kantor (Eka Arianti, S.Kom., M.M.)
             const [res1] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, id_penugasan_asal, deskripsi, prioritas, tenggat, status, persen_progres, catatan_progres, alasan_delegasi, tgl_penugasan)
                  VALUES (?, ?, ?, ?, 'Tinggi', '2026-11-28', 'Dikerjakan', 65, 'Koordinasi rekapitulasi anggaran lintas seksi sedang berjalan.', 'Mohon koordinasikan rekapitulasi serapan DIPA Triwulan IV bersama Kasi Keuangan dan Aset.', '2026-11-10')`,
@@ -462,13 +463,13 @@ async function seedDatabase(connection) {
             await connection.execute(
                 `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
                  VALUES
-                 (?, ?, NULL, 'Ditugaskan', 0, 'Delegasi dari Wakil Dekan II (Husnil Kamil, M.T.) kepada Kepala Kantor (Eka Arianti, S.Kom) [Level 2 → Level 3]', '2026-11-10 08:15:00'),
-                 (?, ?, 'Ditugaskan', 'Diterima', 0, 'Penugasan diterima oleh Kepala Kantor Sekretariat (Eka Arianti, S.Kom)', '2026-11-10 09:30:00'),
+                 (?, ?, NULL, 'Ditugaskan', 0, 'Delegasi dari Wakil Dekan II (Husnil Kamil, M.T.) kepada Kepala Kantor (Eka Arianti, S.Kom., M.M.) [Level 2 → Level 3]', '2026-11-10 08:15:00'),
+                 (?, ?, 'Ditugaskan', 'Diterima', 0, 'Penugasan diterima oleh Kepala Kantor Sekretariat (Eka Arianti, S.Kom., M.M.)', '2026-11-10 09:30:00'),
                  (?, ?, 'Diterima', 'Dikerjakan', 65, 'Koordinasi rekapitulasi anggaran lintas seksi sedang berjalan.', '2026-11-12 14:20:00')`,
                 [p1, idWadek2, p1, idKaKantor, p1, idKaKantor]
             );
 
-            // 2. [Level 2 -> Level 3] Delegasi dari Kepala Kantor (Eka Arianti, S.Kom) ke Kasi Keuangan & Aset (Widya Astuti, SE., M.Si)
+            // 2. [Level 2 -> Level 3] Delegasi dari Kepala Kantor (Eka Arianti, S.Kom., M.M.) ke Kasi Keuangan & Aset (Widya Astuti, SE., M.Si)
             const [res2] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, id_penugasan_asal, deskripsi, prioritas, tenggat, status, persen_progres, catatan_progres, alasan_delegasi, tgl_penugasan)
                  VALUES (?, ?, ?, ?, 'Tinggi', '2026-11-25', 'Dikerjakan', 70, 'Verifikasi SPJ belanja modal dan barang sudah mencapai 70%.', 'Mohon segera siapkan kertas kerja rincian realisasi anggaran Seksi Keuangan & Aset.', '2026-11-11')`,
@@ -488,7 +489,7 @@ async function seedDatabase(connection) {
             await connection.execute(
                 `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
                  VALUES
-                 (?, ?, NULL, 'Ditugaskan', 0, 'Delegasi penugasan dari Kepala Kantor (Eka Arianti, S.Kom) kepada Kasi Keuangan dan Aset (Widya Astuti, SE., M.Si) [Level 2 → Level 3]', '2026-11-11 10:00:00'),
+                 (?, ?, NULL, 'Ditugaskan', 0, 'Delegasi penugasan dari Kepala Kantor (Eka Arianti, S.Kom., M.M.) kepada Kasi Keuangan dan Aset (Widya Astuti, SE., M.Si) [Level 2 → Level 3]', '2026-11-11 10:00:00'),
                  (?, ?, 'Ditugaskan', 'Diterima', 0, 'Delegasi diterima oleh Kasi Keuangan dan Aset (Widya Astuti, SE., M.Si)', '2026-11-11 11:00:00'),
                  (?, ?, 'Diterima', 'Dikerjakan', 70, 'Verifikasi SPJ belanja modal dan barang sudah mencapai 70%.', '2026-11-14 15:10:00')`,
                 [p2, idKaKantor, p2, idKasiKeu, p2, idKasiKeu]
@@ -520,7 +521,7 @@ async function seedDatabase(connection) {
                 [p3, idKasiKeu, p3, idTendikDewi, p3, idTendikDewi]
             );
 
-            // 4. [Level 1 -> Level 2] Tugas dari Wakil Dekan II (Husnil Kamil, M.T.) ke Kepala Kantor (Eka Arianti, S.Kom), lalu didelegasikan [Level 2 -> Level 3] ke Kasi Keuangan & Aset (Widya Astuti, SE., M.Si)
+            // 4. [Level 1 -> Level 2] Tugas dari Wakil Dekan II (Husnil Kamil, M.T.) ke Kepala Kantor (Eka Arianti, S.Kom., M.M.), lalu didelegasikan [Level 2 -> Level 3] ke Kasi Keuangan & Aset (Widya Astuti, SE., M.Si)
             const [res4] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, deskripsi, prioritas, tenggat, status, persen_progres, catatan_progres, tgl_penugasan)
                  VALUES (?, ?, ?, 'Tinggi', '2026-11-26', 'Diterima', 20, 'Telah diterima oleh Kepala Kantor dan didelegasikan ke Kasi Keuangan dan Aset.', '2026-11-16')`,
@@ -535,12 +536,12 @@ async function seedDatabase(connection) {
             await connection.execute(
                 `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
                  VALUES
-                 (?, ?, NULL, 'Ditugaskan', 0, 'Penugasan dibuat oleh Wakil Dekan II (Husnil Kamil, M.T.) kepada Kepala Kantor (Eka Arianti, S.Kom) [Level 1 → Level 2]', '2026-11-16 10:00:00'),
+                 (?, ?, NULL, 'Ditugaskan', 0, 'Penugasan dibuat oleh Wakil Dekan II (Husnil Kamil, M.T.) kepada Kepala Kantor (Eka Arianti, S.Kom., M.M.) [Level 1 → Level 2]', '2026-11-16 10:00:00'),
                  (?, ?, 'Ditugaskan', 'Diterima', 20, 'Diterima oleh Kepala Kantor dan diteruskan ke Kasi Keuangan dan Aset [Level 2 → Level 3]', '2026-11-16 10:30:00')`,
                 [p4, idWadek2, p4, idKaKantor]
             );
 
-            // 5. [Level 2 -> Level 3] Delegasi Tugas #4 dari Kepala Kantor (Eka Arianti, S.Kom) ke Kasi Keuangan & Aset (Widya Astuti, SE., M.Si)
+            // 5. [Level 2 -> Level 3] Delegasi Tugas #4 dari Kepala Kantor (Eka Arianti, S.Kom., M.M.) ke Kasi Keuangan & Aset (Widya Astuti, SE., M.Si)
             const [res5] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, id_penugasan_asal, deskripsi, prioritas, tenggat, status, persen_progres, alasan_delegasi, tgl_penugasan)
                  VALUES (?, ?, ?, ?, 'Tinggi', '2026-11-25', 'Ditugaskan', 0, 'Lakukan rekonsiliasi data aset laboratorium bersama teknisi lab di seksi Anda.', '2026-11-16')`,
@@ -554,11 +555,11 @@ async function seedDatabase(connection) {
             );
             await connection.execute(
                 `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
-                 VALUES (?, ?, NULL, 'Ditugaskan', 0, 'Delegasi dari Kepala Kantor (Eka Arianti, S.Kom) kepada Kasi Keuangan dan Aset (Widya Astuti, SE., M.Si) [Level 2 → Level 3]', '2026-11-16 10:45:00')`,
+                 VALUES (?, ?, NULL, 'Ditugaskan', 0, 'Delegasi dari Kepala Kantor (Eka Arianti, S.Kom., M.M.) kepada Kasi Keuangan dan Aset (Widya Astuti, SE., M.Si) [Level 2 → Level 3]', '2026-11-16 10:45:00')`,
                 [p5, idKaKantor]
             );
 
-            // 6. [Level 2 -> Level 3] Tugas Baru dari Kepala Kantor (Eka Arianti, S.Kom) ke Kasi Administrasi dan Umum (Yuhendra, S.E., M.M.)
+            // 6. [Level 2 -> Level 3] Tugas Baru dari Kepala Kantor (Eka Arianti, S.Kom., M.M.) ke Kasi Administrasi dan Umum (Yuhendra, S.E., M.M.)
             const [res6] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, deskripsi, prioritas, tenggat, status, persen_progres, tgl_penugasan)
                  VALUES (?, ?, ?, 'Sedang', '2026-11-29', 'Ditugaskan', 0, '2026-11-17')`,
@@ -566,11 +567,11 @@ async function seedDatabase(connection) {
             );
             await connection.execute(
                 `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
-                 VALUES (?, ?, NULL, 'Ditugaskan', 0, 'Penugasan dibuat oleh Kepala Kantor Sekretariat (Eka Arianti, S.Kom) kepada Kasi Administrasi dan Umum (Yuhendra, S.E., M.M.) [Level 2 → Level 3]', '2026-11-17 08:40:00')`,
+                 VALUES (?, ?, NULL, 'Ditugaskan', 0, 'Penugasan dibuat oleh Kepala Kantor Sekretariat (Eka Arianti, S.Kom., M.M.) kepada Kasi Administrasi dan Umum (Yuhendra, S.E., M.M.) [Level 2 → Level 3]', '2026-11-17 08:40:00')`,
                 [res6.insertId, idKaKantor]
             );
 
-            // 7. [Level 1 -> Level 2] Tugas Baru dari Wakil Dekan I (Dr. Eng. Rian Ferdian, M.T.) ke Kepala Kantor (Eka Arianti, S.Kom)
+            // 7. [Level 1 -> Level 2] Tugas Baru dari Wakil Dekan I (Dr. Eng. Rian Ferdian, M.T.) ke Kepala Kantor (Eka Arianti, S.Kom., M.M.)
             const [res7] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, deskripsi, prioritas, tenggat, status, persen_progres, tgl_penugasan)
                  VALUES (?, ?, ?, 'Tinggi', '2026-11-24', 'Ditugaskan', 0, '2026-11-17')`,
@@ -578,7 +579,7 @@ async function seedDatabase(connection) {
             );
             await connection.execute(
                 `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
-                 VALUES (?, ?, NULL, 'Ditugaskan', 0, 'Penugasan dibuat oleh Wakil Dekan I (Dr. Eng. Rian Ferdian, M.T.) kepada Kepala Kantor (Eka Arianti, S.Kom) [Level 1 → Level 2]', '2026-11-17 11:00:00')`,
+                 VALUES (?, ?, NULL, 'Ditugaskan', 0, 'Penugasan dibuat oleh Wakil Dekan I (Dr. Eng. Rian Ferdian, M.T.) kepada Kepala Kantor (Eka Arianti, S.Kom., M.M.) [Level 1 → Level 2]', '2026-11-17 11:00:00')`,
                 [res7.insertId, idWadek1]
             );
 

@@ -6,7 +6,7 @@ const DEFAULT_PASSWORD_HASH =
 
 const OFFICIAL_TENDIK_POSITIONS = [
     { name: "Kepala Kantor Sekretariat", type: "tendik" },
-    { name: "Kasi Umum", type: "tendik" },
+    { name: "Kasi Administrasi dan Umum", type: "tendik" },
     { name: "Kepala Seksi Keuangan dan Aset", type: "tendik" },
     { name: "Pengadministrasi Persuratan", type: "tendik" },
     { name: "Keamanan", type: "tendik" },
@@ -26,7 +26,7 @@ const OFFICIAL_TENDIK_POSITIONS = [
 // 19 Tenaga Kependidikan Resmi FTI Universitas Andalas
 const OFFICIAL_TENDIK_ACCOUNTS = [
     {
-        nama: "Eka Arianti, S.Kom",
+        nama: "Eka Arianti, S.Kom., M.M.",
         role: "Kepala Kantor",
         jabatan: "Kepala Kantor Sekretariat",
         unit: "Kantor FTI",
@@ -38,7 +38,7 @@ const OFFICIAL_TENDIK_ACCOUNTS = [
     {
         nama: "Yuhendra, S.E., M.M.",
         role: "Kasi",
-        jabatan: "Kasi Umum",
+        jabatan: "Kasi Administrasi dan Umum",
         unit: "Kantor FTI",
         statusKepegawaian: "PNS",
         nip: "197606222007011001",
@@ -257,22 +257,20 @@ async function ensureOfficialPositionsAndHierarchy(connection) {
         ["Kepala Kantor Sekretariat", "Dekan", false],
         ["Kepala Kantor Sekretariat", "Wakil Dekan I", false],
         ["Kepala Kantor Sekretariat", "Wakil Dekan II", false],
-        ["Kasi Umum", "Kepala Kantor Sekretariat", false],
-        ["Kasi Umum", "Kepala Kantor", false],
         ["Kepala Seksi Keuangan dan Aset", "Kepala Kantor Sekretariat", false],
         ["Kepala Seksi Keuangan dan Aset", "Kepala Kantor", false],
         ["Kasi Administrasi dan Umum", "Kepala Kantor Sekretariat", false],
+        ["Kasi Administrasi dan Umum", "Kepala Kantor", false],
         ["Kasi Keuangan dan Aset", "Kepala Kantor Sekretariat", false],
     ];
 
     const tendikPosNames = OFFICIAL_TENDIK_POSITIONS
         .map((p) => p.name)
-        .filter((n) => !["Kepala Kantor Sekretariat", "Kasi Umum", "Kepala Seksi Keuangan dan Aset"].includes(n));
+        .filter((n) => !["Kepala Kantor Sekretariat", "Kasi Administrasi dan Umum", "Kepala Seksi Keuangan dan Aset"].includes(n));
 
     for (const childPos of tendikPosNames) {
-        hierarchyRules.push([childPos, "Kasi Umum", false]);
-        hierarchyRules.push([childPos, "Kepala Seksi Keuangan dan Aset", false]);
         hierarchyRules.push([childPos, "Kasi Administrasi dan Umum", false]);
+        hierarchyRules.push([childPos, "Kepala Seksi Keuangan dan Aset", false]);
         hierarchyRules.push([childPos, "Kasi Keuangan dan Aset", false]);
     }
 
@@ -359,6 +357,35 @@ async function migrateLegacyRikiBasra(connection) {
             [oldId]
         );
         return { status: "migrated_and_deactivated", oldId, newId };
+    }
+}
+
+async function cleanupKasiUmumPosition(connection) {
+    const [[oldPos]] = await connection.execute(
+        "SELECT id_jabatan FROM jabatan WHERE nama_jabatan = 'Kasi Umum' LIMIT 1"
+    );
+    if (!oldPos) return { status: "not_found" };
+
+    const [[targetPos]] = await connection.execute(
+        "SELECT id_jabatan FROM jabatan WHERE nama_jabatan = 'Kasi Administrasi dan Umum' LIMIT 1"
+    );
+    if (!targetPos) return { status: "skipped_no_target" };
+
+    const oldId = oldPos.id_jabatan;
+    const newId = targetPos.id_jabatan;
+
+    await connection.execute("UPDATE pengguna SET id_jabatan = ? WHERE id_jabatan = ?", [newId, oldId]);
+    await connection.execute("UPDATE tupoksi SET id_jabatan = ? WHERE id_jabatan = ?", [newId, oldId]);
+    await connection.execute("UPDATE IGNORE jabatan_atasan SET id_jabatan = ? WHERE id_jabatan = ?", [newId, oldId]);
+    await connection.execute("UPDATE IGNORE jabatan_atasan SET id_jabatan_atasan = ? WHERE id_jabatan_atasan = ?", [newId, oldId]);
+    await connection.execute("DELETE FROM jabatan_atasan WHERE id_jabatan = ? OR id_jabatan_atasan = ?", [oldId, oldId]);
+
+    try {
+        await connection.execute("DELETE FROM jabatan WHERE id_jabatan = ?", [oldId]);
+        return { status: "remapped_and_deleted", oldId, newId };
+    } catch {
+        await connection.execute("UPDATE jabatan SET aktif = FALSE WHERE id_jabatan = ?", [oldId]);
+        return { status: "remapped_and_deactivated", oldId, newId };
     }
 }
 
@@ -453,7 +480,10 @@ async function syncOfficialTendik(connection, { passwordHash = DEFAULT_PASSWORD_
     // 3. Tangani akun lama Riki Basra secara aman (migrasi FK ke Widya Astuti lalu hapus/nonaktifkan)
     const rikiResult = await migrateLegacyRikiBasra(connection);
 
-    return { syncedCount: OFFICIAL_TENDIK_ACCOUNTS.length, rikiResult };
+    // 4. Hapus jabatan lama "Kasi Umum" dan alihkan seluruh referensi FK ke "Kasi Administrasi dan Umum" (FR-02 Tahap 7A)
+    const kasiUmumResult = await cleanupKasiUmumPosition(connection);
+
+    return { syncedCount: OFFICIAL_TENDIK_ACCOUNTS.length, rikiResult, kasiUmumResult };
 }
 
 if (require.main === module) {

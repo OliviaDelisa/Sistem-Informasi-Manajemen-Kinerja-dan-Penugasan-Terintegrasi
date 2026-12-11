@@ -21,6 +21,7 @@ function KategoriBadge({ kategori, label }) {
     tugas_lewat_tenggat: 'bg-red-100 text-red-800 border-red-200',
     tugas_selesai_terlambat: 'bg-orange-100 text-orange-800 border-orange-200',
     presensi_terlambat: 'bg-amber-100 text-amber-800 border-amber-200',
+    pelanggaran_logbook_fatal: 'bg-rose-900 text-white border-rose-950',
   };
   return (
     <span
@@ -41,6 +42,7 @@ export default function CatatanDisiplinPage({ user }) {
     tugas_lewat_tenggat: 0,
     tugas_selesai_terlambat: 0,
     presensi_terlambat: 0,
+    pelanggaran_logbook_fatal: 0,
     pegawai_terdampak: 0,
   });
   const [loading, setLoading] = useState(true);
@@ -85,6 +87,7 @@ export default function CatatanDisiplinPage({ user }) {
         tugas_lewat_tenggat: Number(summaryRes.tugas_lewat_tenggat || 0),
         tugas_selesai_terlambat: Number(summaryRes.tugas_selesai_terlambat || 0),
         presensi_terlambat: Number(summaryRes.presensi_terlambat || 0),
+        pelanggaran_logbook_fatal: Number(summaryRes.pelanggaran_logbook_fatal || summaryRes.total_pelanggaran_logbook_fatal || 0),
         pegawai_terdampak: Number(summaryRes.pegawai_terdampak || 0),
       });
     } catch (err) {
@@ -141,8 +144,8 @@ export default function CatatanDisiplinPage({ user }) {
         </div>
       )}
 
-      {/* 4 Kartu Ringkasan KPI */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* 5 Kartu Ringkasan KPI */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs">
           <span className="text-xs font-semibold text-slate-500">Total Catatan Disiplin</span>
           <div className="text-3xl font-extrabold text-slate-900 mt-2 tabular-nums">
@@ -176,6 +179,14 @@ export default function CatatanDisiplinPage({ user }) {
           </div>
           <div className="text-[11px] text-slate-400 mt-1 font-medium">Masuk melebihi jam kerja</div>
         </div>
+
+        <div className="bg-white rounded-2xl p-5 border border-rose-300 shadow-2xs">
+          <span className="text-xs font-semibold text-rose-900">Pelanggaran Logbook Fatal</span>
+          <div className="text-3xl font-extrabold text-rose-900 mt-2 tabular-nums">
+            {summary.pelanggaran_logbook_fatal}
+          </div>
+          <div className="text-[11px] text-slate-400 mt-1 font-medium">Penolakan fatal oleh atasan</div>
+        </div>
       </div>
 
       {/* Filter Bar */}
@@ -199,6 +210,7 @@ export default function CatatanDisiplinPage({ user }) {
             <option value="tugas_lewat_tenggat">Tugas Lewat Tenggat</option>
             <option value="tugas_selesai_terlambat">Tugas Selesai Terlambat</option>
             <option value="presensi_terlambat">Terlambat Presensi</option>
+            <option value="pelanggaran_logbook_fatal">Pelanggaran Logbook Fatal</option>
           </select>
 
           <select
