@@ -11,7 +11,7 @@ async function findAll() {
          LEFT JOIN pengguna p ON p.id_unit = u.id_unit
          LEFT JOIN unit_kerja child ON child.id_induk = u.id_unit
          GROUP BY u.id_unit, u.nama_unit, u.kode_unit, u.id_induk, u.aktif, parent.nama_unit, parent.kode_unit
-         ORDER BY COALESCE(parent.nama_unit, u.nama_unit), u.id_induk IS NOT NULL, u.nama_unit`,
+         ORDER BY u.nama_unit`,
     );
     return rows;
 }

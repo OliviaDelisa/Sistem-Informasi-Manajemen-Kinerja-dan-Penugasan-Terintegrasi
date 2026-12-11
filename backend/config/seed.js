@@ -5,11 +5,10 @@ const {
 
 const defaultPasswordHash = "$2b$10$54tXygE7XRyOQqb7iy7LfeMuSEy5oUdtO0SCmuEZNvxx.3G27eXMG";
 const units = [
-    { code: "fakultas_fti", name: "Fakultas Teknologi Informasi", parent: null },
-    { code: "kantor_fti", name: "Kantor FTI", parent: "Fakultas Teknologi Informasi" },
-    { code: "departemen_si", name: "Departemen Sistem Informasi", parent: "Fakultas Teknologi Informasi" },
-    { code: "departemen_tk", name: "Departemen Teknik Komputer", parent: "Fakultas Teknologi Informasi" },
-    { code: "departemen_if", name: "Departemen Informatika", parent: "Fakultas Teknologi Informasi" },
+    { code: "kantor_fti", name: "Kantor FTI", parent: null },
+    { code: "departemen_si", name: "Departemen Sistem Informasi", parent: null },
+    { code: "departemen_tk", name: "Departemen Teknik Komputer", parent: null },
+    { code: "departemen_if", name: "Departemen Informatika", parent: null },
 ];
 const roles = ["Superadmin", "Dekan / Wakil Dekan", "Kepala Kantor", "Kasi", "Dosen", "Tendik"];
 const positions = [
@@ -49,47 +48,42 @@ async function findPosition(connection, name) {
 }
 
 async function migrateLegacyUnits(connection) {
-    const [[facultyByCode]] = await connection.execute("SELECT id_unit FROM unit_kerja WHERE kode_unit = 'fakultas_fti'");
-    const oldFaculty = facultyByCode ? null : await findUnit(connection, "Dekanat FTI");
-    const newFaculty = facultyByCode || await findUnit(connection, "Fakultas Teknologi Informasi");
-    if (oldFaculty && !newFaculty) {
-        await connection.execute(
-            "UPDATE unit_kerja SET nama_unit = ? WHERE id_unit = ?",
-            ["Fakultas Teknologi Informasi", oldFaculty.id_unit],
-        );
-    } else if (oldFaculty && newFaculty && oldFaculty.id_unit !== newFaculty.id_unit) {
-        await connection.execute("UPDATE pengguna SET id_unit = ? WHERE id_unit = ?", [
-            newFaculty.id_unit, oldFaculty.id_unit,
-        ]);
-        await connection.execute(
-            "UPDATE unit_kerja SET id_induk = ? WHERE id_induk = ? AND id_unit <> ?",
-            [newFaculty.id_unit, oldFaculty.id_unit, newFaculty.id_unit],
-        );
-        await connection.execute("UPDATE unit_kerja SET id_induk = NULL WHERE id_unit = ?", [
-            newFaculty.id_unit,
-        ]);
-        await connection.execute("DELETE FROM unit_kerja WHERE id_unit = ?", [oldFaculty.id_unit]);
-    }
-
     const unitIds = new Map();
     for (const unit of units) {
         const [[existing]] = await connection.execute(
-            "SELECT id_unit, kode_unit FROM unit_kerja WHERE kode_unit = ? OR (kode_unit IS NULL AND nama_unit = ?) ORDER BY kode_unit IS NULL LIMIT 1",
+            "SELECT id_unit, kode_unit, id_induk FROM unit_kerja WHERE kode_unit = ? OR (kode_unit IS NULL AND nama_unit = ?) ORDER BY kode_unit IS NULL LIMIT 1",
             [unit.code, unit.name],
         );
         if (existing) {
-            if (!existing.kode_unit) {
-                await connection.execute("UPDATE unit_kerja SET kode_unit = ? WHERE id_unit = ?", [unit.code, existing.id_unit]);
+            if (!existing.kode_unit || existing.id_induk !== null) {
+                await connection.execute(
+                    "UPDATE unit_kerja SET kode_unit = ?, id_induk = NULL WHERE id_unit = ?",
+                    [unit.code, existing.id_unit],
+                );
             }
             unitIds.set(unit.name, existing.id_unit);
         } else {
             const [created] = await connection.execute(
-                "INSERT INTO unit_kerja (kode_unit, nama_unit, id_induk, aktif) VALUES (?, ?, ?, TRUE)",
-                [unit.code, unit.name, unitIds.get(unit.parent) ?? null],
+                "INSERT INTO unit_kerja (kode_unit, nama_unit, id_induk, aktif) VALUES (?, ?, NULL, TRUE)",
+                [unit.code, unit.name],
             );
             unitIds.set(unit.name, created.insertId);
         }
     }
+
+    const kantorId = unitIds.get("Kantor FTI");
+    const [legacyUnits] = await connection.execute(
+        `SELECT id_unit FROM unit_kerja
+         WHERE (kode_unit = 'fakultas_fti' OR nama_unit IN ('Fakultas Teknologi Informasi', 'Dekanat FTI'))
+           AND id_unit <> ?`,
+        [kantorId],
+    );
+    for (const legacy of legacyUnits) {
+        await connection.execute("UPDATE pengguna SET id_unit = ? WHERE id_unit = ?", [kantorId, legacy.id_unit]);
+        await connection.execute("UPDATE unit_kerja SET id_induk = NULL WHERE id_induk = ?", [legacy.id_unit]);
+        await connection.execute("DELETE FROM unit_kerja WHERE id_unit = ?", [legacy.id_unit]);
+    }
+
     return unitIds;
 }
 
@@ -183,7 +177,7 @@ async function assignLegacyUsers(connection, unitIds) {
     await connection.execute(
         `UPDATE pengguna p INNER JOIN jabatan j ON j.id_jabatan = p.id_jabatan
          SET p.id_unit = ? WHERE j.nama_jabatan IN (${facultyMarks})`,
-        [unitIds.get("Fakultas Teknologi Informasi"), ...facultyJobs],
+        [unitIds.get("Kantor FTI"), ...facultyJobs],
     );
     await connection.execute(
         `UPDATE pengguna p INNER JOIN jabatan j ON j.id_jabatan = p.id_jabatan
@@ -306,10 +300,10 @@ async function seedDatabase(connection) {
         // Akun Administrator Sistem (Superadmin)
         ["Superadmin FTI", "tendik", null, "superadmin@fti.unand.ac.id", "Kantor FTI", "Staf SDM", "Superadmin", null],
 
-        // Pimpinan (Dekanat)
-        ["Dr. Eng. Lusi Susanti, S.T., M.Eng", "dosen", "0015087604", "lusi.susanti@fti.unand.ac.id", "Fakultas Teknologi Informasi", "Dekan", "Dekan / Wakil Dekan", null],
-        ["Dr. Eng. Rian Ferdian, M.T.", "dosen", "0016098601", "rian.ferdian@fti.unand.ac.id", "Fakultas Teknologi Informasi", "Wakil Dekan I", "Dekan / Wakil Dekan", "lusi.susanti@fti.unand.ac.id"],
-        ["Husnil Kamil, M.T.", "dosen", "0018018202", "husnil.kamil@fti.unand.ac.id", "Fakultas Teknologi Informasi", "Wakil Dekan II", "Dekan / Wakil Dekan", "lusi.susanti@fti.unand.ac.id"],
+        // Pimpinan (Dekanat - disatukan di Kantor FTI)
+        ["Dr. Eng. Lusi Susanti, S.T., M.Eng", "dosen", "0015087604", "lusi.susanti@fti.unand.ac.id", "Kantor FTI", "Dekan", "Dekan / Wakil Dekan", null],
+        ["Dr. Eng. Rian Ferdian, M.T.", "dosen", "0016098601", "rian.ferdian@fti.unand.ac.id", "Kantor FTI", "Wakil Dekan I", "Dekan / Wakil Dekan", "lusi.susanti@fti.unand.ac.id"],
+        ["Husnil Kamil, M.T.", "dosen", "0018018202", "husnil.kamil@fti.unand.ac.id", "Kantor FTI", "Wakil Dekan II", "Dekan / Wakil Dekan", "lusi.susanti@fti.unand.ac.id"],
     ];
     const newAccounts = new Set();
     for (const [nama, jenis, nidn, email, unitName, posName, roleName] of defaultAccounts) {

@@ -7,6 +7,7 @@ async function findByUsername(username) {
             p.id_pengguna, p.nama, p.username, p.password_hash, p.jenis_pengguna,
             p.status_akun, p.gagal_login, p.terkunci_sampai,
             (p.terkunci_sampai IS NOT NULL AND p.terkunci_sampai > NOW()) AS akun_terkunci,
+            GREATEST(1, CEIL(TIMESTAMPDIFF(SECOND, NOW(), p.terkunci_sampai) / 60)) AS sisa_menit_terkunci,
             p.wajib_ganti_password,
             p.id_unit, p.id_jabatan, r.id_role, r.nama_role,
             u.nama_unit, j.nama_jabatan
@@ -155,6 +156,12 @@ async function updatePassword(id, passwordHash, connection = db) {
 async function recordLoginFailure(id) {
     await db.execute(
         `UPDATE pengguna
+         SET gagal_login = 0, terkunci_sampai = NULL
+         WHERE id_pengguna = ? AND terkunci_sampai IS NOT NULL AND terkunci_sampai <= NOW()`,
+        [id],
+    );
+    await db.execute(
+        `UPDATE pengguna
          SET terkunci_sampai = CASE
                  WHEN gagal_login + 1 >= 5 THEN DATE_ADD(NOW(), INTERVAL 15 MINUTE)
                  ELSE terkunci_sampai
@@ -164,6 +171,23 @@ async function recordLoginFailure(id) {
            AND (terkunci_sampai IS NULL OR terkunci_sampai <= NOW())`,
         [id],
     );
+    const [rows] = await db.execute(
+        `SELECT
+            gagal_login,
+            terkunci_sampai,
+            (terkunci_sampai IS NOT NULL AND terkunci_sampai > NOW()) AS akun_terkunci,
+            GREATEST(1, CEIL(TIMESTAMPDIFF(SECOND, NOW(), terkunci_sampai) / 60)) AS sisa_menit_terkunci
+         FROM pengguna
+         WHERE id_pengguna = ?
+         LIMIT 1`,
+        [id],
+    );
+    const row = rows[0] || {};
+    return {
+        gagalLogin: Number(row.gagal_login || 0),
+        terkunci: Boolean(row.akun_terkunci),
+        sisaMenit: row.akun_terkunci ? Math.max(1, Number(row.sisa_menit_terkunci) || 15) : 0,
+    };
 }
 
 async function clearLoginFailures(id) {
