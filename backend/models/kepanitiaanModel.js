@@ -27,7 +27,9 @@ async function findAllWithSummary() {
                 DATE_FORMAT(k.periode_mulai, '%Y-%m-%d') AS periodeMulai,
                 DATE_FORMAT(k.periode_selesai, '%Y-%m-%d') AS periodeSelesai,
                 k.dasar_penugasan AS dasarPenugasan,
+                COALESCE(k.jenis_dokumen, 'SK') AS jenisDokumen,
                 k.nomor_sk AS nomorSk,
+                k.konsideran,
                 k.status_kepanitiaan AS statusKepanitiaan,
                 (k.berkas_path IS NOT NULL) AS adaBerkas,
                 pembuat.nama AS namaPembuat,
@@ -61,7 +63,9 @@ async function findDetail(idKepanitiaan) {
                 DATE_FORMAT(k.periode_mulai, '%Y-%m-%d') AS periodeMulai,
                 DATE_FORMAT(k.periode_selesai, '%Y-%m-%d') AS periodeSelesai,
                 k.dasar_penugasan AS dasarPenugasan,
+                COALESCE(k.jenis_dokumen, 'SK') AS jenisDokumen,
                 k.nomor_sk AS nomorSk,
+                k.konsideran,
                 k.status_kepanitiaan AS statusKepanitiaan,
                 k.berkas_nama_asli AS berkasNama,
                 k.sk_mime_type AS skMimeType,
@@ -133,7 +137,19 @@ async function findEligibleUserIds(ids) {
     return rows.map((row) => Number(row.id_pengguna));
 }
 
-async function createWithMembers({ namaKegiatan, periodeMulai, periodeSelesai, dasarPenugasan, nomorSk = null, idPembuat, berkas, anggota, submissionId = null }) {
+async function createWithMembers({
+    namaKegiatan,
+    periodeMulai,
+    periodeSelesai,
+    dasarPenugasan,
+    jenisDokumen = "SK",
+    nomorSk = null,
+    konsideran = null,
+    idPembuat,
+    berkas,
+    anggota,
+    submissionId = null,
+}) {
     const connection = await db.getConnection();
     try {
         await connection.beginTransaction();
@@ -141,12 +157,22 @@ async function createWithMembers({ namaKegiatan, periodeMulai, periodeSelesai, d
         const effectiveDasar = dasarPenugasan || nomorSk || null;
         const [result] = await connection.execute(
             `INSERT INTO kepanitiaan
-                (nama_kegiatan, periode_mulai, periode_selesai, dasar_penugasan, nomor_sk,
+                (nama_kegiatan, periode_mulai, periode_selesai, dasar_penugasan, jenis_dokumen, nomor_sk, konsideran,
                  berkas_nama_asli, berkas_path, berkas_ukuran, sk_mime_type, id_pembuat)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
-                namaKegiatan, periodeMulai, periodeSelesai, effectiveDasar, effectiveNomorSk,
-                berkas?.namaAsli || null, berkas?.path || null, berkas?.ukuran || null, berkas?.mimeType || null, idPembuat,
+                namaKegiatan,
+                periodeMulai,
+                periodeSelesai,
+                effectiveDasar,
+                jenisDokumen || "SK",
+                effectiveNomorSk,
+                konsideran || null,
+                berkas?.namaAsli || null,
+                berkas?.path || null,
+                berkas?.ukuran || null,
+                berkas?.mimeType || null,
+                idPembuat,
             ],
         );
         const idKepanitiaan = result.insertId;
@@ -172,9 +198,10 @@ async function createWithMembers({ namaKegiatan, periodeMulai, periodeSelesai, d
             objek_diubah: "kepanitiaan", id_objek: idKepanitiaan,
             data_sesudah: {
                 nama_kegiatan: namaKegiatan, periode_mulai: periodeMulai, periode_selesai: periodeSelesai,
-                dasar_penugasan: effectiveDasar, nomor_sk: effectiveNomorSk, jumlah_anggota: anggota.length, nama_berkas: berkas?.namaAsli || null,
+                jenis_dokumen: jenisDokumen || "SK", dasar_penugasan: effectiveDasar, nomor_sk: effectiveNomorSk,
+                konsideran: konsideran || null, jumlah_anggota: anggota.length, nama_berkas: berkas?.namaAsli || null,
             },
-            keterangan: `Membuat kepanitiaan ${namaKegiatan} dengan ${anggota.length} anggota.`,
+            keterangan: `Membuat kepanitiaan ${namaKegiatan} (${jenisDokumen || "SK"}) dengan ${anggota.length} anggota.`,
         }, connection);
         await connection.commit();
         return idKepanitiaan;
@@ -186,13 +213,38 @@ async function createWithMembers({ namaKegiatan, periodeMulai, periodeSelesai, d
     }
 }
 
-// Tahap 6 (#51): Model Pengajuan SK Kepanitiaan oleh Dekan ke Superadmin
-async function createPengajuanSk({ skFilePath, skFileName, skMimeType, skFileSize, catatanDekan, submittedBy }) {
+// Tahap 6 (#51) & Tahap 7D: Model Pengajuan Kepanitiaan oleh Dekan ke Kepala Kantor (dokumen opsional)
+async function createPengajuanSk({
+    namaKepanitiaan = null,
+    jenisDokumen = "SK",
+    konsideran = null,
+    tanggalMulai = null,
+    tanggalSelesai = null,
+    skFilePath = null,
+    skFileName = null,
+    skMimeType = null,
+    skFileSize = null,
+    catatanDekan = null,
+    submittedBy,
+}) {
     const [result] = await db.execute(
         `INSERT INTO pengajuan_sk_kepanitiaan
-            (sk_file_path, sk_file_name, sk_mime_type, sk_file_size, catatan_dekan, submitted_by, status)
-         VALUES (?, ?, ?, ?, ?, ?, 'pending_admin')`,
-        [skFilePath, skFileName, skMimeType, skFileSize || null, catatanDekan || null, submittedBy],
+            (nama_kepanitiaan, jenis_dokumen, konsideran, tanggal_mulai, tanggal_selesai,
+             sk_file_path, sk_file_name, sk_mime_type, sk_file_size, catatan_dekan, submitted_by, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'menunggu_penyusunan_anggota')`,
+        [
+            namaKepanitiaan || null,
+            jenisDokumen || "SK",
+            konsideran || null,
+            tanggalMulai || null,
+            tanggalSelesai || null,
+            skFilePath || null,
+            skFileName || null,
+            skMimeType || null,
+            skFileSize || null,
+            catatanDekan || null,
+            submittedBy,
+        ],
     );
     return result.insertId;
 }
@@ -205,12 +257,21 @@ async function listPengajuanSk({ submittedBy = null, status = null } = {}) {
         params.push(submittedBy);
     }
     if (status && status !== "all" && status !== "semua") {
-        conditions.push("ps.status = ?");
-        params.push(status);
+        if (status === "pending_admin" || status === "menunggu_penyusunan_anggota") {
+            conditions.push("ps.status IN ('pending_admin', 'menunggu_penyusunan_anggota')");
+        } else {
+            conditions.push("ps.status = ?");
+            params.push(status);
+        }
     }
     const whereClause = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
     const [rows] = await db.execute(
         `SELECT ps.id_pengajuan AS id,
+                ps.nama_kepanitiaan AS namaPengajuan,
+                COALESCE(ps.jenis_dokumen, 'SK') AS jenisDokumen,
+                ps.konsideran,
+                DATE_FORMAT(ps.tanggal_mulai, '%Y-%m-%d') AS tanggalMulai,
+                DATE_FORMAT(ps.tanggal_selesai, '%Y-%m-%d') AS tanggalSelesai,
                 ps.sk_file_path AS skFilePath,
                 ps.sk_file_name AS skFileName,
                 ps.sk_mime_type AS skMimeType,
@@ -223,13 +284,13 @@ async function listPengajuanSk({ submittedBy = null, status = null } = {}) {
                 DATE_FORMAT(ps.processed_at, '%Y-%m-%d %H:%i') AS processedAt,
                 p.nama AS namaPengaju,
                 COALESCE(j.nama_jabatan, 'Dekan') AS jabatanPengaju,
-                k.nama_kegiatan AS namaKepanitiaan
+                COALESCE(k.nama_kegiatan, ps.nama_kepanitiaan) AS namaKepanitiaan
          FROM pengajuan_sk_kepanitiaan ps
          JOIN pengguna p ON p.id_pengguna = ps.submitted_by
          LEFT JOIN jabatan j ON j.id_jabatan = p.id_jabatan
          LEFT JOIN kepanitiaan k ON k.id_kepanitiaan = ps.id_kepanitiaan
          ${whereClause}
-         ORDER BY (ps.status = 'pending_admin') DESC, ps.created_at DESC, ps.id_pengajuan DESC`,
+         ORDER BY (ps.status IN ('pending_admin', 'menunggu_penyusunan_anggota')) DESC, ps.created_at DESC, ps.id_pengajuan DESC`,
         params,
     );
     return rows;
@@ -238,6 +299,11 @@ async function listPengajuanSk({ submittedBy = null, status = null } = {}) {
 async function findPengajuanSkById(idPengajuan) {
     const [[row]] = await db.execute(
         `SELECT ps.id_pengajuan AS id,
+                ps.nama_kepanitiaan AS namaKepanitiaan,
+                COALESCE(ps.jenis_dokumen, 'SK') AS jenisDokumen,
+                ps.konsideran,
+                DATE_FORMAT(ps.tanggal_mulai, '%Y-%m-%d') AS tanggalMulai,
+                DATE_FORMAT(ps.tanggal_selesai, '%Y-%m-%d') AS tanggalSelesai,
                 ps.sk_file_path AS skFilePath,
                 ps.sk_file_name AS skFileName,
                 ps.sk_mime_type AS skMimeType,
@@ -264,7 +330,9 @@ async function findForUser(idPengguna) {
                 DATE_FORMAT(k.periode_mulai, '%Y-%m-%d') AS periodeMulai,
                 DATE_FORMAT(k.periode_selesai, '%Y-%m-%d') AS periodeSelesai,
                 k.dasar_penugasan AS dasarPenugasan,
+                COALESCE(k.jenis_dokumen, 'SK') AS jenisDokumen,
                 k.nomor_sk AS nomorSk,
+                k.konsideran,
                 k.status_kepanitiaan AS statusKepanitiaan,
                 (k.berkas_path IS NOT NULL) AS adaBerkas,
                 pembuat.nama AS namaPembuat,
@@ -677,14 +745,14 @@ async function updatePengajuanSk(idPengajuan, { skFilePath = null, skFileName = 
                  sk_mime_type = ?,
                  sk_file_size = ?,
                  catatan_dekan = ?
-             WHERE id_pengajuan = ? AND status = 'pending_admin'`,
+             WHERE id_pengajuan = ? AND status IN ('pending_admin', 'menunggu_penyusunan_anggota')`,
             [skFilePath, skFileName, skMimeType, skFileSize || null, catatanDekan || null, idPengajuan],
         );
     } else {
         await db.execute(
             `UPDATE pengajuan_sk_kepanitiaan
              SET catatan_dekan = ?
-             WHERE id_pengajuan = ? AND status = 'pending_admin'`,
+             WHERE id_pengajuan = ? AND status IN ('pending_admin', 'menunggu_penyusunan_anggota')`,
             [catatanDekan || null, idPengajuan],
         );
     }
@@ -692,7 +760,7 @@ async function updatePengajuanSk(idPengajuan, { skFilePath = null, skFileName = 
 
 async function deletePengajuanSk(idPengajuan) {
     const [result] = await db.execute(
-        `DELETE FROM pengajuan_sk_kepanitiaan WHERE id_pengajuan = ? AND status = 'pending_admin'`,
+        `DELETE FROM pengajuan_sk_kepanitiaan WHERE id_pengajuan = ? AND status IN ('pending_admin', 'menunggu_penyusunan_anggota')`,
         [idPengajuan],
     );
     return result.affectedRows;

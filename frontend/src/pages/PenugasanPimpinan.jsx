@@ -6,6 +6,8 @@ import DelegationActionButton from '../components/DelegationActionButton';
 import CancelAssignmentModal from '../components/CancelAssignmentModal';
 import AssignmentDetailModal from '../components/AssignmentDetailModal';
 import AttachmentButton from '../components/AttachmentButton';
+import ReassignModal from '../components/ReassignModal';
+import { getPriorityMeta, normalizePriorityKey, PRIORITY_OPTIONS } from '../components/priorityConfig';
 import {
   canUserDelegate,
   filterAllowedTargets,
@@ -19,6 +21,7 @@ import {
   updatePenugasanApi,
   cancelPenugasanApi,
   delegatePenugasanApi,
+  reassignPenugasanApi,
   fetchNotifikasi,
   markNotifikasiReadApi,
 } from '../services/penugasanApi';
@@ -35,14 +38,13 @@ function formatTanggalId(val) {
 }
 
 function PriorityBadge({ priority }) {
-  const styles = {
-    Tinggi: 'bg-rose-50 text-rose-700 border-rose-200',
-    Sedang: 'bg-amber-50 text-amber-700 border-amber-200',
-    Rendah: 'bg-sky-50 text-sky-700 border-sky-200',
-  };
+  const meta = getPriorityMeta(priority);
   return (
-    <span className={`inline-flex px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${styles[priority] || styles.Sedang}`}>
-      {priority}
+    <span
+      title={meta.fullLabel}
+      className={`inline-flex px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${meta.badgeClass}`}
+    >
+      {meta.label}
     </span>
   );
 }
@@ -78,10 +80,12 @@ export default function PenugasanPimpinan({
   const [filterStatus, setFilterStatus] = useState('Semua');
   const [filterUnit, setFilterUnit] = useState('Semua');
   const [filterPriority, setFilterPriority] = useState('Semua');
+  const [sortByPriority, setSortByPriority] = useState(false);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editItem, setEditItem] = useState(null);
   const [delegateItem, setDelegateItem] = useState(null);
+  const [reassignItem, setReassignItem] = useState(null);
   const [cancelItem, setCancelItem] = useState(null);
   const [detailModalId, setDetailModalId] = useState(null);
 
@@ -149,19 +153,28 @@ export default function PenugasanPimpinan({
 
   const uniqueRecipients = Array.from(new Set(tasks.map((t) => t.nama_penerima).filter(Boolean)));
 
-  const filteredTasks = tasks.filter((t) => {
-    const matchStatus = filterStatus === 'Semua' || t.status === filterStatus;
-    const matchUnit = filterUnit === 'Semua' || t.nama_penerima === filterUnit || t.unit_penerima === filterUnit;
-    const matchPriority = filterPriority === 'Semua' || t.prioritas === filterPriority;
-    const q = search.toLowerCase();
-    const matchSearch =
-      !q ||
-      String(t.id_penugasan).includes(q) ||
-      (t.deskripsi || '').toLowerCase().includes(q) ||
-      (t.nama_penerima || '').toLowerCase().includes(q) ||
-      (t.jabatan_penerima || '').toLowerCase().includes(q);
-    return matchStatus && matchUnit && matchPriority && matchSearch;
-  });
+  const filteredTasks = tasks
+    .filter((t) => {
+      const matchStatus = filterStatus === 'Semua' || t.status === filterStatus;
+      const matchUnit = filterUnit === 'Semua' || t.nama_penerima === filterUnit || t.unit_penerima === filterUnit;
+      const matchPriority =
+        filterPriority === 'Semua' ||
+        normalizePriorityKey(t.priority ?? t.prioritas) === filterPriority;
+      const q = search.toLowerCase();
+      const matchSearch =
+        !q ||
+        String(t.id_penugasan).includes(q) ||
+        (t.deskripsi || '').toLowerCase().includes(q) ||
+        (t.nama_penerima || '').toLowerCase().includes(q) ||
+        (t.jabatan_penerima || '').toLowerCase().includes(q);
+      return matchStatus && matchUnit && matchPriority && matchSearch;
+    })
+    .sort((a, b) => {
+      if (!sortByPriority) return 0;
+      const ra = getPriorityMeta(a.priority ?? a.prioritas).rank;
+      const rb = getPriorityMeta(b.priority ?? b.prioritas).rank;
+      return ra - rb || Number(b.id_penugasan) - Number(a.id_penugasan);
+    });
 
   const handleSaveAssignment = async (payload) => {
     const uid = user?.id;
@@ -181,6 +194,14 @@ export default function PenugasanPimpinan({
     if (!uid) throw new Error('Sesi pengguna tidak valid. Silakan login ulang.');
     await delegatePenugasanApi(idPenugasan, payload, uid);
     setBanner(`Penugasan #PN-${String(idPenugasan).padStart(3, '0')} didelegasikan.`);
+    await loadData();
+  };
+
+  const handleReassign = async (idPenugasan, payload) => {
+    const uid = user?.id;
+    if (!uid) throw new Error('Sesi pengguna tidak valid. Silakan login ulang.');
+    const res = await reassignPenugasanApi(idPenugasan, payload, uid);
+    setBanner(res.message || `Pelaksana penugasan #PN-${String(idPenugasan).padStart(3, '0')} berhasil dialihkan.`);
     await loadData();
   };
 
@@ -343,10 +364,24 @@ export default function PenugasanPimpinan({
             className="h-10 px-3 rounded-xl bg-slate-50/70 border border-slate-200 text-xs font-medium text-slate-700 focus:outline-none focus:bg-white focus:border-[#0F5132]"
           >
             <option value="Semua">Semua Prioritas</option>
-            <option value="Tinggi">Prioritas Tinggi</option>
-            <option value="Sedang">Prioritas Sedang</option>
-            <option value="Rendah">Prioritas Rendah</option>
+            {PRIORITY_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
           </select>
+
+          <button
+            type="button"
+            onClick={() => setSortByPriority((v) => !v)}
+            className={`h-10 px-3 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+              sortByPriority
+                ? 'bg-rose-50 border-rose-300 text-rose-800'
+                : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-white'
+            }`}
+          >
+            {sortByPriority ? '↓ Mendesak Teratas' : '⇅ Urut Prioritas'}
+          </button>
         </div>
       </div>
 
@@ -484,6 +519,14 @@ export default function PenugasanPimpinan({
                             )}
                             <button
                               type="button"
+                              onClick={() => setReassignItem(t)}
+                              title="Alihkan / Ganti Pelaksana (Salah Pilih atau Alih Tugas Tengah Jalan)"
+                              className="px-2.5 py-1.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 text-[11px] font-bold cursor-pointer"
+                            >
+                              Alihkan
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => setCancelItem(t)}
                               className="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-[11px] font-semibold cursor-pointer"
                             >
@@ -546,6 +589,15 @@ export default function PenugasanPimpinan({
         onClose={() => setDetailModalId(null)}
         assignmentId={detailModalId}
         userId={user?.id}
+      />
+
+      <ReassignModal
+        isOpen={Boolean(reassignItem)}
+        onClose={() => setReassignItem(null)}
+        task={reassignItem}
+        currentUser={user}
+        subordinates={allowedSubordinates}
+        onSubmit={handleReassign}
       />
     </main>
   );

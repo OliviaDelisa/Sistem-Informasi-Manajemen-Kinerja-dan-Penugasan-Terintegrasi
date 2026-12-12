@@ -128,13 +128,25 @@ function matchMembersToCandidates(extractedMembers = [], candidates = []) {
 const OCR_RESPONSE_SCHEMA = {
     type: Type.OBJECT,
     properties: {
+        jenis_dokumen: {
+            type: Type.STRING,
+            description: "Jenis dokumen resmi: 'SK' (Surat Keputusan), 'Surat Tugas', atau 'Lainnya'.",
+        },
         nama_kepanitiaan: {
             type: Type.STRING,
-            description: "Nama lengkap kegiatan/kepanitiaan pada Surat Keputusan (SK).",
+            description: "Nama lengkap kegiatan/kepanitiaan pada SK, Surat Tugas, atau surat penunjukan.",
+        },
+        nomor_dokumen: {
+            type: Type.STRING,
+            description: "Nomor dokumen resmi (Nomor SK / Nomor Surat Tugas), misalnya 123/UN16.15.D/KPT/2026.",
         },
         nomor_sk: {
             type: Type.STRING,
-            description: "Nomor Surat Keputusan (SK), misalnya 123/UN16.15.D/KPT/2026.",
+            description: "Alias nomor dokumen resmi (samakan dengan nomor_dokumen).",
+        },
+        konsideran: {
+            type: Type.STRING,
+            description: "Ringkasan dasar pertimbangan / bagian 'Menimbang' / rujukan kegiatan bila tercantum, atau string kosong.",
         },
         tanggal_mulai: {
             type: Type.STRING,
@@ -146,13 +158,13 @@ const OCR_RESPONSE_SCHEMA = {
         },
         anggota: {
             type: Type.ARRAY,
-            description: "Daftar susunan anggota/personel kepanitiaan yang tercantum dalam SK.",
+            description: "Daftar susunan anggota/personel kepanitiaan yang tercantum dalam SK, Surat Tugas, atau lampiran.",
             items: {
                 type: Type.OBJECT,
                 properties: {
                     nama_di_sk: {
                         type: Type.STRING,
-                        description: "Nama lengkap persis seperti tertulis di SK (termasuk gelar jika ada).",
+                        description: "Nama lengkap persis seperti tertulis di dokumen (termasuk gelar jika ada).",
                     },
                     nama_tanpa_gelar: {
                         type: Type.STRING,
@@ -167,26 +179,29 @@ const OCR_RESPONSE_SCHEMA = {
             },
         },
     },
-    required: ["nama_kepanitiaan", "nomor_sk", "anggota"],
+    required: ["jenis_dokumen", "nama_kepanitiaan", "nomor_dokumen", "anggota"],
 };
 
 async function extractSkWithGemini(fileBuffer, mimeType) {
     const apiKey = (process.env.GEMINI_API_KEY || "").trim();
     if (!apiKey) {
         const err = new Error(
-            "GEMINI_API_KEY belum dikonfigurasi pada server. Silakan isi form secara manual sambil melihat preview SK."
+            "GEMINI_API_KEY belum dikonfigurasi pada server. Silakan isi form secara manual sambil melihat preview dokumen."
         );
         err.code = "OCR_API_KEY_MISSING";
         throw err;
     }
 
     const ai = new GoogleGenAI({ apiKey });
-    const prompt = `Anda adalah asisten OCR dokumen resmi Surat Keputusan (SK) Kepanitiaan di Fakultas Teknologi Informasi (FTI), Universitas Andalas.
-Ekstrak informasi berikut secara akurat dari dokumen SK yang dilampirkan:
-1. nama_kepanitiaan: Judul/nama kepanitiaan atau kegiatan.
-2. nomor_sk: Nomor SK resmi yang tertera di bagian atas surat.
-3. tanggal_mulai dan tanggal_selesai: Periode kegiatan dalam format YYYY-MM-DD (kosongkan "" jika tidak tercantum jelas).
-4. anggota: Seluruh daftar pengurus dan anggota panitia (termasuk Ketua, Wakil Ketua, Sekretaris, Bendahara, Koordinator, dan Anggota). Untuk setiap orang, tulis nama_di_sk (persis seperti di dokumen), nama_tanpa_gelar (hanya nama inti tanpa gelar akademik/profesi), dan jabatan_kepanitiaan.
+    const prompt = `Anda adalah asisten OCR dokumen resmi kepanitiaan/penugasan di Fakultas Teknologi Informasi (FTI), Universitas Andalas.
+Dokumen yang dilampirkan dapat berupa Surat Keputusan (SK), Surat Tugas, Nota Dinas, atau surat penunjukan panitia lainnya (dengan frasa seperti "Menugaskan kepada:", "Menimbang:", daftar tabel lampiran, atau daftar bernomor di badan surat).
+Ekstrak informasi berikut secara akurat:
+1. jenis_dokumen: Tentukan apakah dokumen ini "SK", "Surat Tugas", atau "Lainnya".
+2. nama_kepanitiaan: Judul/nama kepanitiaan atau kegiatan.
+3. nomor_dokumen & nomor_sk: Nomor resmi surat yang tertera di bagian atas dokumen.
+4. konsideran: Ringkasan poin "Menimbang" / dasar pertimbangan / rujukan surat bila tercantum (kosongkan "" jika tidak ada).
+5. tanggal_mulai dan tanggal_selesai: Periode kegiatan dalam format YYYY-MM-DD (kosongkan "" jika tidak tercantum jelas).
+6. anggota: Seluruh daftar pengurus dan anggota panitia (termasuk Ketua, Wakil Ketua, Sekretaris, Bendahara, Koordinator, dan Anggota). Untuk setiap orang, tulis nama_di_sk (persis seperti di dokumen), nama_tanpa_gelar (hanya nama inti tanpa gelar akademik/profesi), dan jabatan_kepanitiaan.
 Kembalikan hasil hanya dalam format JSON sesuai skema.`;
 
     const modelCandidates = Array.from(
@@ -256,9 +271,22 @@ Kembalikan hasil hanya dalam format JSON sesuai skema.`;
         return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : "";
     };
 
+    const rawJenis = String(parsed.jenis_dokumen || "").trim();
+    const jenisDokumen = ["SK", "Surat Tugas", "Lainnya"].includes(rawJenis)
+        ? rawJenis
+        : /surat\s+tugas/i.test(rawJenis)
+          ? "Surat Tugas"
+          : /sk|keputusan/i.test(rawJenis)
+            ? "SK"
+            : "SK";
+    const nomorDokumen = String(parsed.nomor_dokumen || parsed.nomor_sk || "").trim();
+
     return {
+        jenis_dokumen: jenisDokumen,
         nama_kepanitiaan: String(parsed.nama_kepanitiaan || "").trim(),
-        nomor_sk: String(parsed.nomor_sk || "").trim(),
+        nomor_dokumen: nomorDokumen,
+        nomor_sk: nomorDokumen,
+        konsideran: String(parsed.konsideran || "").trim(),
         tanggal_mulai: normalizeDate(parsed.tanggal_mulai),
         tanggal_selesai: normalizeDate(parsed.tanggal_selesai),
         anggota: Array.isArray(parsed.anggota) ? parsed.anggota : [],

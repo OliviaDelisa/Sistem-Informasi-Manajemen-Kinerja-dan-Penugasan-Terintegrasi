@@ -79,6 +79,8 @@ router.get("/penugasan/keluar", authenticate, penugasanController.listPenugasan)
 router.get("/penugasan/masuk", authenticate, penugasanController.listPenugasan);
 router.post("/penugasan", authenticate, optionalAttachmentUpload, penugasanController.createPenugasan);
 router.put("/penugasan/:id", authenticate, penugasanController.updatePenugasan);
+router.patch("/penugasan/:id/reassign", authenticate, penugasanController.reassignPenugasan);
+router.patch("/penugasan/:id/transfer", authenticate, penugasanController.reassignPenugasan);
 router.patch("/penugasan/:id/batal", authenticate, penugasanController.cancelPenugasan);
 
 // FR-02 (#82): Unduh / preview lampiran penugasan terautentikasi (mengizinkan Staff/Tendik, Kasi, dan atasan dalam rantai)
@@ -113,9 +115,12 @@ router.get("/riwayat-penugasan/:id", authenticate, penugasanController.getDetail
 router.get("/penugasan/:id/timeline", authenticate, penugasanController.getDetailRiwayatPenugasan);
 router.get("/penugasan/:id/detail", authenticate, penugasanController.getDetailRiwayatPenugasan);
 
-// Notifikasi Penugasan, Penolakan (1-Level Up), & Pembaruan Progres
+// Notifikasi Penugasan, Penolakan (1-Level Up), Pengingat Tenggat (H-1), & Pembaruan Progres
 router.get("/notifikasi", authenticate, penugasanController.listNotifikasi);
+router.get("/notifications", authenticate, penugasanController.listNotifikasi);
 router.patch("/notifikasi/baca-semua", authenticate, penugasanController.markAllNotifikasiRead);
+router.patch("/notifications/read-all", authenticate, penugasanController.markAllNotifikasiRead);
 router.patch("/notifikasi/:id/baca", authenticate, penugasanController.markNotifikasiRead);
+router.patch("/notifications/:id/read", authenticate, penugasanController.markNotifikasiRead);
 
 module.exports = router;

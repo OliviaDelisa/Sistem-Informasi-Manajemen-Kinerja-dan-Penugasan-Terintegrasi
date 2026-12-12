@@ -15,7 +15,6 @@ const KEPALA_KANTOR_POSITIONS = Object.freeze([
 ])
 
 const KASI_POSITIONS = Object.freeze([
-  'Kasi Umum',
   'Kepala Seksi Keuangan dan Aset',
   'Kasi Administrasi dan Umum',
   'Kasi Keuangan dan Aset',
@@ -86,7 +85,7 @@ export const ROLE_HIERARCHY = Object.freeze({
     allowedTargetDbRoles: Object.freeze(['Kasi']),
     allowedTargetPositions: KASI_POSITIONS,
     requireDirectSubordinate: false,
-    targetLabel: 'Kasi Umum / Kepala Seksi Keuangan & Aset',
+    targetLabel: 'Kasi Administrasi & Umum / Kepala Seksi Keuangan & Aset',
   }),
   LEVEL_4_KASI: Object.freeze({
     level: 4,

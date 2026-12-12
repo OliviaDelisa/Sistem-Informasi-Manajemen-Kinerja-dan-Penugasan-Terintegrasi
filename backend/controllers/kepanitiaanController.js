@@ -12,7 +12,9 @@ const emailService = require("../services/emailService");
 
 const ROLE_SUPERADMIN = "Superadmin";
 const ROLE_DEKAN = "Dekan / Wakil Dekan";
+const ROLE_KEPALA_KANTOR = "Kepala Kantor";
 const ROLE_ANGGOTA = ["Kepala Kantor", "Kasi", "Dosen", "Tendik"];
+const VALID_JENIS_DOKUMEN = ["SK", "Surat Tugas", "Lainnya"];
 const PERAN = ["Ketua", "Wakil Ketua", "Sekretaris", "Bendahara", "Anggota"];
 const MAX_BERKAS_BYTES = 5 * 1024 * 1024;
 const uploadRoot = path.resolve(__dirname, "..", "uploads");
@@ -90,7 +92,7 @@ function decodePdf(data) {
 
 async function list(req, res) {
     try {
-        await requireRole(req.query.userId, [ROLE_SUPERADMIN, ROLE_DEKAN]);
+        await requireRole(req.query.userId, [ROLE_SUPERADMIN, ROLE_DEKAN, ROLE_KEPALA_KANTOR]);
         res.json({ success: true, data: await kepanitiaanModel.findAllWithSummary() });
     } catch (error) {
         sendError(res, error);
@@ -99,7 +101,7 @@ async function list(req, res) {
 
 async function calonAnggota(req, res) {
     try {
-        await requireRole(req.query.userId, [ROLE_SUPERADMIN]);
+        await requireRole(req.query.userId, [ROLE_SUPERADMIN, ROLE_KEPALA_KANTOR]);
         res.json({ success: true, data: await kepanitiaanModel.findCandidates() });
     } catch (error) {
         sendError(res, error);
@@ -150,7 +152,7 @@ async function tambahAnggota(req, res) {
 
 async function detail(req, res) {
     try {
-        await requireRole(req.query.userId, [ROLE_SUPERADMIN, ROLE_DEKAN]);
+        await requireRole(req.query.userId, [ROLE_SUPERADMIN, ROLE_DEKAN, ROLE_KEPALA_KANTOR]);
         const id = Number(req.params.id);
         if (!Number.isInteger(id) || id <= 0) throw httpError(400, "ID kepanitiaan tidak valid.");
         const data = await kepanitiaanModel.findDetail(id);
@@ -163,7 +165,7 @@ async function detail(req, res) {
 
 async function berkas(req, res) {
     try {
-        await requireRole(req.query.userId, [ROLE_SUPERADMIN, ROLE_DEKAN]);
+        await requireRole(req.query.userId, [ROLE_SUPERADMIN, ROLE_DEKAN, ROLE_KEPALA_KANTOR]);
         const id = Number(req.params.id);
         if (!Number.isInteger(id) || id <= 0) throw httpError(400, "ID kepanitiaan tidak valid.");
         const info = await kepanitiaanModel.findBerkas(id);
@@ -189,7 +191,7 @@ async function berkas(req, res) {
 async function create(req, res) {
     let savedPath = null;
     try {
-        const creator = await requireRole(req.body?.idPengguna, [ROLE_SUPERADMIN]);
+        const creator = await requireRole(req.body?.idPengguna || getRequestUserId(req), [ROLE_SUPERADMIN, ROLE_KEPALA_KANTOR]);
 
         const namaKegiatan = String(req.body?.namaKegiatan ?? "").trim();
         if (!namaKegiatan || namaKegiatan.length > 200) {
@@ -204,10 +206,13 @@ async function create(req, res) {
         if (periodeSelesai < periodeMulai) {
             throw httpError(400, "Periode selesai tidak boleh lebih awal dari periode mulai.");
         }
+        const rawJenisDokumen = String(req.body?.jenisDokumen ?? req.body?.jenis_dokumen ?? "SK").trim();
+        const jenisDokumen = VALID_JENIS_DOKUMEN.includes(rawJenisDokumen) ? rawJenisDokumen : "SK";
         const dasarPenugasan = String(req.body?.dasarPenugasan ?? "").trim();
-        const nomorSk = String(req.body?.nomorSk ?? req.body?.nomor_sk ?? "").trim();
+        const nomorSk = String(req.body?.nomorDokumen ?? req.body?.nomor_dokumen ?? req.body?.nomorSk ?? req.body?.nomor_sk ?? "").trim();
+        const konsideran = String(req.body?.konsideran ?? "").trim() || null;
         if (dasarPenugasan.length > 200) throw httpError(400, "Dasar penugasan maksimal 200 karakter.");
-        if (nomorSk.length > 150) throw httpError(400, "Nomor SK maksimal 150 karakter.");
+        if (nomorSk.length > 150) throw httpError(400, "Nomor dokumen maksimal 150 karakter.");
         const submissionIdRaw = req.body?.submissionId ?? req.body?.submission_id;
         const submissionId = submissionIdRaw ? parseId(submissionIdRaw, "ID pengajuan SK") : null;
 
@@ -216,6 +221,7 @@ async function create(req, res) {
         if (input.length > 200) throw httpError(400, "Jumlah anggota terlalu banyak.");
 
         const seen = new Set();
+        const kasiChecks = [];
         const anggota = input.map((item) => {
             const idPengguna = Number(item?.idPengguna);
             const peran = String(item?.peran ?? "");
@@ -223,6 +229,13 @@ async function create(req, res) {
             if (!PERAN.includes(peran)) throw httpError(400, "Peran anggota tidak valid.");
             if (seen.has(idPengguna)) throw httpError(400, "Satu pengguna tidak boleh ditambahkan dua kali.");
             seen.add(idPengguna);
+            if (item?.kasiId !== undefined && item?.kasiId !== null && String(item.kasiId).trim() !== "") {
+                const kasiId = Number(item.kasiId);
+                if (!Number.isInteger(kasiId) || kasiId <= 0) {
+                    throw httpError(400, "ID Unit/Kasi yang dipilih tidak valid.");
+                }
+                kasiChecks.push({ idPengguna, kasiId });
+            }
             return { idPengguna, peran };
         });
         if (anggota.filter((member) => member.peran === "Ketua").length !== 1) {
@@ -243,6 +256,20 @@ async function create(req, res) {
             throw httpError(400, "Ada anggota yang tidak aktif atau perannya tidak dapat menjadi anggota kepanitiaan.");
         }
 
+        // FR-03 (Tahap 7A): Validasi anti-bypass bahwa staf Tendik benar-benar bawahan Kasi terpilih
+        for (const check of kasiChecks) {
+            const [[row]] = await db.execute(
+                `SELECT p.id_pengguna FROM pengguna p
+                 INNER JOIN \`role\` r ON r.id_role = p.id_role
+                 WHERE p.id_pengguna = ? AND p.id_atasan = ? AND p.status_akun = 'aktif' AND r.nama_role = 'Tendik'
+                 LIMIT 1`,
+                [check.idPengguna, check.kasiId]
+            );
+            if (!row) {
+                throw httpError(400, "Staf Tendik yang dipilih tidak berada di bawah Unit / Kasi yang dipilih.");
+            }
+        }
+
         let berkasInfo = null;
         if (req.body?.berkasDataBase64) {
             const buffer = decodePdf(req.body.berkasDataBase64);
@@ -256,20 +283,58 @@ async function create(req, res) {
         } else if (submissionId) {
             const submission = await kepanitiaanModel.findPengajuanSkById(submissionId);
             if (!submission) {
-                throw httpError(404, "Pengajuan SK tidak ditemukan.");
+                throw httpError(404, "Pengajuan kepanitiaan tidak ditemukan.");
             }
-            berkasInfo = {
-                namaAsli: submission.skFileName,
-                path: submission.skFilePath,
-                ukuran: submission.skFileSize,
-                mimeType: submission.skMimeType,
-            };
+            if (submission.skFilePath) {
+                berkasInfo = {
+                    namaAsli: submission.skFileName,
+                    path: submission.skFilePath,
+                    ukuran: submission.skFileSize,
+                    mimeType: submission.skMimeType,
+                };
+            }
         }
 
         const id = await kepanitiaanModel.createWithMembers({
-            namaKegiatan, periodeMulai, periodeSelesai, dasarPenugasan, nomorSk,
+            namaKegiatan, periodeMulai, periodeSelesai, dasarPenugasan, jenisDokumen, nomorSk, konsideran,
             idPembuat: creator.id_pengguna, berkas: berkasInfo, anggota, submissionId,
         });
+
+        // Notifikasi in-app ke Dekan (jika dari pengajuan) & seluruh anggota aktif (menghormati is_temporarily_inactive)
+        (async () => {
+            if (submissionId) {
+                const sub = await kepanitiaanModel.findPengajuanSkById(submissionId);
+                if (sub?.submittedBy) {
+                    await db.execute(
+                        `INSERT INTO notifikasi (id_penerima, id_pengirim, jenis, judul, pesan)
+                         SELECT p.id_pengguna, ?, 'KEPANITIAAN_AKTIF', ?, ?
+                         FROM pengguna p
+                         WHERE p.id_pengguna = ? AND p.status_akun = 'aktif' AND p.is_temporarily_inactive = FALSE`,
+                        [
+                            creator.id_pengguna,
+                            `Kepanitiaan "${namaKegiatan}" Telah Diaktifkan`,
+                            `${creator.nama} telah menyusun ${anggota.length} anggota dan mengaktifkan kepanitiaan "${namaKegiatan}" (${jenisDokumen}${nomorSk ? ` · ${nomorSk}` : ""}).`,
+                            sub.submittedBy,
+                        ]
+                    );
+                }
+            }
+            for (const member of anggota) {
+                if (Number(member.idPengguna) === Number(creator.id_pengguna)) continue;
+                await db.execute(
+                    `INSERT INTO notifikasi (id_penerima, id_pengirim, jenis, judul, pesan)
+                     SELECT p.id_pengguna, ?, 'KEPANITIAAN_BARU', ?, ?
+                     FROM pengguna p
+                     WHERE p.id_pengguna = ? AND p.status_akun = 'aktif' AND p.is_temporarily_inactive = FALSE`,
+                    [
+                        creator.id_pengguna,
+                        `Penunjukan Kepanitiaan: ${namaKegiatan}`,
+                        `Anda ditunjuk sebagai ${member.peran} dalam kepanitiaan "${namaKegiatan}" (${jenisDokumen}).`,
+                        member.idPengguna,
+                    ]
+                );
+            }
+        })().catch(() => {});
 
         // Notifikasi email undangan ke seluruh anggota kepanitiaan (non-blocking, fail-safe)
         (async () => {
@@ -655,32 +720,87 @@ async function buatPengajuanSk(req, res) {
         const user = await requireRole(getRequestUserId(req), [ROLE_DEKAN]);
         const def = getRoleDefinition(user);
         if (def?.code !== "LEVEL_1_DEKAN") {
-            throw httpError(403, "Hanya Dekan yang berwenang mengajukan SK Kepanitiaan ke Superadmin.");
+            throw httpError(403, "Hanya Dekan yang berwenang mengajukan permintaan kepanitiaan.");
         }
-        if (!req.file) {
-            throw httpError(400, "File SK Kepanitiaan (PDF, JPG, atau PNG) wajib diunggah.");
-        }
+        const namaKepanitiaan = String(req.body?.namaKepanitiaan ?? req.body?.nama_kepanitiaan ?? "").trim();
+        const rawJenisDokumen = String(req.body?.jenisDokumen ?? req.body?.jenis_dokumen ?? "SK").trim();
+        const jenisDokumen = VALID_JENIS_DOKUMEN.includes(rawJenisDokumen) ? rawJenisDokumen : "SK";
+        const konsideran = String(req.body?.konsideran ?? "").trim();
         const catatanDekan = String(req.body?.catatanDekan ?? req.body?.catatan ?? "").trim();
-        if (catatanDekan.length > 500) {
-            throw httpError(400, "Catatan maksimal 500 karakter.");
+        const rawMulai = String(req.body?.tanggalMulai ?? req.body?.tanggal_mulai ?? req.body?.periodeMulai ?? "").trim();
+        const rawSelesai = String(req.body?.tanggalSelesai ?? req.body?.tanggal_selesai ?? req.body?.periodeSelesai ?? "").trim();
+
+        if (!req.file && !namaKepanitiaan) {
+            throw httpError(400, "Isi Nama Kepanitiaan atau unggah file dokumen (SK / Surat Tugas) terlebih dahulu.");
         }
-        const relativePath = `pengajuan-sk/${req.file.filename}`;
+        if (namaKepanitiaan.length > 200) throw httpError(400, "Nama kepanitiaan maksimal 200 karakter.");
+        if (catatanDekan.length > 500) throw httpError(400, "Catatan maksimal 500 karakter.");
+
+        let tanggalMulai = null;
+        let tanggalSelesai = null;
+        if (rawMulai) {
+            tanggalMulai = parseDate(rawMulai, "Tanggal mulai");
+            if (tanggalMulai < todayWibString()) {
+                throw httpError(400, "Tanggal mulai kepanitiaan tidak boleh sebelum tanggal hari ini.");
+            }
+        }
+        if (rawSelesai) {
+            tanggalSelesai = parseDate(rawSelesai, "Tanggal selesai");
+            if (tanggalMulai && tanggalSelesai < tanggalMulai) {
+                throw httpError(400, "Tanggal selesai tidak boleh lebih awal dari tanggal mulai.");
+            }
+        }
+
+        const relativePath = req.file ? `pengajuan-sk/${req.file.filename}` : null;
         const id = await kepanitiaanModel.createPengajuanSk({
+            namaKepanitiaan: namaKepanitiaan || null,
+            jenisDokumen,
+            konsideran: konsideran || null,
+            tanggalMulai,
+            tanggalSelesai,
             skFilePath: relativePath,
-            skFileName: req.file.originalname,
-            skMimeType: req.file.mimetype,
-            skFileSize: req.file.size,
-            catatanDekan,
+            skFileName: req.file ? req.file.originalname : null,
+            skMimeType: req.file ? req.file.mimetype : null,
+            skFileSize: req.file ? req.file.size : null,
+            catatanDekan: catatanDekan || null,
             submittedBy: user.id_pengguna,
         });
+
+        // FR-02 (Tahap 7D): Notifikasi permintaan kepanitiaan ke Kepala Kantor (hormati is_temporarily_inactive)
+        (async () => {
+            const [kaRows] = await db.execute(
+                `SELECT p.id_pengguna
+                 FROM pengguna p
+                 INNER JOIN \`role\` r ON r.id_role = p.id_role
+                 WHERE r.nama_role = 'Kepala Kantor'
+                   AND p.status_akun = 'aktif'
+                   AND p.is_temporarily_inactive = FALSE`
+            );
+            for (const kk of kaRows) {
+                await db.execute(
+                    `INSERT INTO notifikasi (id_penerima, id_pengirim, jenis, judul, pesan)
+                     VALUES (?, ?, 'PENGAJUAN_KEPANITIAAN', ?, ?)`,
+                    [
+                        kk.id_pengguna,
+                        user.id_pengguna,
+                        `Permintaan Kepanitiaan Baru dari Dekan`,
+                        `${user.nama} mengajukan pembentukan kepanitiaan "${namaKepanitiaan || req.file?.originalname || "Baru"}" (${jenisDokumen}) untuk penyusunan anggota.`,
+                    ]
+                );
+            }
+        })().catch(() => {});
+
         return res.status(201).json({
             success: true,
-            message: "Pengajuan SK Kepanitiaan berhasil dikirim ke antrean Superadmin.",
+            message: "Permintaan kepanitiaan berhasil dikirim ke Kepala Kantor untuk penyusunan anggota.",
             data: {
                 id,
-                skFileName: req.file.originalname,
-                skMimeType: req.file.mimetype,
-                status: "pending_admin",
+                namaKepanitiaan: namaKepanitiaan || null,
+                jenisDokumen,
+                konsideran: konsideran || null,
+                skFileName: req.file ? req.file.originalname : null,
+                skMimeType: req.file ? req.file.mimetype : null,
+                status: "menunggu_penyusunan_anggota",
             },
         });
     } catch (error) {
@@ -693,11 +813,11 @@ async function buatPengajuanSk(req, res) {
 
 async function listPengajuanSk(req, res) {
     try {
-        const user = await requireRole(getRequestUserId(req), [ROLE_SUPERADMIN, ROLE_DEKAN]);
-        const isAdmin = user.nama_role === ROLE_SUPERADMIN;
+        const user = await requireRole(getRequestUserId(req), [ROLE_SUPERADMIN, ROLE_KEPALA_KANTOR, ROLE_DEKAN]);
+        const canSeeAll = user.nama_role === ROLE_SUPERADMIN || user.nama_role === ROLE_KEPALA_KANTOR;
         const status = req.query.status ? String(req.query.status) : null;
         const rows = await kepanitiaanModel.listPengajuanSk({
-            submittedBy: isAdmin ? null : user.id_pengguna,
+            submittedBy: canSeeAll ? null : user.id_pengguna,
             status,
         });
         return res.json({ success: true, data: rows });
@@ -708,14 +828,15 @@ async function listPengajuanSk(req, res) {
 
 async function filePengajuanSk(req, res) {
     try {
-        const user = await requireRole(getRequestUserId(req), [ROLE_SUPERADMIN, ROLE_DEKAN]);
-        const id = parseId(req.params.id, "ID pengajuan SK");
+        const user = await requireRole(getRequestUserId(req), [ROLE_SUPERADMIN, ROLE_KEPALA_KANTOR, ROLE_DEKAN]);
+        const id = parseId(req.params.id, "ID pengajuan kepanitiaan");
         const submission = await kepanitiaanModel.findPengajuanSkById(id);
-        if (!submission) {
-            throw httpError(404, "Pengajuan SK tidak ditemukan.");
+        if (!submission || !submission.skFilePath) {
+            throw httpError(404, "Dokumen pengajuan kepanitiaan tidak ditemukan.");
         }
-        if (user.nama_role !== ROLE_SUPERADMIN && Number(submission.submittedBy) !== Number(user.id_pengguna)) {
-            throw httpError(403, "Anda tidak memiliki izin mengakses dokumen SK ini.");
+        const canAccessAny = user.nama_role === ROLE_SUPERADMIN || user.nama_role === ROLE_KEPALA_KANTOR;
+        if (!canAccessAny && Number(submission.submittedBy) !== Number(user.id_pengguna)) {
+            throw httpError(403, "Anda tidak memiliki izin mengakses dokumen ini.");
         }
         const diskPath = path.resolve(uploadRoot, submission.skFilePath);
         const relative = path.relative(uploadRoot, diskPath);
@@ -739,7 +860,7 @@ async function filePengajuanSk(req, res) {
 async function ocrSk(req, res) {
     let tempUploadPath = req.file?.path || null;
     try {
-        await requireRole(getRequestUserId(req), [ROLE_SUPERADMIN]);
+        await requireRole(getRequestUserId(req), [ROLE_SUPERADMIN, ROLE_KEPALA_KANTOR]);
 
         let fileBuffer = null;
         let mimeType = "application/pdf";

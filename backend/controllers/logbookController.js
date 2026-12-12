@@ -1,7 +1,17 @@
 const logbookModel = require("../models/logbookModel");
 const db = require("../config/database");
 const emailService = require("../services/emailService");
+const { getRoleDefinition } = require("../config/rbacConfig");
 const fs = require("fs/promises");
+
+function getTodayWibStr() {
+    return new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Jakarta",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+    }).format(new Date());
+}
 
 async function listLogbooks(req, res) {
     try {
@@ -73,8 +83,19 @@ async function getCommitteeReviewQueue(req, res) {
 
 async function createLogbook(req, res) {
     try {
-        const { idPengguna, tglKegiatan, waktu, kategori, judul, nomorSk, uraian, target,
+        const { idPengguna, waktu, kategori, judul, nomorSk, uraian, target,
             berkasNama, berkasUkuran, jenisBerkas, berkasDataBase64, keteranganEviden } = req.body;
+
+        // FR-01 (Tahap 7C): Paksa tanggal entri logbook menggunakan tanggal hari ini zona waktu WIB (Asia/Jakarta)
+        const tglKegiatan = getTodayWibStr();
+        const rawProgress = req.body.persenProgres ?? req.body.persen_progres ?? req.body.progress_percentage;
+        const parsedProgress =
+            rawProgress !== undefined && rawProgress !== null && String(rawProgress).trim() !== ""
+                ? Number(rawProgress)
+                : null;
+        if (parsedProgress !== null && (Number.isNaN(parsedProgress) || parsedProgress < 0 || parsedProgress > 100)) {
+            return res.status(400).json({ success: false, message: "Persentase progres logbook harus bernilai 0–100." });
+        }
 
         const ownerId = req.user?.id_pengguna || idPengguna;
         if (req.user?.nama_role === "Dosen" && kategori !== "Kepanitiaan") {
@@ -104,12 +125,14 @@ async function createLogbook(req, res) {
             });
         }
 
+        const idPenugasan = req.body.idPenugasan ?? req.body.assignment_id ?? null;
+
         const result = await logbookModel.createLogbook({
             idPengguna: ownerId,
             tglKegiatan,
             waktu,
             kategori,
-            idPenugasan: req.body.idPenugasan,
+            idPenugasan,
             idTupoksi: req.body.idTupoksi,
             sumberKepanitiaan: req.body.sumberKepanitiaan,
             sumberPenugasanTambahan: req.body.sumberPenugasanTambahan,
@@ -127,8 +150,67 @@ async function createLogbook(req, res) {
             keteranganEviden
         });
 
+        // FR-02 (Tahap 7C): Simpan progres logbook harian & sinkronkan otomatis ke Lini Masa penugasan
+        if (parsedProgress !== null && result.idLogbook) {
+            await db.execute("UPDATE logbook SET persen_progres = ? WHERE id_logbook = ?", [
+                parsedProgress,
+                result.idLogbook,
+            ]);
+        }
+
+        if (idPenugasan) {
+            const conn = await db.getConnection();
+            try {
+                await conn.beginTransaction();
+                const [[task]] = await conn.execute(
+                    "SELECT * FROM penugasan WHERE id_penugasan = ? LIMIT 1 FOR UPDATE",
+                    [Number(idPenugasan)]
+                );
+                if (task && ["Diterima", "Dikerjakan"].includes(task.status)) {
+                    const nextProgress =
+                        parsedProgress !== null && parsedProgress > Number(task.persen_progres || 0)
+                            ? parsedProgress
+                            : Number(task.persen_progres || 0);
+                    const nextStatus =
+                        nextProgress >= 100
+                            ? "Selesai"
+                            : task.status === "Diterima"
+                              ? "Dikerjakan"
+                              : task.status;
+
+                    if (parsedProgress !== null && parsedProgress > Number(task.persen_progres || 0)) {
+                        await conn.execute(
+                            `UPDATE penugasan
+                             SET persen_progres = ?,
+                                 status = ?,
+                                 catatan_progres = ?,
+                                 tgl_selesai = CASE WHEN ? = 'Selesai' THEN ? ELSE tgl_selesai END
+                             WHERE id_penugasan = ?`,
+                            [nextProgress, nextStatus, `${judul}: ${uraian}`, nextStatus, tglKegiatan, task.id_penugasan]
+                        );
+                    }
+
+                    const logNote = `[LOGBOOK HARIAN] (${tglKegiatan}) ${judul}: ${uraian}${
+                        parsedProgress !== null ? ` (Progres: ${parsedProgress}%)` : ""
+                    }`;
+                    await conn.execute(
+                        `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
+                         VALUES (?, ?, ?, ?, ?, ?, NOW())`,
+                        [task.id_penugasan, ownerId, task.status, nextStatus, nextProgress, logNote]
+                    );
+                }
+                await conn.commit();
+            } catch (syncErr) {
+                await conn.rollback();
+                console.warn("[logbookController] Gagal sinkronisasi logbook harian ke lini masa:", syncErr.message);
+            } finally {
+                conn.release();
+            }
+        }
+
         return res.status(201).json({
             success: true,
+            tgl_kegiatan: tglKegiatan,
             message: result.reviewer
                 ? `Logbook berhasil dikirim kepada ${result.reviewer.nama} (${result.reviewer.nama_role}) untuk diperiksa.`
                 : "Logbook berhasil dicatat. Anda berada pada tahap tertinggi alur validasi.",
@@ -517,10 +599,231 @@ async function uploadCommitteeEvidence(req, res) {
     }
 }
 
+// FR-03 & FR-04 (Tahap 7C): PATCH /api/logbook/:id/validate
+// Validasi logbook oleh atasan langsung (Kasi, Kepala Kantor, Wakil Dekan I & II, Dekan)
+// + Penolakan Kesalahan Fatal otomatis masuk ke tabel discipline_records (#74)
+async function validateLogbook(req, res) {
+    const idLogbook = Number(req.params.id);
+    const validatorId = Number(req.user?.id_pengguna);
+    const action = String(req.body.action || "").trim().toLowerCase();
+    const reason = String(req.body.reason ?? req.body.alasan ?? "").trim();
+    const isFatalError =
+        req.body.is_fatal_error === true ||
+        req.body.is_fatal_error === "true" ||
+        req.body.is_fatal_error === 1;
+
+    if (!idLogbook || !validatorId) {
+        return res.status(400).json({ success: false, message: "ID logbook atau sesi validator tidak valid." });
+    }
+    if (!["approve", "reject"].includes(action)) {
+        return res.status(400).json({ success: false, message: "Aksi validasi harus 'approve' atau 'reject'." });
+    }
+    if (action === "reject" && !reason) {
+        return res.status(400).json({ success: false, message: "Alasan penolakan logbook wajib diisi." });
+    }
+
+    const connection = await db.getConnection();
+    try {
+        await connection.beginTransaction();
+
+        const [[entry]] = await connection.execute(
+            `SELECT l.*,
+                    owner.nama AS owner_nama,
+                    owner.id_atasan AS owner_atasan,
+                    ownerRole.nama_role AS owner_role,
+                    pg.id_pemberi AS task_giver,
+                    pg.is_bypass AS task_is_bypass,
+                    pg.status AS task_status,
+                    pg.persen_progres AS task_progres
+             FROM logbook l
+             INNER JOIN pengguna owner ON owner.id_pengguna = l.id_pengguna
+             INNER JOIN \`role\` ownerRole ON ownerRole.id_role = owner.id_role
+             LEFT JOIN penugasan pg ON pg.id_penugasan = l.id_penugasan
+             WHERE l.id_logbook = ?
+             LIMIT 1 FOR UPDATE`,
+            [idLogbook]
+        );
+        if (!entry) {
+            await connection.rollback();
+            return res.status(404).json({ success: false, message: "Entri logbook tidak ditemukan." });
+        }
+        if (Number(entry.id_pengguna) === validatorId) {
+            await connection.rollback();
+            return res.status(403).json({ success: false, message: "Anda tidak dapat memvalidasi logbook milik sendiri." });
+        }
+
+        const validatorDef = getRoleDefinition(req.user);
+        let isAuthorized = false;
+
+        if (validatorDef?.code === "LEVEL_1_DEKAN") {
+            isAuthorized = true;
+        } else if (validatorDef?.code === "LEVEL_2_WAKIL_DEKAN") {
+            // Wakil Dekan I & II boleh memvalidasi Kepala Kantor, Kasi pada penugasan bypass/yang diberikannya, atau bawahan langsung
+            isAuthorized =
+                entry.owner_role === "Kepala Kantor" ||
+                Number(entry.owner_atasan) === validatorId ||
+                Number(entry.id_peninjau_aktif) === validatorId ||
+                Number(entry.task_giver) === validatorId;
+        } else if (validatorDef?.code === "LEVEL_3_KEPALA_KANTOR") {
+            isAuthorized =
+                entry.owner_role === "Kasi" ||
+                Number(entry.owner_atasan) === validatorId ||
+                Number(entry.id_peninjau_aktif) === validatorId ||
+                Number(entry.task_giver) === validatorId;
+        } else if (validatorDef?.code === "LEVEL_4_KASI") {
+            isAuthorized =
+                Number(entry.owner_atasan) === validatorId ||
+                Number(entry.id_peninjau_aktif) === validatorId ||
+                Number(entry.task_giver) === validatorId;
+        }
+
+        if (!isAuthorized) {
+            await connection.rollback();
+            return res.status(403).json({
+                success: false,
+                message: "Anda tidak memiliki wewenang untuk memvalidasi logbook pegawai ini.",
+            });
+        }
+
+        const todayWib = getTodayWibStr();
+        const judulLabel = entry.judul || entry.uraian || `Logbook #${idLogbook}`;
+
+        if (action === "approve") {
+            await connection.execute(
+                `UPDATE logbook
+                 SET status = 'divalidasi',
+                     validation_status = 'disetujui',
+                     validated_by = ?,
+                     validated_at = NOW(),
+                     rejection_reason = NULL,
+                     is_fatal_error = FALSE
+                 WHERE id_logbook = ?`,
+                [validatorId, idLogbook]
+            );
+
+            if (entry.id_penugasan) {
+                await connection.execute(
+                    `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
+                     VALUES (?, ?, ?, ?, ?, ?, NOW())`,
+                    [
+                        entry.id_penugasan,
+                        validatorId,
+                        entry.task_status || "Dikerjakan",
+                        entry.task_status || "Dikerjakan",
+                        Number(entry.task_progres || entry.persen_progres || 0),
+                        `[VALIDASI LOGBOOK: DISETUJUI] Logbook "${judulLabel}" disetujui oleh ${req.user.nama} (${req.user.nama_jabatan}).`,
+                    ]
+                );
+            }
+
+            await connection.execute(
+                `INSERT INTO notifikasi (id_penerima, id_pengirim, id_penugasan, jenis, judul, pesan)
+                 VALUES (?, ?, ?, 'LOGBOOK_DISETUJUI', ?, ?)`,
+                [
+                    entry.id_pengguna,
+                    validatorId,
+                    entry.id_penugasan || null,
+                    `Logbook Disetujui oleh ${req.user.nama}`,
+                    `Laporan logbook "${judulLabel}" telah divalidasi dan disetujui oleh ${req.user.nama} (${req.user.nama_jabatan}).`,
+                ]
+            );
+
+            await connection.commit();
+            return res.json({
+                success: true,
+                validation_status: "disetujui",
+                is_fatal_error: false,
+                message: `Logbook milik ${entry.owner_nama} berhasil disetujui.`,
+            });
+        }
+
+        // action === "reject"
+        const nextValidationStatus = isFatalError ? "ditolak_fatal" : "ditolak";
+        const nextLogbookStatus = isFatalError ? "dikembalikan" : "perlu_revisi";
+
+        await connection.execute(
+            `UPDATE logbook
+             SET status = ?,
+                 validation_status = ?,
+                 validated_by = ?,
+                 validated_at = NOW(),
+                 rejection_reason = ?,
+                 is_fatal_error = ?
+             WHERE id_logbook = ?`,
+            [nextLogbookStatus, nextValidationStatus, validatorId, reason, isFatalError ? 1 : 0, idLogbook]
+        );
+
+        let recordedDiscipline = false;
+        if (isFatalError) {
+            const desc = `Penolakan Logbook Kesalahan Fatal — "${judulLabel}". Alasan validator (${req.user.nama}): ${reason}`;
+            const [ins] = await connection.execute(
+                `INSERT IGNORE INTO discipline_records
+                    (user_id, source_type, source_id, category, description, reported_by, event_date)
+                 VALUES (?, 'logbook', ?, 'pelanggaran_logbook_fatal', ?, ?, ?)`,
+                [entry.id_pengguna, idLogbook, desc, validatorId, todayWib]
+            );
+            recordedDiscipline = ins.affectedRows > 0;
+        }
+
+        if (entry.id_penugasan) {
+            await connection.execute(
+                `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
+                 VALUES (?, ?, ?, ?, ?, ?, NOW())`,
+                [
+                    entry.id_penugasan,
+                    validatorId,
+                    entry.task_status || "Dikerjakan",
+                    entry.task_status || "Dikerjakan",
+                    Number(entry.task_progres || entry.persen_progres || 0),
+                    isFatalError
+                        ? `[VALIDASI LOGBOOK: DITOLAK FATAL] Logbook "${judulLabel}" ditolak dengan Kesalahan Fatal oleh ${req.user.nama} (otomatis dicatat ke Catatan Disiplin). Alasan: ${reason}`
+                        : `[VALIDASI LOGBOOK: DITOLAK] Logbook "${judulLabel}" ditolak oleh ${req.user.nama}. Alasan: ${reason}`,
+                ]
+            );
+        }
+
+        await connection.execute(
+            `INSERT INTO notifikasi (id_penerima, id_pengirim, id_penugasan, jenis, judul, pesan, alasan_penolakan)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [
+                entry.id_pengguna,
+                validatorId,
+                entry.id_penugasan || null,
+                isFatalError ? "LOGBOOK_DITOLAK_FATAL" : "LOGBOOK_DITOLAK",
+                isFatalError
+                    ? `Logbook Ditolak (Kesalahan Fatal) oleh ${req.user.nama}`
+                    : `Logbook Ditolak oleh ${req.user.nama}`,
+                isFatalError
+                    ? `Logbook "${judulLabel}" ditolak sebagai Kesalahan Fatal oleh ${req.user.nama} dan tercatat otomatis di Catatan Disiplin pimpinan. Alasan: ${reason}`
+                    : `Logbook "${judulLabel}" perlu diperbaiki. Alasan: ${reason}`,
+                reason,
+            ]
+        );
+
+        await connection.commit();
+        return res.json({
+            success: true,
+            validation_status: nextValidationStatus,
+            is_fatal_error: isFatalError,
+            recorded_discipline: recordedDiscipline,
+            message: isFatalError
+                ? `Logbook milik ${entry.owner_nama} ditolak dengan Kesalahan Fatal dan otomatis dicatat ke Catatan Disiplin.`
+                : `Logbook milik ${entry.owner_nama} ditolak untuk diperbaiki.`,
+        });
+    } catch (error) {
+        await connection.rollback();
+        console.error("Gagal memvalidasi logbook:", error);
+        return res.status(500).json({ success: false, message: "Gagal memproses validasi logbook." });
+    } finally {
+        connection.release();
+    }
+}
+
 module.exports = {
     listLogbooks,
     getSummary,
     createLogbook,
+    validateLogbook,
     getDailyWorksheet,
     saveWorksheetItem,
     reviewDailyWorksheet,

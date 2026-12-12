@@ -22,15 +22,13 @@ import {
   markNotifikasiReadApi,
 } from '../services/penugasanApi';
 
+import { getPriorityMeta } from '../components/priorityConfig';
+
 function PriorityPill({ priority }) {
-  const styles = {
-    Tinggi: 'bg-rose-50 text-rose-700 border-rose-200',
-    Sedang: 'bg-amber-50 text-amber-700 border-amber-200',
-    Rendah: 'bg-sky-50 text-sky-700 border-sky-200',
-  };
+  const meta = getPriorityMeta(priority);
   return (
-    <span className={`inline-flex px-2.5 py-0.5 rounded-full border text-[10.5px] font-bold ${styles[priority] || styles.Sedang}`}>
-      {priority}
+    <span title={meta.fullLabel} className={`inline-flex px-2.5 py-0.5 rounded-full border text-[10.5px] font-bold ${meta.badgeClass}`}>
+      {meta.label}
     </span>
   );
 }

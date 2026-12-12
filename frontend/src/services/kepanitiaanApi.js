@@ -136,11 +136,30 @@ export function tutupKepanitiaan(id, idPengguna) {
 // TAHAP 6 (#51, #24, #25): Pengajuan SK Dekan -> Superadmin & OCR Gemini API
 // =============================================================================
 
-export function submitPengajuanSk(userId, file, catatanDekan = '') {
+export function submitPengajuanSk(userId, file = null, payloadOrCatatan = '') {
   const formData = new FormData()
   formData.append('idPengguna', String(userId))
-  formData.append('catatanDekan', catatanDekan)
-  formData.append('file', file)
+  if (typeof payloadOrCatatan === 'string') {
+    formData.append('catatanDekan', payloadOrCatatan)
+  } else if (payloadOrCatatan && typeof payloadOrCatatan === 'object') {
+    const {
+      namaKepanitiaan = '',
+      jenisDokumen = 'SK',
+      konsideran = '',
+      tanggalMulai = '',
+      tanggalSelesai = '',
+      catatanDekan = '',
+    } = payloadOrCatatan
+    if (namaKepanitiaan) formData.append('namaKepanitiaan', namaKepanitiaan)
+    if (jenisDokumen) formData.append('jenisDokumen', jenisDokumen)
+    if (konsideran) formData.append('konsideran', konsideran)
+    if (tanggalMulai) formData.append('tanggalMulai', tanggalMulai)
+    if (tanggalSelesai) formData.append('tanggalSelesai', tanggalSelesai)
+    if (catatanDekan) formData.append('catatanDekan', catatanDekan)
+  }
+  if (file) {
+    formData.append('file', file)
+  }
   return request('/kepanitiaan/pengajuan-sk', {
     method: 'POST',
     headers: { 'x-user-id': String(userId) },

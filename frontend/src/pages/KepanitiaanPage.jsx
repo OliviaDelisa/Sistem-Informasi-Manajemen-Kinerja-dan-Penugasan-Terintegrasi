@@ -16,6 +16,8 @@ import { getRoleDefinition } from '../components/roleConfig'
 import PantauTugasKepanitiaan from '../components/PantauTugasKepanitiaan'
 import BuatPengajuanSkModal from '../components/BuatPengajuanSkModal'
 import ProsesSkSplitModal from '../components/ProsesSkSplitModal'
+import TendikCascadeSelect from '../components/TendikCascadeSelect'
+import KepanitiaanSaya from './KepanitiaanSaya'
 
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 const PERAN_LIST = ['Ketua', 'Wakil Ketua', 'Sekretaris', 'Bendahara', 'Anggota']
@@ -75,6 +77,8 @@ function TambahKepanitiaanModal({ userId, onClose, onSaved }) {
   const [isDragging, setIsDragging] = useState(false)
   const [members, setMembers] = useState([])
   const [pickId, setPickId] = useState('')
+  const [pickUser, setPickUser] = useState(null)
+  const [pickKasiId, setPickKasiId] = useState(null)
   const [pickPeran, setPickPeran] = useState('Anggota')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -89,16 +93,30 @@ function TambahKepanitiaanModal({ userId, onClose, onSaved }) {
     return () => { active = false }
   }, [userId])
 
-  const available = candidates.filter((c) => !members.some((m) => m.idPengguna === c.id))
+  const nonTendikCandidates = useMemo(
+    () => candidates.filter((c) => String(c.role || '').toLowerCase() !== 'tendik'),
+    [candidates]
+  )
+  const excludedMemberIds = useMemo(() => members.map((m) => m.idPengguna), [members])
   const peranOptions = PERAN_LIST.filter((p) => p === 'Anggota' || !members.some((member) => member.peran === p))
   const setField = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }))
 
   function addMember() {
-    const candidate = candidates.find((c) => String(c.id) === pickId)
+    const candidate = pickUser || candidates.find((c) => String(c.id) === String(pickId))
     if (!candidate) { setError('Pilih anggota terlebih dahulu.'); return }
     setError('')
-    setMembers((list) => [...list, { idPengguna: candidate.id, nama: candidate.nama, jabatan: candidate.jabatan, peran: pickPeran }])
+    setMembers((list) => [
+      ...list,
+      {
+        idPengguna: Number(candidate.id),
+        nama: candidate.nama,
+        jabatan: candidate.jabatan,
+        peran: pickPeran,
+        ...(pickKasiId ? { kasiId: Number(pickKasiId) } : {}),
+      },
+    ])
     setPickId('')
+    setPickUser(null)
     setPickPeran('Anggota')
   }
 
@@ -135,7 +153,11 @@ function TambahKepanitiaanModal({ userId, onClose, onSaved }) {
       await createKepanitiaan({
         idPengguna: userId,
         ...form,
-        anggota: members.map(({ idPengguna, peran }) => ({ idPengguna, peran })),
+        anggota: members.map(({ idPengguna, peran, kasiId }) => ({
+          idPengguna,
+          peran,
+          ...(kasiId ? { kasiId } : {}),
+        })),
         ...(berkas ? { berkasNama: berkas.name, berkasDataBase64: await fileToBase64(berkas) } : {}),
       })
       onSaved()
@@ -218,15 +240,28 @@ function TambahKepanitiaanModal({ userId, onClose, onSaved }) {
                 Wajib: 1 Ketua dan minimal 1 Anggota. Posisi Wakil Ketua, Sekretaris, dan Bendahara bersifat opsional.
               </p>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-              <select value={pickId} onChange={(e) => setPickId(e.target.value)} disabled={loadingCandidates} className={`${inputClass} bg-white sm:col-span-6`}>
-                <option value="">{loadingCandidates ? 'Memuat pengguna...' : 'Pilih anggota'}</option>
-                {available.map((c) => <option key={c.id} value={c.id}>{c.nama} — {c.jabatan}</option>)}
-              </select>
-              <select value={pickPeran} onChange={(e) => setPickPeran(e.target.value)} className={`${inputClass} bg-white sm:col-span-4`}>
-                {peranOptions.map((p) => <option key={p} value={p}>{p}</option>)}
-              </select>
-              <button type="button" onClick={addMember} className="sm:col-span-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-[#0F5132] font-bold">Tambah</button>
+            <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+              <TendikCascadeSelect
+                userId={userId}
+                selectedUserId={pickId}
+                excludeIds={excludedMemberIds}
+                nonTendikOptions={nonTendikCandidates}
+                loadingNonTendik={loadingCandidates}
+                defaultCategory="tendik"
+                onChange={({ userId: nextId, user: nextUser, kasiId }) => {
+                  setPickId(nextId || '')
+                  setPickUser(nextUser || null)
+                  setPickKasiId(kasiId || null)
+                }}
+              />
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1">
+                <select value={pickPeran} onChange={(e) => setPickPeran(e.target.value)} className={`${inputClass} bg-white sm:col-span-9`}>
+                  {peranOptions.map((p) => <option key={p} value={p}>{p}</option>)}
+                </select>
+                <button type="button" onClick={addMember} className="sm:col-span-3 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-[#0F5132] font-bold hover:bg-emerald-100 cursor-pointer">
+                  + Tambah
+                </button>
+              </div>
             </div>
             {members.length === 0 ? (
               <p className="text-gray-400">Belum ada anggota yang ditambahkan.</p>
@@ -365,9 +400,11 @@ function TambahAnggotaModal({ userId, detail, onClose, onSaved }) {
 
 export default function KepanitiaanPage({ user }) {
   const userId = user?.id ?? user?.id_pengguna
-  const canCreate = user?.roleKey === 'superadmin'
+  const isKepalaKantor = user?.roleKey === 'kepalaKantor'
+  const canCreate = user?.roleKey === 'superadmin' || isKepalaKantor
   const isDekan = getRoleDefinition(user)?.code === 'LEVEL_1_DEKAN'
   const today = useMemo(todayString, [])
+  const [kaKantorTab, setKaKantorTab] = useState('kelola')
 
   const [items, setItems] = useState([])
   const [pengajuanSk, setPengajuanSk] = useState([])
@@ -477,8 +514,21 @@ export default function KepanitiaanPage({ user }) {
             <div className="bg-white rounded-2xl border border-gray-200 p-5 sm:p-6 space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h2 className="text-lg font-bold text-[#0B1C30]">{detail.namaKegiatan}</h2>
-                  <p className="text-xs text-gray-500 mt-1">{detail.dasarPenugasan || 'Dasar penugasan belum dicantumkan'}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-lg font-bold text-[#0B1C30]">{detail.namaKegiatan}</h2>
+                    <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[10.5px] font-bold text-slate-700">
+                      {detail.jenisDokumen || 'SK'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Nomor Dokumen (SK / Surat Tugas): <strong>{detail.nomorSk || detail.dasarPenugasan || 'Belum dicantumkan'}</strong>
+                  </p>
+                  {detail.konsideran && (
+                    <div className="mt-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700">
+                      <span className="text-[10px] font-bold uppercase text-slate-500">Konsideran: </span>
+                      <span>{detail.konsideran}</span>
+                    </div>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {canCreate && detail.statusKepanitiaan === 'aktif' && (
@@ -557,7 +607,7 @@ export default function KepanitiaanPage({ user }) {
   }
 
   const pendingSubmissions = useMemo(
-    () => pengajuanSk.filter((s) => s.status === 'pending_admin'),
+    () => pengajuanSk.filter((s) => s.status === 'pending_admin' || s.status === 'menunggu_penyusunan_anggota'),
     [pengajuanSk]
   )
 
@@ -623,16 +673,43 @@ export default function KepanitiaanPage({ user }) {
         </div>
       </div>
 
-      {/* Tahap 6 (#51, #24, #25): Daftar Pengajuan SK Masuk di Superadmin */}
+      {isKepalaKantor && (
+        <div className="inline-flex rounded-xl bg-white border border-slate-200 p-1 shadow-2xs">
+          <button
+            type="button"
+            onClick={() => setKaKantorTab('kelola')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+              kaKantorTab === 'kelola' ? 'bg-[#0F5132] text-white' : 'text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            Permintaan Dekan &amp; Kelola ({pendingSubmissions.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setKaKantorTab('saya')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+              kaKantorTab === 'saya' ? 'bg-[#0F5132] text-white' : 'text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            Kepanitiaan Saya
+          </button>
+        </div>
+      )}
+
+      {isKepalaKantor && kaKantorTab === 'saya' ? (
+        <KepanitiaanSaya user={user} />
+      ) : (
+      <>
+      {/* Tahap 6 (#51, #24, #25) & Tahap 7D: Daftar Permintaan Kepanitiaan Masuk dari Dekan */}
       {canCreate && pendingSubmissions.length > 0 && (
         <section className="bg-amber-50/70 rounded-2xl border border-amber-200 p-4 sm:p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-extrabold text-amber-950">
-                Pengajuan SK Kepanitiaan Masuk dari Dekan
+                Permintaan Kepanitiaan Masuk dari Dekan
               </h2>
               <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 text-[11px] font-extrabold">
-                {pendingSubmissions.length} Menunggu
+                {pendingSubmissions.length} Menunggu Penyusunan Anggota
               </span>
             </div>
           </div>
@@ -643,26 +720,37 @@ export default function KepanitiaanPage({ user }) {
                 className="bg-white rounded-xl border border-amber-200/80 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
               >
                 <div className="min-w-0">
-                  <div className="font-bold text-slate-900 truncate">
-                    📄 {sub.skFileName}
+                  <div className="flex flex-wrap items-center gap-1.5 font-bold text-slate-900">
+                    <span>📄 {sub.namaKepanitiaan || sub.skFileName || `Pengajuan #${sub.id}`}</span>
+                    <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-700">
+                      {sub.jenisDokumen || 'SK'}
+                    </span>
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
                     Diajukan oleh <strong>{sub.namaPengaju}</strong> · {sub.createdAt}
+                    {sub.skFileName ? ` · Lampiran: ${sub.skFileName}` : ' · Tanpa lampiran dokumen'}
                   </div>
-                  {sub.catatanDekan && (
+                  {sub.konsideran && (
                     <div className="text-[11px] text-slate-700 mt-1">
+                      <strong>Konsideran:</strong> {sub.konsideran}
+                    </div>
+                  )}
+                  {sub.catatanDekan && (
+                    <div className="text-[11px] text-slate-700 mt-0.5">
                       <strong>Catatan:</strong> {sub.catatanDekan}
                     </div>
                   )}
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handlePreviewPengajuanSk(sub.id)}
-                    className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-[11px] font-semibold cursor-pointer"
-                  >
-                    👁 Lihat SK
-                  </button>
+                  {sub.skFilePath && (
+                    <button
+                      type="button"
+                      onClick={() => handlePreviewPengajuanSk(sub.id)}
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-[11px] font-semibold cursor-pointer"
+                    >
+                      👁 Lihat Dokumen
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -671,7 +759,7 @@ export default function KepanitiaanPage({ user }) {
                     }}
                     className="px-3.5 py-1.5 rounded-lg bg-[#0F5132] hover:bg-[#14532D] text-white text-[11px] font-bold cursor-pointer"
                   >
-                    Buat Kepanitiaan
+                    Susun Anggota &amp; Proses
                   </button>
                 </div>
               </div>
@@ -888,6 +976,8 @@ export default function KepanitiaanPage({ user }) {
             </div>
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   )

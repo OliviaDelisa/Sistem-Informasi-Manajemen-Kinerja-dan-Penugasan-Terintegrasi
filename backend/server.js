@@ -15,6 +15,7 @@ const disiplinRoutes = require("./routes/disiplinRoutes");
 const catatanDisiplinRoutes = require("./routes/catatanDisiplinRoutes");
 const laporanRoutes = require("./routes/laporanRoutes");
 const auditRoutes = require("./routes/auditRoutes");
+const hierarchyRoutes = require("./routes/hierarchyRoutes");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -34,6 +35,7 @@ app.use("/api", disiplinRoutes);
 app.use("/api", catatanDisiplinRoutes);
 app.use("/api", laporanRoutes);
 app.use("/api", auditRoutes);
+app.use("/api", hierarchyRoutes);
 app.use("/", penugasanRoutes);
 
 app.get("/", (req, res) => {

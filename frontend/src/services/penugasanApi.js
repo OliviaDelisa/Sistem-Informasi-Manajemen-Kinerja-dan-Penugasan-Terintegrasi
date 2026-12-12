@@ -40,9 +40,13 @@ export async function fetchCalonPenerima(idPenugasan, userId) {
   };
 }
 
-export async function fetchDaftarPenugasan(userId) {
+export async function fetchDaftarPenugasan(userId, options = {}) {
   if (!userId) return { dikelola: [], masuk: [], semua: [] };
-  const res = await fetch(`${API_BASE_URL}/penugasan`, {
+  const params = new URLSearchParams();
+  if (options.priority) params.set("priority", options.priority);
+  if (options.sort) params.set("sort", options.sort);
+  const qs = params.toString() ? `?${params.toString()}` : "";
+  const res = await fetch(`${API_BASE_URL}/penugasan${qs}`, {
     headers: buildHeaders(userId)
   });
   return parseResponse(res, "Gagal memuat daftar penugasan.");
@@ -174,6 +178,15 @@ export async function updatePenugasanApi(id, payload, userId = null) {
     body: JSON.stringify(safeBody)
   });
   return parseResponse(res, "Gagal mengubah penugasan.");
+}
+
+export async function reassignPenugasanApi(id, payload, userId = null) {
+  const res = await fetch(`${API_BASE_URL}/penugasan/${id}/reassign`, {
+    method: "PATCH",
+    headers: buildHeaders(userId, true),
+    body: JSON.stringify(payload)
+  });
+  return parseResponse(res, "Gagal mengalihkan pelaksana penugasan.");
 }
 
 export async function cancelPenugasanApi(id, payload, userId = null) {

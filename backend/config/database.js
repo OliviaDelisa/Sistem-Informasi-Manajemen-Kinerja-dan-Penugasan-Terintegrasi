@@ -343,6 +343,12 @@ async function migrateLegacySchema(connection) {
         if (!(await exists(connection, "kepanitiaan", "nomor_sk"))) {
             await connection.query("ALTER TABLE kepanitiaan ADD COLUMN nomor_sk VARCHAR(150) NULL AFTER dasar_penugasan");
         }
+        if (!(await exists(connection, "kepanitiaan", "jenis_dokumen"))) {
+            await connection.query("ALTER TABLE kepanitiaan ADD COLUMN jenis_dokumen VARCHAR(30) NOT NULL DEFAULT 'SK' AFTER dasar_penugasan");
+        }
+        if (!(await exists(connection, "kepanitiaan", "konsideran"))) {
+            await connection.query("ALTER TABLE kepanitiaan ADD COLUMN konsideran TEXT NULL AFTER nomor_sk");
+        }
         if (!(await exists(connection, "kepanitiaan", "berkas_nama_asli"))) {
             await connection.query("ALTER TABLE kepanitiaan ADD COLUMN berkas_nama_asli VARCHAR(255) NULL AFTER dasar_penugasan");
         }
@@ -367,6 +373,95 @@ async function migrateLegacySchema(connection) {
             await connection.query(
                 "ALTER TABLE kepanitiaan ADD COLUMN id_penutup INT UNSIGNED NULL AFTER tgl_ditutup, ADD CONSTRAINT fk_kepanitiaan_penutup FOREIGN KEY (id_penutup) REFERENCES pengguna (id_pengguna)",
             );
+        }
+    }
+
+    // Tahap 7D: Fleksibilitas dokumen pengajuan kepanitiaan (file opsional, konsideran, jenis dokumen, alur Dekan -> Kepala Kantor)
+    if (await tableExists(connection, "pengajuan_sk_kepanitiaan")) {
+        if (!(await exists(connection, "pengajuan_sk_kepanitiaan", "nama_kepanitiaan"))) {
+            await connection.query("ALTER TABLE pengajuan_sk_kepanitiaan ADD COLUMN nama_kepanitiaan VARCHAR(200) NULL AFTER id_pengajuan");
+        }
+        if (!(await exists(connection, "pengajuan_sk_kepanitiaan", "jenis_dokumen"))) {
+            await connection.query("ALTER TABLE pengajuan_sk_kepanitiaan ADD COLUMN jenis_dokumen VARCHAR(30) NOT NULL DEFAULT 'SK' AFTER nama_kepanitiaan");
+        }
+        if (!(await exists(connection, "pengajuan_sk_kepanitiaan", "konsideran"))) {
+            await connection.query("ALTER TABLE pengajuan_sk_kepanitiaan ADD COLUMN konsideran TEXT NULL AFTER jenis_dokumen");
+        }
+        if (!(await exists(connection, "pengajuan_sk_kepanitiaan", "tanggal_mulai"))) {
+            await connection.query("ALTER TABLE pengajuan_sk_kepanitiaan ADD COLUMN tanggal_mulai DATE NULL AFTER konsideran");
+        }
+        if (!(await exists(connection, "pengajuan_sk_kepanitiaan", "tanggal_selesai"))) {
+            await connection.query("ALTER TABLE pengajuan_sk_kepanitiaan ADD COLUMN tanggal_selesai DATE NULL AFTER tanggal_mulai");
+        }
+        await connection.query(
+            `ALTER TABLE pengajuan_sk_kepanitiaan
+             MODIFY COLUMN sk_file_path VARCHAR(500) NULL,
+             MODIFY COLUMN sk_file_name VARCHAR(255) NULL,
+             MODIFY COLUMN sk_mime_type VARCHAR(100) NULL,
+             MODIFY COLUMN status VARCHAR(40) NOT NULL DEFAULT 'menunggu_penyusunan_anggota'`
+        );
+    }
+
+    // Tahap 7B: Kolom Prioritas, Konsideran, Mode Bypass Wadek, dan Pengingat Tenggat H-1
+    if (await tableExists(connection, "pengguna")) {
+        if (!(await exists(connection, "pengguna", "is_temporarily_inactive"))) {
+            await connection.query("ALTER TABLE pengguna ADD COLUMN is_temporarily_inactive BOOLEAN NOT NULL DEFAULT FALSE AFTER status_akun");
+        }
+    }
+    if (await tableExists(connection, "penugasan")) {
+        if (!(await exists(connection, "penugasan", "konsideran"))) {
+            await connection.query("ALTER TABLE penugasan ADD COLUMN konsideran TEXT NULL AFTER rincian_tugas");
+        }
+        if (!(await exists(connection, "penugasan", "is_bypass"))) {
+            await connection.query("ALTER TABLE penugasan ADD COLUMN is_bypass BOOLEAN NOT NULL DEFAULT FALSE AFTER konsideran");
+        }
+        if (!(await exists(connection, "penugasan", "bypass_reason"))) {
+            await connection.query("ALTER TABLE penugasan ADD COLUMN bypass_reason TEXT NULL AFTER is_bypass");
+        }
+        if (!(await exists(connection, "penugasan", "deadline_reminder_sent"))) {
+            await connection.query("ALTER TABLE penugasan ADD COLUMN deadline_reminder_sent BOOLEAN NOT NULL DEFAULT FALSE AFTER bypass_reason");
+        }
+    }
+
+    // Longgarkan FK komposit fk_logbook_penugasan agar alih tugas tengah jalan (ubah id_penerima) tidak terblokir logbook lama pelaksana A
+    if (await tableExists(connection, "logbook")) {
+        // Tahap 7C: Kolom validasi logbook, penolakan fatal, dan progres harian
+        if (!(await exists(connection, "logbook", "validation_status"))) {
+            await connection.query("ALTER TABLE logbook ADD COLUMN validation_status VARCHAR(30) NOT NULL DEFAULT 'pending' AFTER hash_sha256");
+        }
+        if (!(await exists(connection, "logbook", "validated_by"))) {
+            await connection.query("ALTER TABLE logbook ADD COLUMN validated_by INT UNSIGNED NULL AFTER validation_status");
+        }
+        if (!(await exists(connection, "logbook", "validated_at"))) {
+            await connection.query("ALTER TABLE logbook ADD COLUMN validated_at DATETIME NULL AFTER validated_by");
+        }
+        if (!(await exists(connection, "logbook", "rejection_reason"))) {
+            await connection.query("ALTER TABLE logbook ADD COLUMN rejection_reason TEXT NULL AFTER validated_at");
+        }
+        if (!(await exists(connection, "logbook", "is_fatal_error"))) {
+            await connection.query("ALTER TABLE logbook ADD COLUMN is_fatal_error BOOLEAN NOT NULL DEFAULT FALSE AFTER rejection_reason");
+        }
+        if (!(await exists(connection, "logbook", "persen_progres"))) {
+            await connection.query("ALTER TABLE logbook ADD COLUMN persen_progres INT NULL AFTER is_fatal_error");
+        }
+
+        const [fkCols] = await connection.execute(
+            `SELECT COUNT(*) AS cnt
+             FROM information_schema.KEY_COLUMN_USAGE
+             WHERE TABLE_SCHEMA = DATABASE()
+               AND TABLE_NAME = 'logbook'
+               AND CONSTRAINT_NAME = 'fk_logbook_penugasan'
+               AND REFERENCED_COLUMN_NAME = 'id_penerima'`
+        );
+        if (Number(fkCols[0]?.cnt || 0) > 0) {
+            try {
+                await connection.query("ALTER TABLE logbook DROP FOREIGN KEY fk_logbook_penugasan");
+                await connection.query(
+                    "ALTER TABLE logbook ADD CONSTRAINT fk_logbook_penugasan FOREIGN KEY (id_penugasan) REFERENCES penugasan (id_penugasan) ON DELETE SET NULL"
+                );
+            } catch (fkErr) {
+                console.warn("[database] Lewati penyesuaian fk_logbook_penugasan:", fkErr.message);
+            }
         }
     }
 }

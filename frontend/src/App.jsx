@@ -29,7 +29,8 @@ import { useNotification } from './context/NotificationContext'
 
 function App() {
   const mobileMenu = useRef(null)
-  const { showSuccess, showError } = useNotification()
+  const logoutConfirmOpen = useRef(false)
+  const { showSuccess, showError, showConfirm } = useNotification()
   const [loggedIn, setLoggedIn] = useState(false)
   const [user, setUser] = useState(null)
   const [activeMenu, setActiveMenu] = useState('Dashboard')
@@ -156,11 +157,29 @@ function App() {
     }
   }
 
-  function handleLogout() {
-    setUser(null)
-    setLoggedIn(false)
-    setSelectedRiwayatId(null)
-    setSubordinateSummary(0)
+  async function handleLogout() {
+    if (logoutConfirmOpen.current) return
+    logoutConfirmOpen.current = true
+    try {
+      const confirmed = await showConfirm(
+        'Apakah Anda yakin ingin keluar dari sistem?',
+        {
+          title: 'Konfirmasi Keluar',
+          type: 'warning',
+          confirmText: 'Ya, Keluar',
+          cancelText: 'Batal',
+        },
+      )
+      if (!confirmed) return
+      setUser(null)
+      setLoggedIn(false)
+      setSelectedRiwayatId(null)
+      setSubordinateSummary(0)
+      setKepanitiaanPending(0)
+      setLoginError('')
+    } finally {
+      logoutConfirmOpen.current = false
+    }
   }
 
   function handleOpenRiwayatDetail(idPenugasan) {
@@ -180,8 +199,8 @@ function App() {
   }
 
   if (['dekan', 'kepalaKantor', 'kasi', 'tendik', 'dosen'].includes(user?.roleKey)) {
-    const showKepanitiaanDekan = activeMenu === 'kepanitiaan' && user.roleKey === 'dekan'
-    const showKepanitiaanSaya = activeMenu === 'kepanitiaan' && user.roleKey !== 'dekan'
+    const showKepanitiaanDekan = activeMenu === 'kepanitiaan' && (user.roleKey === 'dekan' || user.roleKey === 'kepalaKantor')
+    const showKepanitiaanSaya = activeMenu === 'kepanitiaan' && user.roleKey !== 'dekan' && user.roleKey !== 'kepalaKantor'
     const closeMobileMenu = () => mobileMenu.current?.close()
     const sidebarProps = {
       roleKey: user.roleKey,
