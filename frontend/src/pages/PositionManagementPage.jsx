@@ -59,7 +59,7 @@ export default function PositionManagementPage({ actorId }) {
   const [selectedPositionId, setSelectedPositionId] = useState(null)
   const [drawer, setDrawer] = useState('')
   const [editing, setEditing] = useState(null)
-  const { showSuccess, showError } = useNotification()
+  const { showSuccess, showError, showConfirm } = useNotification()
   const [formError, setFormError] = useState('')
   const [busy, setBusy] = useState(false)
   const [unitForm, setUnitForm] = useState({ namaUnit: '' })
@@ -170,10 +170,17 @@ export default function PositionManagementPage({ actorId }) {
     const prompt = nextActive
       ? `Aktifkan unit ${unit.nama_unit}?`
       : `${unit.nama_unit} akan disembunyikan dari pilihan unit baru. Akun atau unit anak yang masih aktif harus dipindahkan dulu. Lanjutkan?`
-    if (!window.confirm(prompt)) return
+    const confirmed = await showConfirm(prompt, {
+      title: nextActive ? 'Aktifkan Unit Kerja' : 'Nonaktifkan Unit Kerja',
+      type: nextActive ? 'success' : 'warning',
+      confirmText: nextActive ? 'Ya, Aktifkan' : 'Ya, Nonaktifkan',
+      cancelText: 'Batal',
+    })
+    if (!confirmed) return
     try {
       await setUnitActive(unit.id_unit, nextActive, actorId)
       await loadData()
+      showSuccess(nextActive ? `Unit ${unit.nama_unit} berhasil diaktifkan.` : `Unit ${unit.nama_unit} berhasil dinonaktifkan.`)
     } catch (error) {
       showError(error.message)
     }
@@ -181,12 +188,22 @@ export default function PositionManagementPage({ actorId }) {
 
   async function changePositionStatus(position) {
     const nextActive = !position.aktif
-    if (!window.confirm(nextActive
-      ? `Aktifkan jabatan ${position.nama_jabatan}?`
-      : `Jabatan ${position.nama_jabatan} akan disembunyikan dari pilihan akun baru. Akun yang sudah ada tidak berubah. Lanjutkan?`)) return
+    const confirmed = await showConfirm(
+      nextActive
+        ? `Aktifkan jabatan ${position.nama_jabatan}?`
+        : `Jabatan ${position.nama_jabatan} akan disembunyikan dari pilihan akun baru. Akun yang sudah ada tidak berubah. Lanjutkan?`,
+      {
+        title: nextActive ? 'Aktifkan Jabatan' : 'Nonaktifkan Jabatan',
+        type: nextActive ? 'success' : 'warning',
+        confirmText: nextActive ? 'Ya, Aktifkan' : 'Ya, Nonaktifkan',
+        cancelText: 'Batal',
+      },
+    )
+    if (!confirmed) return
     try {
       await setPositionActive(position.id_jabatan, nextActive, actorId)
       await loadData()
+      showSuccess(nextActive ? `Jabatan ${position.nama_jabatan} berhasil diaktifkan.` : `Jabatan ${position.nama_jabatan} berhasil dinonaktifkan.`)
     } catch (error) {
       showError(error.message)
     }
@@ -216,7 +233,16 @@ export default function PositionManagementPage({ actorId }) {
 
   async function toggleTupoksi(item) {
     if (item.aktif && item.jumlah_logbook) {
-      if (!window.confirm(`Butir ini dipakai di ${item.jumlah_logbook} logbook. Logbook lama tetap utuh, dan tupoksi tidak muncul untuk logbook baru. Nonaktifkan?`)) return
+      const confirmed = await showConfirm(
+        `Butir ini dipakai di ${item.jumlah_logbook} logbook. Logbook lama tetap utuh, dan tupoksi tidak muncul untuk logbook baru. Nonaktifkan?`,
+        {
+          title: 'Nonaktifkan Tupoksi',
+          type: 'warning',
+          confirmText: 'Ya, Nonaktifkan',
+          cancelText: 'Batal',
+        },
+      )
+      if (!confirmed) return
     }
     try {
       await setTupoksiActive(item.id_tupoksi, !item.aktif, actorId)

@@ -37,31 +37,42 @@ const VARIANTS = {
 }
 
 /**
- * Pop-up notifikasi terpusat (centered modal overlay).
- * notification: { type, title, message, confirmText, autoClose (ms, opsional) }
+ * Pop-up notifikasi & konfirmasi terpusat (centered modal overlay).
+ * notification: { type, title, message, confirmText, cancelText, isConfirm, autoClose (ms, opsional) }
  */
-export default function NotificationModal({ notification, onClose }) {
-  const { type = 'info', title, message, confirmText = 'OK', autoClose } = notification
+export default function NotificationModal({ notification, onClose, onConfirm }) {
+  const {
+    type = 'info',
+    title,
+    message,
+    confirmText = 'OK',
+    cancelText = 'Batal',
+    isConfirm = false,
+    autoClose,
+  } = notification
   const variant = VARIANTS[type] || VARIANTS.info
   const buttonRef = useRef(null)
 
   useEffect(() => {
     buttonRef.current?.focus()
     function handleKey(event) {
-      if (event.key === 'Escape' || event.key === 'Enter') {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onClose()
+      } else if (!isConfirm && event.key === 'Enter') {
         event.preventDefault()
         onClose()
       }
     }
     window.addEventListener('keydown', handleKey)
     return () => window.removeEventListener('keydown', handleKey)
-  }, [onClose])
+  }, [isConfirm, onClose])
 
   useEffect(() => {
-    if (!autoClose) return undefined
+    if (!autoClose || isConfirm) return undefined
     const timer = setTimeout(onClose, autoClose)
     return () => clearTimeout(timer)
-  }, [autoClose, onClose])
+  }, [autoClose, isConfirm, onClose])
 
   return createPortal(
     <div
@@ -92,16 +103,36 @@ export default function NotificationModal({ notification, onClose }) {
           </p>
         )}
 
-        <button
-          ref={buttonRef}
-          type="button"
-          onClick={onClose}
-          className={`mt-6 inline-flex h-10 w-full items-center justify-center rounded-xl text-[13px] font-semibold text-white transition-colors focus:outline-none focus-visible:ring-4 ${variant.button}`}
-        >
-          {confirmText}
-        </button>
+        {isConfirm ? (
+          <div className="mt-6 grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex h-10 w-full items-center justify-center rounded-xl border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 transition-colors hover:bg-slate-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-slate-200 cursor-pointer"
+            >
+              {cancelText}
+            </button>
+            <button
+              ref={buttonRef}
+              type="button"
+              onClick={onConfirm}
+              className={`inline-flex h-10 w-full items-center justify-center rounded-xl text-[13px] font-semibold text-white transition-colors focus:outline-none focus-visible:ring-4 cursor-pointer ${variant.button}`}
+            >
+              {confirmText}
+            </button>
+          </div>
+        ) : (
+          <button
+            ref={buttonRef}
+            type="button"
+            onClick={onClose}
+            className={`mt-6 inline-flex h-10 w-full items-center justify-center rounded-xl text-[13px] font-semibold text-white transition-colors focus:outline-none focus-visible:ring-4 ${variant.button}`}
+          >
+            {confirmText}
+          </button>
+        )}
 
-        {autoClose ? (
+        {autoClose && !isConfirm ? (
           <span className="absolute inset-x-0 bottom-0 h-[3px] bg-slate-100" aria-hidden="true">
             <span className={`notif-progress block h-full ${variant.bar}`} style={{ animationDuration: `${autoClose}ms` }} />
           </span>

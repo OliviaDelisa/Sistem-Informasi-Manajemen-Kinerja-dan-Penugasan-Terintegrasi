@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { checkUsername, getEligibleSupervisors } from '../services/managementApi'
+import { useNotification } from '../context/NotificationContext'
 
 const initialForm = {
   nama: '',
@@ -53,6 +54,7 @@ export default function AccountForm({
   const [passwordVisible, setPasswordVisible] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [localError, setLocalError] = useState('')
+  const { showConfirm } = useNotification()
   const activeUnits = units.filter((unit) => (
     (unit.aktif || (editing && Number(unit.id_unit) === Number(initialValues.idUnit))) &&
     (unit.kode_unit !== 'fakultas_fti' ||
@@ -279,13 +281,25 @@ export default function AccountForm({
             {!isUsernameEmailValid ? 'Masukkan alamat email yang valid' : checkingUsername ? 'Memeriksa email...' : usernameAvailable === true ? 'Email tersedia' : usernameAvailable === false ? 'Email sudah dipakai' : 'Email belum dapat diverifikasi'}
           </small>}
         </label>
-        {editing && <label>Status akun<select name="statusAkun" value={form.statusAkun} onChange={(event) => {
-          if (event.target.value === 'nonaktif' && Number(initialValues.bawahanAktif) > 0) {
+        {editing && <label>Status akun<select name="statusAkun" value={form.statusAkun} onChange={async (event) => {
+          const nextValue = event.target.value
+          if (nextValue === 'nonaktif' && Number(initialValues.bawahanAktif) > 0) {
             setLocalError('Akun yang masih memiliki bawahan aktif belum dapat dinonaktifkan.')
             return
           }
-          if (event.target.value === 'nonaktif' && !window.confirm('Akun dinonaktifkan dan tidak dapat digunakan untuk login. Lanjutkan?')) return
-          update(event)
+          if (nextValue === 'nonaktif') {
+            const confirmed = await showConfirm(
+              'Akun dinonaktifkan dan tidak dapat digunakan untuk login. Lanjutkan?',
+              {
+                title: 'Nonaktifkan Akun',
+                type: 'warning',
+                confirmText: 'Ya, Nonaktifkan',
+                cancelText: 'Batal',
+              },
+            )
+            if (!confirmed) return
+          }
+          setForm((current) => ({ ...current, statusAkun: nextValue }))
         }}><option value="aktif">Aktif</option><option value="nonaktif" disabled={Number(initialValues.bawahanAktif) > 0}>Nonaktif</option></select>
           {Number(initialValues.bawahanAktif) > 0 && <small className="form-hint">Akun ini masih memiliki {initialValues.bawahanAktif} bawahan aktif.</small>}
         </label>}
