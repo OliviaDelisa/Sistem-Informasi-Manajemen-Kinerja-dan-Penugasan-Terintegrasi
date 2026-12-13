@@ -337,7 +337,7 @@ async function create(req, res) {
             }
         })().catch(() => {});
 
-        // Notifikasi email undangan ke seluruh anggota kepanitiaan (non-blocking, fail-safe)
+        // Notifikasi email undangan ke seluruh anggota kepanitiaan secara berurutan (aman dari rate-limit Gmail)
         (async () => {
             const ids = anggota.map((a) => a.idPengguna);
             const placeholders = ids.map(() => "?").join(",");
@@ -346,7 +346,7 @@ async function create(req, res) {
             for (const member of anggota) {
                 const u = userMap.get(Number(member.idPengguna));
                 if (u) {
-                    emailService.sendCommitteeInvitationEmail({
+                    await emailService.sendCommitteeInvitationEmail({
                         to: u.username,
                         recipientName: u.nama,
                         committeeName: namaKegiatan,
@@ -357,7 +357,7 @@ async function create(req, res) {
                     });
                 }
             }
-        })().catch(() => {});
+        })().catch((err) => console.warn("[kepanitiaan] Email undangan gagal:", err.message));
 
         res.status(201).json({ success: true, message: "Kepanitiaan berhasil dibuat.", data: { id } });
     } catch (error) {

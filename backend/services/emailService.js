@@ -29,13 +29,16 @@ function getTransporter() {
     const port = Number(process.env.SMTP_PORT || 587);
     const secure = String(process.env.SMTP_SECURE || "").toLowerCase() === "true" || port === 465;
     cachedTransporter = nodemailer.createTransport({
+        pool: true,
+        maxConnections: 3,
+        maxMessages: 50,
         host: process.env.SMTP_HOST,
         port,
         secure,
-        dnsTimeout: 5000,
-        connectionTimeout: 5000,
-        greetingTimeout: 5000,
-        socketTimeout: 10000,
+        dnsTimeout: 10000,
+        connectionTimeout: 15000,
+        greetingTimeout: 15000,
+        socketTimeout: 20000,
         auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
     });
     return cachedTransporter;
@@ -110,36 +113,52 @@ function renderTemplate({ title, greeting, intro, rows = [], note, ctaLabel = `B
  * Pengirim inti (fail-safe). Selalu resolve dengan { sent, reason?, messageId? }.
  */
 async function sendMail({ to, subject, html, text, context = "email" }) {
-    try {
-        if (!isSmtpConfigured()) {
-            console.warn(`[emailService] SMTP belum dikonfigurasi di .env, ${context} ke "${to}" dilewati.`);
-            return { sent: false, reason: "SMTP_NOT_CONFIGURED" };
-        }
-        if (!isValidEmail(to)) {
-            console.warn(`[emailService] Alamat tujuan "${to}" bukan email valid, ${context} dilewati.`);
-            return { sent: false, reason: "INVALID_RECIPIENT" };
-        }
-        const info = await getTransporter().sendMail({
-            from: process.env.SMTP_FROM || `"${APP_NAME}" <${process.env.SMTP_USER}>`,
-            to: to.trim(),
-            subject,
-            html,
-            text,
-        });
-        if (Array.isArray(info.accepted) && info.accepted.length === 0) {
-            return { sent: false, reason: "SEND_FAILED" };
-        }
-        return { sent: true, messageId: info.messageId };
-    } catch (error) {
-        console.warn(`[emailService] Gagal mengirim ${context} ke "${to}": ${error.message}`);
-        let reason = "SEND_FAILED";
-        if (error.code === "EAUTH") {
-            reason = "SMTP_AUTH_FAILED";
-        } else if (["EDNS", "ETIMEDOUT", "ECONNECTION", "ESOCKET", "ETLS"].includes(error.code)) {
-            reason = "SMTP_UNREACHABLE";
-        }
-        return { sent: false, reason, error: error.message };
+    if (!isSmtpConfigured()) {
+        console.warn(`[emailService] SMTP belum dikonfigurasi di .env, ${context} ke "${to}" dilewati.`);
+        return { sent: false, reason: "SMTP_NOT_CONFIGURED" };
     }
+    if (!isValidEmail(to)) {
+        console.warn(`[emailService] Alamat tujuan "${to}" bukan email valid, ${context} dilewati.`);
+        return { sent: false, reason: "INVALID_RECIPIENT" };
+    }
+
+    const transientCodes = new Set(["EDNS", "ETIMEDOUT", "ECONNECTION", "ESOCKET", "ETLS", "ECONNRESET"]);
+    let lastError = null;
+
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+        try {
+            const info = await getTransporter().sendMail({
+                from: process.env.SMTP_FROM || `"${APP_NAME}" <${process.env.SMTP_USER}>`,
+                to: to.trim(),
+                subject,
+                html,
+                text,
+            });
+            if (Array.isArray(info.accepted) && info.accepted.length === 0) {
+                return { sent: false, reason: "SEND_FAILED" };
+            }
+            console.info(`[emailService] Terkirim ${context} ke "${to.trim()}" (id: ${info.messageId})`);
+            return { sent: true, messageId: info.messageId };
+        } catch (error) {
+            lastError = error;
+            if (attempt < 2 && transientCodes.has(error.code)) {
+                cachedTransporter = null;
+                await new Promise((resolve) => setTimeout(resolve, 1000));
+                continue;
+            }
+            break;
+        }
+    }
+
+    const error = lastError || new Error("Gagal mengirim email");
+    console.warn(`[emailService] Gagal mengirim ${context} ke "${to}": ${error.message}`);
+    let reason = "SEND_FAILED";
+    if (error.code === "EAUTH") {
+        reason = "SMTP_AUTH_FAILED";
+    } else if (transientCodes.has(error.code)) {
+        reason = "SMTP_UNREACHABLE";
+    }
+    return { sent: false, reason, error: error.message };
 }
 
 /**
@@ -334,19 +353,28 @@ async function sendCommitteeTaskEmail({ to, recipientName, giverName, committeeN
 /**
  * Notifikasi hasil review / validasi / revisi logbook ke pemilik logbook.
  */
-async function sendLogbookReviewEmail({ to, ownerName, reviewerName, action, judul, catatan, tenggatRevisi }) {
-    const isValid = action === "validasi" || action === "sah";
+async function sendLogbookReviewEmail({ to, ownerName, reviewerName, action, judul, catatan, tenggatRevisi, isFatalError = false }) {
+    const isValid = action === "validasi" || action === "sah" || action === "approve";
     const isNote = action === "simpan_catatan" || action === "catatan";
-    const statusLabel = isValid ? "Disetujui / Tervalidasi" : isNote ? "Diberi Catatan Evaluasi" : "Perlu Revisi";
+    const isRejected = action === "reject" || action === "dikembalikan";
+    const statusLabel = isValid
+        ? "Disetujui / Tervalidasi"
+        : isNote
+          ? "Diberi Catatan Evaluasi"
+          : isRejected
+            ? isFatalError
+                ? "Ditolak (Kesalahan Fatal)"
+                : "Ditolak"
+            : "Perlu Revisi";
     const subject = `[${APP_NAME}] Logbook Anda ${statusLabel}`;
-    const appUrl = getAppUrl();
+    const appUrl = `${getAppUrl()}/logbook`;
     const rows = [
         ["Kegiatan", escapeHtml(judul || "-")],
         ["Peninjau", escapeHtml(reviewerName || "-")],
         ["Status", statusLabel],
     ];
-    if (catatan) rows.push(["Catatan", escapeHtml(catatan)]);
-    if (!isValid && !isNote && tenggatRevisi) rows.push(["Batas Revisi", escapeHtml(formatDate(tenggatRevisi))]);
+    if (catatan) rows.push(["Catatan / Alasan", escapeHtml(catatan)]);
+    if (!isValid && !isNote && !isRejected && tenggatRevisi) rows.push(["Batas Revisi", escapeHtml(formatDate(tenggatRevisi))]);
     const html = renderTemplate({
         title: `Pembaruan Status Logbook`,
         greeting: `Yth. ${ownerName || "Bapak/Ibu"},`,
@@ -357,6 +385,141 @@ async function sendLogbookReviewEmail({ to, ownerName, reviewerName, action, jud
     });
     const text = `Logbook "${judul || "-"}" telah ditinjau oleh ${reviewerName || "-"} (${statusLabel}).${catatan ? `\nCatatan: ${catatan}` : ""}\n\nBuka website: ${appUrl}`;
     return sendMail({ to, subject, html, text, context: "email review logbook" });
+}
+
+/**
+ * Notifikasi pembaruan progres parsial (< 100%) ke pemberi tugas.
+ */
+async function sendTaskProgressEmail({ to, giverName, recipientName, deskripsi, persenProgres, catatan, idPenugasan }) {
+    const subject = `[${APP_NAME}] Progres Penugasan #${idPenugasan ?? "-"} (${persenProgres}%)`;
+    const appUrl = `${getAppUrl()}/manajemen-penugasan`;
+    const rows = [
+        ["ID Penugasan", `#${escapeHtml(idPenugasan ?? "-")}`],
+        ["Pelaksana", escapeHtml(recipientName || "-")],
+        ["Deskripsi", escapeHtml(deskripsi || "-")],
+        ["Progres Terkini", `${escapeHtml(persenProgres ?? 0)}%`],
+    ];
+    if (catatan) rows.push(["Catatan Progres", escapeHtml(catatan)]);
+    const html = renderTemplate({
+        title: "Pembaruan Progres Penugasan",
+        greeting: `Yth. ${giverName || "Bapak/Ibu"},`,
+        intro: `<strong>${escapeHtml(recipientName || "Pelaksana")}</strong> telah memperbarui progres penugasan menjadi <strong>${escapeHtml(persenProgres ?? 0)}%</strong>.`,
+        rows,
+        ctaLabel: "Lihat Detail Penugasan",
+        ctaUrl: appUrl,
+    });
+    const text = `Progres penugasan #${idPenugasan ?? "-"} diperbarui oleh ${recipientName || "-"} menjadi ${persenProgres ?? 0}%.\nDeskripsi: ${deskripsi || "-"}${catatan ? `\nCatatan: ${catatan}` : ""}\n\nBuka website: ${appUrl}`;
+    return sendMail({ to, subject, html, text, context: "email progres penugasan" });
+}
+
+/**
+ * Notifikasi pengalihan tugas (ke pelaksana lama atau pelaksana pengganti).
+ */
+async function sendTaskReassignedEmail({
+    to,
+    recipientName,
+    giverName,
+    oldAssigneeName,
+    newAssigneeName,
+    deskripsi,
+    progressAtTransfer = 0,
+    reason = "",
+    idPenugasan,
+    isNewAssignee = false,
+}) {
+    const subject = isNewAssignee
+        ? `[${APP_NAME}] Alih Tugas Masuk #${idPenugasan ?? "-"}`
+        : `[${APP_NAME}] Penugasan #${idPenugasan ?? "-"} Dialihkan`;
+    const appUrl = `${getAppUrl()}/penugasan-masuk`;
+    const rows = [
+        ["ID Penugasan", `#${escapeHtml(idPenugasan ?? "-")}`],
+        ["Deskripsi", escapeHtml(deskripsi || "-")],
+        ["Progres Terakhir", `${escapeHtml(progressAtTransfer)}%`],
+    ];
+    if (isNewAssignee && oldAssigneeName) rows.push(["Pelaksana Sebelumnya", escapeHtml(oldAssigneeName)]);
+    if (!isNewAssignee && newAssigneeName) rows.push(["Dialihkan Kepada", escapeHtml(newAssigneeName)]);
+    if (reason) rows.push(["Alasan Pengalihan", escapeHtml(reason)]);
+    const html = renderTemplate({
+        title: isNewAssignee ? "Penugasan Dialihkan Kepada Anda" : "Penugasan Anda Dialihkan",
+        greeting: `Yth. ${recipientName || "Bapak/Ibu"},`,
+        intro: isNewAssignee
+            ? `<strong>${escapeHtml(giverName || "Atasan")}</strong> mengalihkan penugasan berikut kepada Anda untuk dilanjutkan dari progres <strong>${escapeHtml(progressAtTransfer)}%</strong>.`
+            : `Penugasan berikut telah dialihkan oleh <strong>${escapeHtml(giverName || "Atasan")}</strong> kepada <strong>${escapeHtml(newAssigneeName || "pelaksana lain")}</strong>.`,
+        rows,
+        ctaLabel: "Buka Penugasan Masuk",
+        ctaUrl: appUrl,
+    });
+    const text = `${subject}\nDeskripsi: ${deskripsi || "-"}\nProgres: ${progressAtTransfer}%${reason ? `\nAlasan: ${reason}` : ""}\n\nBuka website: ${appUrl}`;
+    return sendMail({ to, subject, html, text, context: "email pengalihan penugasan" });
+}
+
+/**
+ * Notifikasi pengingat tenggat H-1 ke pelaksana tugas.
+ */
+async function sendDeadlineReminderEmail({ to, recipientName, deskripsi, tenggat, persenProgres = 0, idPenugasan }) {
+    const subject = `[${APP_NAME}] Pengingat Tenggat Penugasan #${idPenugasan ?? "-"}`;
+    const appUrl = `${getAppUrl()}/penugasan-masuk`;
+    const html = renderTemplate({
+        title: "Pengingat Tenggat Penugasan (H-1)",
+        greeting: `Yth. ${recipientName || "Bapak/Ibu"},`,
+        intro: `Penugasan berikut akan segera mencapai batas waktu penyelesaian. Mohon segera perbarui progres atau selesaikan pekerjaan Anda.`,
+        rows: [
+            ["ID Penugasan", `#${escapeHtml(idPenugasan ?? "-")}`],
+            ["Deskripsi", escapeHtml(deskripsi || "-")],
+            ["Tenggat Waktu", escapeHtml(formatDate(tenggat))],
+            ["Progres Saat Ini", `${escapeHtml(persenProgres)}%`],
+        ],
+        ctaLabel: "Buka Penugasan Masuk",
+        ctaUrl: appUrl,
+    });
+    const text = `Pengingat Tenggat Penugasan #${idPenugasan ?? "-"}: "${deskripsi || "-"}" jatuh tempo pada ${formatDate(tenggat)} (progres ${persenProgres}%).\n\nBuka website: ${appUrl}`;
+    return sendMail({ to, subject, html, text, context: "email pengingat tenggat" });
+}
+
+/**
+ * Notifikasi ke atasan saat pegawai mengirim ulang revisi logbook.
+ */
+async function sendLogbookResubmittedEmail({ to, reviewerName, ownerName, judul }) {
+    const subject = `[${APP_NAME}] Revisi Logbook Dikirim Ulang oleh ${ownerName || "Pegawai"}`;
+    const appUrl = `${getAppUrl()}/logbook`;
+    const html = renderTemplate({
+        title: "Revisi Logbook Menunggu Validasi",
+        greeting: `Yth. ${reviewerName || "Bapak/Ibu"},`,
+        intro: `<strong>${escapeHtml(ownerName || "Pegawai")}</strong> telah memperbarui dan mengirim ulang revisi logbook untuk Anda validasi kembali.`,
+        rows: [
+            ["Pegawai", escapeHtml(ownerName || "-")],
+            ["Kegiatan", escapeHtml(judul || "-")],
+            ["Status", "Menunggu Validasi"],
+        ],
+        ctaLabel: "Periksa Logbook Bawahan",
+        ctaUrl: appUrl,
+    });
+    const text = `${ownerName || "Pegawai"} mengirim ulang revisi logbook "${judul || "-"}" untuk divalidasi.\n\nBuka website: ${appUrl}`;
+    return sendMail({ to, subject, html, text, context: "email revisi logbook dikirim ulang" });
+}
+
+/**
+ * Notifikasi ke Kepala Kantor saat Dekan mengajukan SK Kepanitiaan baru.
+ */
+async function sendCommitteeSubmissionEmail({ to, recipientName, submitterName, namaKepanitiaan, jenisDokumen = "SK", catatan = "" }) {
+    const subject = `[${APP_NAME}] Pengajuan Kepanitiaan Baru: ${namaKepanitiaan || jenisDokumen}`;
+    const appUrl = `${getAppUrl()}/kepanitiaan`;
+    const rows = [
+        ["Pengaju", escapeHtml(submitterName || "Dekan")],
+        ["Nama Kepanitiaan", escapeHtml(namaKepanitiaan || "-")],
+        ["Jenis Dokumen", escapeHtml(jenisDokumen || "SK")],
+    ];
+    if (catatan) rows.push(["Catatan", escapeHtml(catatan)]);
+    const html = renderTemplate({
+        title: "Pengajuan Kepanitiaan Masuk",
+        greeting: `Yth. ${recipientName || "Kepala Kantor"},`,
+        intro: `Terdapat pengajuan kepanitiaan baru dari <strong>${escapeHtml(submitterName || "Dekan")}</strong> yang menunggu penyusunan anggota.`,
+        rows,
+        ctaLabel: "Buka Halaman Kepanitiaan",
+        ctaUrl: appUrl,
+    });
+    const text = `Pengajuan kepanitiaan baru "${namaKepanitiaan || "-"}" dari ${submitterName || "Dekan"}.\n\nBuka website: ${appUrl}`;
+    return sendMail({ to, subject, html, text, context: "email pengajuan kepanitiaan" });
 }
 
 /**
@@ -415,13 +578,18 @@ module.exports = {
     isValidEmail,
     sendMail,
     sendTaskAssignmentEmail,
+    sendTaskProgressEmail,
     sendTaskCompletedEmail,
     sendTaskResponseEmail,
+    sendTaskReassignedEmail,
     sendTaskCancelledEmail,
+    sendDeadlineReminderEmail,
     sendCommitteeInvitationEmail,
     sendCommitteeResponseEmail,
     sendCommitteeTaskEmail,
+    sendCommitteeSubmissionEmail,
     sendLogbookReviewEmail,
+    sendLogbookResubmittedEmail,
     sendNewAccountEmail,
     sendForgotPasswordRequestToAdminEmail,
     sendResetPasswordEmail,

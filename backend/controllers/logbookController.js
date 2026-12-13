@@ -700,6 +700,7 @@ async function validateLogbook(req, res) {
         const [[entry]] = await connection.execute(
             `SELECT l.*,
                     owner.nama AS owner_nama,
+                    owner.username AS owner_email,
                     owner.id_atasan AS owner_atasan,
                     ownerRole.nama_role AS owner_role,
                     pg.id_pemberi AS task_giver,
@@ -776,6 +777,15 @@ async function validateLogbook(req, res) {
             );
 
             await connection.commit();
+            if (entry.owner_email) {
+                emailService.sendLogbookReviewEmail({
+                    to: entry.owner_email,
+                    ownerName: entry.owner_nama,
+                    reviewerName: req.user.nama,
+                    action: "approve",
+                    judul: judulLabel,
+                });
+            }
             return res.json({
                 success: true,
                 validation_status: "disetujui",
@@ -833,6 +843,16 @@ async function validateLogbook(req, res) {
             );
 
             await connection.commit();
+            if (entry.owner_email) {
+                emailService.sendLogbookReviewEmail({
+                    to: entry.owner_email,
+                    ownerName: entry.owner_nama,
+                    reviewerName: req.user.nama,
+                    action: "revise",
+                    judul: judulLabel,
+                    catatan: reason,
+                });
+            }
             return res.json({
                 success: true,
                 validation_status: "perlu_revisi",
@@ -905,6 +925,17 @@ async function validateLogbook(req, res) {
         );
 
         await connection.commit();
+        if (entry.owner_email) {
+            emailService.sendLogbookReviewEmail({
+                to: entry.owner_email,
+                ownerName: entry.owner_nama,
+                reviewerName: req.user.nama,
+                action: "reject",
+                judul: judulLabel,
+                catatan: reason,
+                isFatalError,
+            });
+        }
         return res.json({
             success: true,
             validation_status: nextValidationStatus,

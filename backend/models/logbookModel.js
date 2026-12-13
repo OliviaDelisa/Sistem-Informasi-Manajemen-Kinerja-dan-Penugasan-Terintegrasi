@@ -1,4 +1,5 @@
 const db = require("../config/database");
+const emailService = require("../services/emailService");
 const { catatAudit } = require("../services/auditService");
 const {
     canValidateLogbook,
@@ -1034,6 +1035,18 @@ async function resubmitRevision(idLogbook, idPengguna, data = {}) {
                     `Revisi logbook "${data.judul.trim()}" telah diperbarui dan dikirim ulang untuk divalidasi.`,
                 ]
             ).catch(() => {});
+            (async () => {
+                const [[revRow]] = await db.execute("SELECT nama, username FROM pengguna WHERE id_pengguna = ? LIMIT 1", [reviewer.id_pengguna]);
+                const [[ownRow]] = await db.execute("SELECT nama FROM pengguna WHERE id_pengguna = ? LIMIT 1", [Number(idPengguna)]);
+                if (revRow?.username) {
+                    await emailService.sendLogbookResubmittedEmail({
+                        to: revRow.username,
+                        reviewerName: revRow.nama,
+                        ownerName: ownRow?.nama || "Pegawai",
+                        judul: data.judul.trim(),
+                    });
+                }
+            })().catch(() => {});
         }
 
         if (evidenceAction === "remove") {
@@ -2382,6 +2395,17 @@ async function saveWorksheetItem(data) {
                         `${ownerRow?.nama || "Pegawai"} telah memperbarui logbook "${existing.judul || nextUraian.slice(0, 80)}" dan mengirimkannya kembali untuk divalidasi.`,
                     ]
                 ).catch(() => {});
+                (async () => {
+                    const [[revRow]] = await db.execute("SELECT nama, username FROM pengguna WHERE id_pengguna = ? LIMIT 1", [notifTarget]);
+                    if (revRow?.username) {
+                        await emailService.sendLogbookResubmittedEmail({
+                            to: revRow.username,
+                            reviewerName: revRow.nama,
+                            ownerName: ownerRow?.nama || "Pegawai",
+                            judul: existing.judul || nextUraian.slice(0, 80),
+                        });
+                    }
+                })().catch(() => {});
             }
         }
 
