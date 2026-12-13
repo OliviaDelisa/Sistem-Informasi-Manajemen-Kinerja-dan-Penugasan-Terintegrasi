@@ -40,17 +40,167 @@ function PageLoader() {
   )
 }
 
+const AUTH_STORAGE_KEY = 'simkp_auth_user'
+const WORK_PORTAL_ROLES = new Set(['dekan', 'kepalaKantor', 'kasi', 'tendik', 'dosen'])
+
+const WORK_MENU_TO_PATH = {
+  dashboard: '/dashboard',
+  penugasan: '/manajemen-penugasan',
+  'penugasan-masuk': '/penugasan-masuk',
+  riwayat: '/riwayat-penugasan',
+  logbook: '/logbook',
+  'validasi-kepanitiaan': '/validasi-kepanitiaan',
+  kepanitiaan: '/kepanitiaan',
+  rekap: '/rekap-kinerja',
+  'catatan-disiplin': '/catatan-disiplin',
+}
+
+const ADMIN_MENU_TO_PATH = {
+  Dashboard: '/dashboard',
+  'Manajemen Akun & Hak Akses': '/manajemen-akun',
+  'Jabatan, Unit Kerja & Tupoksi': '/jabatan-tupoksi',
+  'Impor Presensi': '/impor-presensi',
+  Kepanitiaan: '/kepanitiaan',
+  'Audit Trail': '/audit-trail',
+  'Riwayat Penugasan': '/riwayat-penugasan',
+  Logbook: '/logbook',
+  'Logbook Kegiatan': '/logbook',
+}
+
+function readStoredUser() {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(AUTH_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (parsed && (parsed.id || parsed.id_pengguna) && parsed.roleKey) {
+      return parsed
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+function saveStoredUser(nextUser) {
+  if (typeof window === 'undefined') return
+  try {
+    if (nextUser) {
+      window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(nextUser))
+    } else {
+      window.localStorage.removeItem(AUTH_STORAGE_KEY)
+    }
+  } catch {
+    // abaikan jika storage penuh / mode privat
+  }
+}
+
+function getDefaultMenuForRole(roleKey) {
+  if (roleKey === 'dosen') return 'kepanitiaan'
+  if (WORK_PORTAL_ROLES.has(roleKey)) return 'dashboard'
+  return 'Dashboard'
+}
+
+function getPathForMenu(menuId, riwayatId = null) {
+  if ((menuId === 'riwayat' || menuId === 'Riwayat Penugasan') && riwayatId) {
+    return `/riwayat-penugasan/${encodeURIComponent(riwayatId)}`
+  }
+  return WORK_MENU_TO_PATH[menuId] || ADMIN_MENU_TO_PATH[menuId] || '/dashboard'
+}
+
+function resolveMenuFromPath(pathname, roleKey) {
+  const cleanPath = String(pathname || '/').replace(/\/+$/, '') || '/'
+  const defaultMenu = getDefaultMenuForRole(roleKey)
+
+  if (cleanPath === '/' || cleanPath === '/login') {
+    return { menu: defaultMenu, riwayatId: null }
+  }
+
+  const riwayatDetailMatch = /^\/riwayat-penugasan\/(\d+)$/.exec(cleanPath)
+  if (riwayatDetailMatch && WORK_PORTAL_ROLES.has(roleKey) && roleKey !== 'dosen') {
+    return { menu: 'riwayat', riwayatId: Number(riwayatDetailMatch[1]) }
+  }
+
+  if (WORK_PORTAL_ROLES.has(roleKey)) {
+    if (cleanPath === '/disiplin' || cleanPath === '/catatan-disiplin') {
+      return { menu: roleKey === 'dekan' ? 'catatan-disiplin' : defaultMenu, riwayatId: null }
+    }
+    const found = Object.entries(WORK_MENU_TO_PATH).find(([, path]) => path === cleanPath)
+    if (found) {
+      const [menuKey] = found
+      if (roleKey === 'dosen' && !['kepanitiaan', 'validasi-kepanitiaan'].includes(menuKey)) {
+        return { menu: 'kepanitiaan', riwayatId: null }
+      }
+      if (roleKey === 'dekan' && menuKey === 'validasi-kepanitiaan') {
+        return { menu: 'dashboard', riwayatId: null }
+      }
+      if (roleKey !== 'dekan' && menuKey === 'catatan-disiplin') {
+        return { menu: defaultMenu, riwayatId: null }
+      }
+      return { menu: menuKey, riwayatId: null }
+    }
+    return { menu: defaultMenu, riwayatId: null }
+  }
+
+  const foundAdmin = Object.entries(ADMIN_MENU_TO_PATH).find(([, path]) => path === cleanPath)
+  if (foundAdmin) {
+    return { menu: foundAdmin[0], riwayatId: null }
+  }
+  return { menu: defaultMenu, riwayatId: null }
+}
+
 function App() {
   const mobileMenu = useRef(null)
   const logoutConfirmOpen = useRef(false)
   const { showSuccess, showError, showConfirm } = useNotification()
-  const [loggedIn, setLoggedIn] = useState(false)
-  const [user, setUser] = useState(null)
-  const [activeMenu, setActiveMenu] = useState('Dashboard')
-  const [selectedRiwayatId, setSelectedRiwayatId] = useState(null)
+  const initialUser = readStoredUser()
+  const initialRoute = initialUser && typeof window !== 'undefined'
+    ? resolveMenuFromPath(window.location.pathname, initialUser.roleKey)
+    : { menu: 'Dashboard', riwayatId: null }
+
+  const [loggedIn, setLoggedIn] = useState(Boolean(initialUser))
+  const [user, setUser] = useState(initialUser)
+  const [activeMenu, setActiveMenu] = useState(initialRoute.menu)
+  const [selectedRiwayatId, setSelectedRiwayatId] = useState(initialRoute.riwayatId)
   const [loginError, setLoginError] = useState('')
   const [SubordinateSummary, setSubordinateSummary] = useState(0)
   const [kepanitiaanPending, setKepanitiaanPending] = useState(0)
+
+  const navigateMenu = useCallback((nextMenu, { riwayatId = null, replace = false } = {}) => {
+    setActiveMenu(nextMenu)
+    setSelectedRiwayatId(riwayatId)
+    if (typeof window !== 'undefined') {
+      const targetPath = getPathForMenu(nextMenu, riwayatId)
+      const stateObj = { menu: nextMenu, riwayatId }
+      if (replace) {
+        window.history.replaceState(stateObj, '', targetPath)
+      } else if (window.location.pathname !== targetPath) {
+        window.history.pushState(stateObj, '', targetPath)
+      }
+    }
+  }, [])
+
+  // Sinkronkan URL awal saat sesi dipulihkan dari localStorage (misal saat refresh di '/')
+  useEffect(() => {
+    if (!loggedIn || !user || typeof window === 'undefined') return
+    const expectedPath = getPathForMenu(activeMenu, selectedRiwayatId)
+    if (window.location.pathname === '/' || window.location.pathname === '/login') {
+      window.history.replaceState({ menu: activeMenu, riwayatId: selectedRiwayatId }, '', expectedPath)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loggedIn])
+
+  // Dengarkan tombol Back (←) dan Forward (→) browser agar halaman ikut berpindah
+  useEffect(() => {
+    if (!loggedIn || !user || typeof window === 'undefined') return undefined
+    const handlePopState = () => {
+      const resolved = resolveMenuFromPath(window.location.pathname, user.roleKey)
+      setActiveMenu(resolved.menu)
+      setSelectedRiwayatId(resolved.riwayatId)
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [loggedIn, user])
 
   const role = {
     ...(roleConfig[user?.roleKey] || roleConfig.superadmin),
@@ -128,28 +278,14 @@ function App() {
     setLoginError('')
     try {
       const loggedInUser = await loginRequest(credentials)
+      saveStoredUser(loggedInUser)
       setUser(loggedInUser)
-      setSelectedRiwayatId(null)
 
-      const wantsCatatanDisiplin =
-        typeof window !== 'undefined' &&
-        (window.location.pathname === '/catatan-disiplin' || window.location.pathname === '/disiplin')
+      const resolved = typeof window !== 'undefined'
+        ? resolveMenuFromPath(window.location.pathname, loggedInUser.roleKey)
+        : { menu: getDefaultMenuForRole(loggedInUser.roleKey), riwayatId: null }
 
-      if (loggedInUser.roleKey === 'dekan' && wantsCatatanDisiplin) {
-        setActiveMenu('catatan-disiplin')
-      } else {
-        if (wantsCatatanDisiplin && typeof window !== 'undefined') {
-          window.history.replaceState({}, '', '/')
-        }
-        if (['dekan', 'kepalaKantor', 'kasi', 'tendik'].includes(loggedInUser.roleKey)) {
-          setActiveMenu('dashboard')
-        } else if (loggedInUser.roleKey === 'dosen') {
-          setActiveMenu('kepanitiaan')
-        } else {
-          setActiveMenu('Dashboard')
-        }
-      }
-
+      navigateMenu(resolved.menu, { riwayatId: resolved.riwayatId, replace: true })
       setLoggedIn(true)
       if (!loggedInUser.wajibGantiPassword) {
         showSuccess(`Selamat datang, ${loggedInUser.name || loggedInUser.nama || loggedInUser.username || 'Pengguna'}.`, {
@@ -184,20 +320,23 @@ function App() {
         },
       )
       if (!confirmed) return
+      saveStoredUser(null)
       setUser(null)
       setLoggedIn(false)
       setSelectedRiwayatId(null)
       setSubordinateSummary(0)
       setKepanitiaanPending(0)
       setLoginError('')
+      if (typeof window !== 'undefined') {
+        window.history.replaceState({}, '', '/')
+      }
     } finally {
       logoutConfirmOpen.current = false
     }
   }
 
   function handleOpenRiwayatDetail(idPenugasan) {
-    setSelectedRiwayatId(idPenugasan)
-    setActiveMenu('riwayat')
+    navigateMenu('riwayat', { riwayatId: idPenugasan })
   }
 
   if (!loggedIn) {
@@ -208,7 +347,9 @@ function App() {
     return (
       <Suspense fallback={<PageLoader />}>
         <ChangePasswordPage user={user} onChanged={() => {
-          setUser({ ...user, wajibGantiPassword: false })
+          const updatedUser = { ...user, wajibGantiPassword: false }
+          saveStoredUser(updatedUser)
+          setUser(updatedUser)
           showSuccess('Password berhasil diganti. Silakan lanjutkan menggunakan sistem.', { title: 'Password Diperbarui' })
         }} />
       </Suspense>
@@ -227,10 +368,7 @@ function App() {
       kepanitiaanPending,
       onSelectMenu: (menuId) => {
         closeMobileMenu()
-        setSelectedRiwayatId(null)
-        setActiveMenu(menuId)
-        const targetPath = menuId === 'catatan-disiplin' ? '/catatan-disiplin' : '/'
-        if (window.location.pathname !== targetPath) window.history.pushState({}, '', targetPath)
+        navigateMenu(menuId, { riwayatId: null })
       },
       onLogout: () => {
         closeMobileMenu()
@@ -257,7 +395,7 @@ function App() {
             />
             <Suspense fallback={<PageLoader />}>
               {activeMenu === 'dashboard' && user.roleKey !== 'dosen' && (
-                <DashboardKinerjaPage user={user} onNavigate={setActiveMenu} />
+                <DashboardKinerjaPage user={user} onNavigate={(menuId) => navigateMenu(menuId)} />
               )}
               {activeMenu === 'penugasan' && user.roleKey !== 'dosen' && (
                 <PenugasanPimpinan
@@ -272,7 +410,7 @@ function App() {
                 <RiwayatPenugasan
                   user={user}
                   initialSelectedId={selectedRiwayatId}
-                  onClearSelectedId={() => setSelectedRiwayatId(null)}
+                  onClearSelectedId={() => navigateMenu('riwayat', { riwayatId: null })}
                 />
               )}
               {activeMenu === 'logbook' && user.roleKey !== 'dosen' && (
@@ -306,7 +444,7 @@ function App() {
                   </h2>
                   <button
                     onClick={() =>
-                      setActiveMenu(user.roleKey === 'dosen' ? 'kepanitiaan' : 'dashboard')
+                      navigateMenu(user.roleKey === 'dosen' ? 'kepanitiaan' : 'dashboard')
                     }
                     className="mt-4 px-4 py-2 rounded-xl bg-[#0F5132] text-white text-xs font-semibold hover:bg-[#14532D] shadow-xs cursor-pointer"
                   >
@@ -330,7 +468,7 @@ function App() {
   }
 
   let page
-  if (activeMenu === 'Dashboard') page = <DashboardKinerjaPage user={user} onNavigate={setActiveMenu} />
+  if (activeMenu === 'Dashboard') page = <DashboardKinerjaPage user={user} onNavigate={(menuId) => navigateMenu(menuId)} />
   if (activeMenu === 'Manajemen Akun & Hak Akses') page = <AccountManagementPage actorId={user.id} />
   if (activeMenu === 'Jabatan, Unit Kerja & Tupoksi') page = <PositionManagementPage actorId={user.id} />
   if (activeMenu === 'Impor Presensi') page = <ImporPresensiPage user={user} />
@@ -349,7 +487,7 @@ function App() {
       <DashboardPage
         role={role}
         activeMenu={activeMenu}
-        setActiveMenu={setActiveMenu}
+        setActiveMenu={(menuId) => navigateMenu(menuId)}
         onLogout={handleLogout}
         page={<Suspense fallback={<PageLoader />}>{page}</Suspense>}
       />
