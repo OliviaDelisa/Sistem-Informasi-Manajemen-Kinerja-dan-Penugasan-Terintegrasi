@@ -1,6 +1,7 @@
 import { useNotification } from '../context/NotificationContext'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import AccountForm from '../components/AccountForm'
+import './organization.css'
 import {
   createUser,
   getPositions,
