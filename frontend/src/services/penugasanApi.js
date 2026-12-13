@@ -1,4 +1,4 @@
-import { API_BASE_URL } from './apiConfig'
+import { API_URL, API_BASE_URL } from '../config/api'
 
 async function parseResponse(res, fallbackMsg) {
   const data = await res.json().catch(() => ({}));
@@ -55,7 +55,7 @@ export async function fetchDaftarPenugasan(userId, options = {}) {
 export function resolveAttachmentUrl(attachmentUrl) {
   if (!attachmentUrl) return '';
   if (/^https?:\/\//i.test(attachmentUrl)) return attachmentUrl;
-  const serverRoot = API_BASE_URL.replace(/\/api\/?$/, '');
+  const serverRoot = API_URL.replace(/\/api\/?$/, '');
   return `${serverRoot}${attachmentUrl.startsWith('/') ? '' : '/'}${attachmentUrl}`;
 }
 
