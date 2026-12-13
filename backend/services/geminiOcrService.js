@@ -208,9 +208,9 @@ Kembalikan hasil hanya dalam format JSON sesuai skema.`;
         new Set(
             [
                 (process.env.GEMINI_OCR_MODEL || "").trim(),
+                "gemini-3.5-flash-lite",
+                "gemini-3.8-flash",
                 "gemini-2.5-flash",
-                "gemini-2.5-flash-lite",
-                "gemini-2.0-flash",
             ].filter(Boolean)
         )
     );
@@ -366,9 +366,9 @@ Aturan:
     };
 
     const candidateModels = [
-        process.env.GEMINI_MODEL || "gemini-2.5-flash",
-        "gemini-2.5-flash",
-        "gemini-2.0-flash",
+        (process.env.GEMINI_OCR_MODEL || process.env.GEMINI_MODEL || "").trim(),
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
     ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
 
     let response = null;
