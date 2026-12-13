@@ -18,7 +18,26 @@ function formatTanggalId(val) {
 
 function formatDateTimeId(val) {
   if (!val) return '-';
-  const str = String(val).replace('T', ' ').slice(0, 19);
+  const raw = String(val).trim();
+  // Jika string ISO UTC (mengandung 'Z' atau offset zona waktu) atau Date object, konversi akurat ke WIB (Asia/Jakarta)
+  if (val instanceof Date || /Z$|[+-]\d{2}:?\d{2}$/.test(raw)) {
+    const parsed = val instanceof Date ? val : new Date(raw);
+    if (!Number.isNaN(parsed.getTime())) {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Jakarta',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).formatToParts(parsed);
+      const get = (type) => parts.find((p) => p.type === type)?.value || '';
+      const dateIso = `${get('year')}-${get('month')}-${get('day')}`;
+      return `${formatTanggalId(dateIso)}, ${get('hour')}:${get('minute')} WIB`;
+    }
+  }
+  const str = raw.replace('T', ' ').slice(0, 19);
   const [datePart, timePart] = str.split(' ');
   return timePart ? `${formatTanggalId(datePart)}, ${timePart.slice(0, 5)} WIB` : formatTanggalId(datePart);
 }

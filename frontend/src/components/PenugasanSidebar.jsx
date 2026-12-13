@@ -46,7 +46,7 @@ const MENU_BY_ROLE = {
   ],
 };
 
-function MenuIcon({ type }) {
+export function MenuIcon({ type }) {
   switch (type) {
     case 'grid':
       return (
@@ -139,6 +139,20 @@ function MenuIcon({ type }) {
   }
 }
 
+export function getMenuListForRole(roleKey = 'dekan', userPosition = '') {
+  const baseMenu = MENU_BY_ROLE[roleKey] || MENU_BY_ROLE.dekan;
+  const isWakilDekan =
+    roleKey === 'dekan' &&
+    ['Wakil Dekan I', 'Wakil Dekan II'].includes(String(userPosition || '').trim());
+  return isWakilDekan
+    ? [
+        baseMenu[0],
+        { id: 'penugasan-masuk', label: 'Penugasan Masuk', icon: 'inbox' },
+        ...baseMenu.slice(1),
+      ]
+    : baseMenu;
+}
+
 export default function PenugasanSidebar({
   roleKey = 'dekan',
   userPosition = '',
@@ -150,17 +164,7 @@ export default function PenugasanSidebar({
   onClose,
 }) {
   const [collapsed, setCollapsed] = useState(false);
-  const baseMenu = MENU_BY_ROLE[roleKey] || MENU_BY_ROLE.dekan;
-  const isWakilDekan =
-    roleKey === 'dekan' &&
-    ['Wakil Dekan I', 'Wakil Dekan II'].includes(String(userPosition || '').trim());
-  const menuList = isWakilDekan
-    ? [
-        baseMenu[0],
-        { id: 'penugasan-masuk', label: 'Penugasan Masuk', icon: 'inbox' },
-        ...baseMenu.slice(1),
-      ]
-    : baseMenu;
+  const menuList = getMenuListForRole(roleKey, userPosition);
   const numericQueue = Math.max(0, Number(SubordinateSummary) || 0);
 
   return (

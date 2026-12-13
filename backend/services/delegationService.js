@@ -38,6 +38,8 @@ function evaluateDelegationState(task, actor, directChildren = []) {
             can_delegate: false,
             delegation_ui_state: "LOCKED_HIDE",
             lock_reason: "Role Anda tidak memiliki kewenangan delegasi.",
+            has_active_delegation: false,
+            can_update_progress: ["Diterima", "Dikerjakan"].includes(task.status),
         };
     }
 
@@ -105,6 +107,8 @@ function evaluateDelegationState(task, actor, directChildren = []) {
                 can_delegate: true,
                 delegation_ui_state: "CAN_DELEGATE",
                 lock_reason: null,
+                has_active_delegation: false,
+                can_update_progress: true,
             };
         }
 
@@ -116,6 +120,8 @@ function evaluateDelegationState(task, actor, directChildren = []) {
                 can_delegate: false,
                 delegation_ui_state: "LOCKED_HIDE",
                 lock_reason: "Tugas sudah diterima atau sedang diproses oleh bawahan sehingga tidak dapat didelegasikan kembali.",
+                has_active_delegation: true,
+                can_update_progress: false,
             };
         }
 
@@ -125,6 +131,8 @@ function evaluateDelegationState(task, actor, directChildren = []) {
                 can_delegate: false,
                 delegation_ui_state: "WAITING_RESPONSE",
                 lock_reason: `Menunggu respon dari ${waitingChild.nama_penerima || task.didelegasikan_ke_nama || "bawahan"}`,
+                has_active_delegation: true,
+                can_update_progress: false,
             };
         }
 
@@ -134,6 +142,8 @@ function evaluateDelegationState(task, actor, directChildren = []) {
                 can_delegate: true,
                 delegation_ui_state: "CAN_REDELEGATE",
                 lock_reason: null,
+                has_active_delegation: false,
+                can_update_progress: true,
             };
         }
 
@@ -141,6 +151,8 @@ function evaluateDelegationState(task, actor, directChildren = []) {
             can_delegate: true,
             delegation_ui_state: "CAN_DELEGATE",
             lock_reason: null,
+            has_active_delegation: false,
+            can_update_progress: true,
         };
     }
 

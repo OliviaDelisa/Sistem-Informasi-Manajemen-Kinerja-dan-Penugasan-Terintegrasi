@@ -14,7 +14,22 @@ const SPK_CRITERIA = [
 ];
 const DEADLINE_WINDOW_DAYS = 3;
 const DAY_MS = 86_400_000;
-const PRIORITY_POINTS = { rendah: 1, sedang: 2, tinggi: 3 };
+const PRIORITY_POINTS = {
+    rendah: 1,
+    normal: 1,
+    sedang: 2,
+    penting: 2,
+    tinggi: 3,
+    mendesak: 3,
+};
+const PRIORITY_ALIAS_MAP = {
+    rendah: "normal",
+    normal: "normal",
+    sedang: "penting",
+    penting: "penting",
+    tinggi: "mendesak",
+    mendesak: "mendesak",
+};
 const NEUTRAL_SCORE = 0.5;
 
 function buildInClause(ids) {
@@ -186,10 +201,9 @@ async function hitungRekomendasi(req, res) {
             rejectedIds = await getRejectedUserIdsForTask(db, delegationTaskId);
         }
 
-        const normalizedPriority = ["Rendah", "Sedang", "Tinggi"]
-            .find((p) => p.toLowerCase() === String(prioritas).toLowerCase());
+        const normalizedPriority = PRIORITY_ALIAS_MAP[String(prioritas || "penting").trim().toLowerCase()];
         if (!normalizedPriority) {
-            return res.status(400).json({ message: "Prioritas harus bernilai Rendah, Sedang, atau Tinggi." });
+            return res.status(400).json({ message: "Prioritas harus bernilai Normal, Penting, atau Mendesak." });
         }
         const targetDay = dateDay(tenggat);
         if (typeof tenggat !== "string" || tenggat.length !== 10 || targetDay === null) {

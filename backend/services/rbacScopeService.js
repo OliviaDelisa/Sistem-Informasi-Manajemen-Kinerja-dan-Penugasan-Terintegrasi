@@ -211,9 +211,11 @@ function calculateWorkloadMetrics(activeTasks = []) {
     for (const task of activeTasks) {
         if (task.id_kepanitiaan != null) committeeTaskCount += 1;
 
-        const prioLower = String(task.prioritas || "Sedang").toLowerCase();
-        const prioWeight = prioLower === "tinggi" ? 3 : prioLower === "rendah" ? 1 : 2;
-        if (prioLower === "tinggi") highPriorityCount += 1;
+        const prioLower = String(task.prioritas || "penting").trim().toLowerCase();
+        const isHigh = prioLower === "tinggi" || prioLower === "mendesak";
+        const isLow = prioLower === "rendah" || prioLower === "normal";
+        const prioWeight = isHigh ? 3 : isLow ? 1 : 2;
+        if (isHigh) highPriorityCount += 1;
 
         let deadlineUrgency = 0.5;
         if (task.tenggat) {
