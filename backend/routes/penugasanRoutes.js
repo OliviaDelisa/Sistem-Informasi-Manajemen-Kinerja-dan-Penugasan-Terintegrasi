@@ -11,7 +11,7 @@ const UPLOAD_DIR = path.join(__dirname, "..", "uploads", "penugasan");
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 const ALLOWED_EXTENSIONS = new Set([
-    ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".jpg", ".jpeg", ".png"
+    ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".jpg", ".jpeg", ".png", ".webp"
 ]);
 const ALLOWED_MIME_TYPES = new Set([
     "application/pdf",
@@ -22,6 +22,7 @@ const ALLOWED_MIME_TYPES = new Set([
     "image/jpeg",
     "image/jpg",
     "image/png",
+    "image/webp",
 ]);
 
 const storage = multer.diskStorage({

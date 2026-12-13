@@ -217,16 +217,36 @@ function TugasAnggotaCard({ tugas, onSimpan }) {
 
   function handleProofSelect(event) {
     const file = event.target.files?.[0]
+    event.target.value = ''
     if (!file) return
-    if (![
+    const extMimeMap = {
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      png: 'image/png',
+      webp: 'image/webp',
+      pdf: 'application/pdf',
+      doc: 'application/msword',
+      docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    }
+    const allowedMimes = [
       'image/jpeg',
       'image/jpg',
       'image/png',
+      'image/webp',
       'application/pdf',
       'application/msword',
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    ].includes(file.type)) {
-      setError('Bukti harus berupa PDF, DOC, DOCX, JPG, atau PNG.')
+    ]
+    const rawMime = String(file.type || '').toLowerCase().trim()
+    const ext = String(file.name || '').split('.').pop()?.toLowerCase() || ''
+    const resolvedMime =
+      rawMime === 'image/jpg'
+        ? 'image/jpeg'
+        : allowedMimes.includes(rawMime)
+          ? rawMime
+          : extMimeMap[ext] || ''
+    if (!resolvedMime) {
+      setError('Bukti harus berupa PDF, DOC, DOCX, JPG, PNG, atau WEBP.')
       return
     }
     if (file.size > 5 * 1024 * 1024) {
@@ -240,7 +260,7 @@ function TugasAnggotaCard({ tugas, onSimpan }) {
       const base64 = result.includes(',') ? result.split(',')[1] : result
       setProofFile({
         berkasNama: file.name,
-        jenisBerkas: file.type === 'image/jpg' ? 'image/jpeg' : file.type,
+        jenisBerkas: resolvedMime,
         berkasDataBase64: base64,
       })
     }

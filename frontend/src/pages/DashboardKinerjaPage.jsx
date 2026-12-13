@@ -806,7 +806,14 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
                               style={{ height: `${hLb}%` }}
                             />
                           </div>
-                          <span className="text-[11px] font-semibold text-slate-500 pb-1">{item.bulan.slice(5)}</span>
+                          <span className="text-[11px] font-semibold text-slate-500 pb-1">
+                            {(() => {
+                              const m = String(item.bulan || '').match(/^(\d{4})-(\d{2})$/);
+                              if (!m) return item.bulan;
+                              const namaBulan = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+                              return `${namaBulan[Number(m[2]) - 1] || m[2]} ${m[1].slice(2)}`;
+                            })()}
+                          </span>
                         </div>
                       );
                     })}

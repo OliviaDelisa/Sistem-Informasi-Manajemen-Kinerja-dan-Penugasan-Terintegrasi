@@ -328,6 +328,16 @@ async function migrateLegacySchema(connection) {
         if (!(await exists(connection, "bukti_logbook", "ukuran_berkas"))) {
             await connection.query("ALTER TABLE bukti_logbook ADD COLUMN ukuran_berkas VARCHAR(50) NULL AFTER jenis_berkas");
         }
+        await connection.query("ALTER TABLE bukti_logbook MODIFY COLUMN jenis_berkas VARCHAR(120) NOT NULL");
+    }
+
+    if (await tableExists(connection, "riwayat_penugasan")) {
+        if (!(await exists(connection, "riwayat_penugasan", "bukti_url"))) {
+            await connection.query("ALTER TABLE riwayat_penugasan ADD COLUMN bukti_url VARCHAR(500) NULL AFTER catatan");
+        }
+        if (!(await exists(connection, "riwayat_penugasan", "bukti_nama"))) {
+            await connection.query("ALTER TABLE riwayat_penugasan ADD COLUMN bukti_nama VARCHAR(255) NULL AFTER bukti_url");
+        }
     }
 
     if (await tableExists(connection, "review_logbook")) {

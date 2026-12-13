@@ -15,33 +15,45 @@ const uploadRoot = path.resolve(__dirname, "..", "uploads");
 const logbookImageDirectory = path.join(uploadRoot, "logbook");
 const maxEvidenceBytes = 5 * 1024 * 1024;
 
+function normalizeEvidenceMime(mimeType) {
+    const raw = String(mimeType || "").toLowerCase().trim();
+    if (raw === "image/jpg") return "image/jpeg";
+    return raw;
+}
+
 function decodeLogbookImage(data, mimeType) {
-    const allowedMimeTypes = new Set(["image/jpeg", "image/png", "application/pdf"]);
-    if (!allowedMimeTypes.has(mimeType)) {
-        const error = new Error("Bukti logbook harus berformat JPG, JPEG, PNG, atau PDF.");
+    const normalizedMime = normalizeEvidenceMime(mimeType);
+    const allowedMimeTypes = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
+    if (!allowedMimeTypes.has(normalizedMime)) {
+        const error = new Error("Bukti logbook harus berformat JPG, JPEG, PNG, WEBP, atau PDF.");
         error.statusCode = 400;
         throw error;
     }
-    if (typeof data !== "string" || !data || data.length > Math.ceil(maxEvidenceBytes * 4 / 3) + 8) {
+    if (typeof data !== "string" || !data.trim()) {
         const error = new Error("Berkas bukti wajib diisi dan ukurannya maksimal 5 MB.");
         error.statusCode = 400;
         throw error;
     }
 
-    const base64 = data.replace(/^data:(?:image\/(?:jpeg|png)|application\/pdf);base64,/i, "");
-    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) {
-        const error = new Error("Data gambar tidak valid.");
+    const base64 = data
+        .replace(/^data:[^;]+;base64,/i, "")
+        .replace(/\s+/g, "");
+    if (!base64 || base64.length > Math.ceil(maxEvidenceBytes * 4 / 3) + 16 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) {
+        const error = new Error("Data berkas bukti tidak valid atau melebihi batas 5 MB.");
         error.statusCode = 400;
         throw error;
     }
     const buffer = Buffer.from(base64, "base64");
-    const isJpeg = mimeType === "image/jpeg" && buffer.length >= 3 &&
+    const isJpeg = normalizedMime === "image/jpeg" && buffer.length >= 3 &&
         buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-    const isPng = mimeType === "image/png" && buffer.length >= 8 &&
+    const isPng = normalizedMime === "image/png" && buffer.length >= 8 &&
         buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-    const isPdf = mimeType === "application/pdf" && buffer.length >= 5 && buffer.subarray(0, 5).toString("ascii") === "%PDF-";
-    if ((!isJpeg && !isPng && !isPdf) || buffer.length > maxEvidenceBytes) {
-        const error = new Error("Isi berkas bukan gambar JPG/PNG atau PDF yang valid, atau ukurannya melebihi 5 MB.");
+    const isWebp = normalizedMime === "image/webp" && buffer.length >= 12 &&
+        buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+        buffer.subarray(8, 12).toString("ascii") === "WEBP";
+    const isPdf = normalizedMime === "application/pdf" && buffer.length >= 5 && buffer.subarray(0, 5).toString("ascii") === "%PDF-";
+    if ((!isJpeg && !isPng && !isWebp && !isPdf) || buffer.length > maxEvidenceBytes) {
+        const error = new Error("Isi berkas bukan gambar JPG/PNG/WEBP atau PDF yang valid, atau ukurannya melebihi 5 MB.");
         error.statusCode = 400;
         throw error;
     }
@@ -2063,9 +2075,17 @@ async function getLogbookDetail(idLogbook, idSupervisor = null) {
  */
 async function saveEvidenceBuffer(connection, idLogbook, { berkasDataBase64, jenisBerkas, berkasNama, keteranganEviden } = {}) {
     if (!berkasDataBase64 || !jenisBerkas) return { savedImagePath: null, idBukti: null };
-    const imageBuffer = decodeLogbookImage(berkasDataBase64, jenisBerkas);
+    const normalizedMime = normalizeEvidenceMime(jenisBerkas);
+    const imageBuffer = decodeLogbookImage(berkasDataBase64, normalizedMime);
     await fs.mkdir(logbookImageDirectory, { recursive: true });
-    const extension = jenisBerkas === "image/png" ? ".png" : jenisBerkas === "application/pdf" ? ".pdf" : ".jpg";
+    const extension =
+        normalizedMime === "image/png"
+            ? ".png"
+            : normalizedMime === "image/webp"
+                ? ".webp"
+                : normalizedMime === "application/pdf"
+                    ? ".pdf"
+                    : ".jpg";
     const storedFileName = `${crypto.randomUUID()}${extension}`;
     const savedImagePath = path.join(logbookImageDirectory, storedFileName);
     await fs.writeFile(savedImagePath, imageBuffer, { flag: "wx" });
@@ -2082,7 +2102,7 @@ async function saveEvidenceBuffer(connection, idLogbook, { berkasDataBase64, jen
             [
                 Number(idLogbook),
                 storedName,
-                jenisBerkas,
+                normalizedMime,
                 `${(imageBuffer.length / (1024 * 1024)).toFixed(2)} MB`,
                 relativeLocation,
                 keteranganEviden || storedName,

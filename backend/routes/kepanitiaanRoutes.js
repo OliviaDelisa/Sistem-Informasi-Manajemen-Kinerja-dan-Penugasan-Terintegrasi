@@ -16,8 +16,9 @@ const ALLOWED_SK_MIMES = new Set([
     "image/jpeg",
     "image/jpg",
     "image/png",
+    "image/webp",
 ]);
-const ALLOWED_SK_EXTS = new Set([".pdf", ".jpg", ".jpeg", ".png"]);
+const ALLOWED_SK_EXTS = new Set([".pdf", ".jpg", ".jpeg", ".png", ".webp"]);
 
 const skStorage = multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, SK_UPLOAD_DIR),

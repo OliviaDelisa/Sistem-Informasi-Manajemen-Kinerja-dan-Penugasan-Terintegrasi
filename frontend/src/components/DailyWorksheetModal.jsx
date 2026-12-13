@@ -4,7 +4,8 @@ import { API_BASE_URL } from '../services/apiConfig';
 import { fetchDailyWorksheet, saveWorksheetItem, reviewDailyWorksheet } from '../services/logbookApi';
 import { useNotification } from '../context/NotificationContext';
 
-const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'application/pdf'];
+const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf'];
+const EXT_TO_MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf' };
 const MAX_BYTES = 5 * 1024 * 1024;
 
 function formatDateLong(ymd) {
@@ -184,9 +185,18 @@ export default function DailyWorksheetModal({
 
   const handleFileSelect = (key, event) => {
     const file = event.target.files?.[0];
+    event.target.value = '';
     if (!file) return;
-    if (!ALLOWED_TYPES.includes(file.type)) {
-      showWarning('Berkas bukti harus berupa JPG, PNG, atau PDF.');
+    const rawMime = String(file.type || '').toLowerCase().trim();
+    const ext = String(file.name || '').split('.').pop()?.toLowerCase() || '';
+    const resolvedMime =
+      rawMime === 'image/jpg'
+        ? 'image/jpeg'
+        : ALLOWED_TYPES.includes(rawMime)
+          ? rawMime
+          : EXT_TO_MIME[ext] || '';
+    if (!resolvedMime) {
+      showWarning('Berkas bukti harus berupa JPG, PNG, WEBP, atau PDF.');
       return;
     }
     if (file.size > MAX_BYTES) {
@@ -199,7 +209,7 @@ export default function DailyWorksheetModal({
       const base64 = result.includes(',') ? result.split(',')[1] : result;
       updateField(key, 'pendingFile', {
         berkasNama: file.name,
-        jenisBerkas: file.type === 'image/jpg' ? 'image/jpeg' : file.type,
+        jenisBerkas: resolvedMime,
         berkasDataBase64: base64,
       });
     };

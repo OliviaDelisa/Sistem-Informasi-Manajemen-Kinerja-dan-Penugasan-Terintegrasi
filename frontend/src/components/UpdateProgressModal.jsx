@@ -4,11 +4,29 @@ const ALLOWED_TYPES = [
   'image/jpeg',
   'image/jpg',
   'image/png',
+  'image/webp',
   'application/pdf',
   'application/msword',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ];
+const EXT_TO_MIME = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  pdf: 'application/pdf',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+};
 const MAX_BYTES = 5 * 1024 * 1024;
+
+function resolveProofMime(file) {
+  const raw = String(file?.type || '').toLowerCase().trim();
+  if (raw === 'image/jpg') return 'image/jpeg';
+  if (ALLOWED_TYPES.includes(raw)) return raw;
+  const ext = String(file?.name || '').split('.').pop()?.toLowerCase() || '';
+  return EXT_TO_MIME[ext] || '';
+}
 
 export default function UpdateProgressModal({
   isOpen,
@@ -57,9 +75,11 @@ export default function UpdateProgressModal({
 
   const handleFileChange = (event) => {
     const file = event.target.files?.[0];
+    event.target.value = '';
     if (!file) return;
-    if (!ALLOWED_TYPES.includes(file.type)) {
-      setErrorMsg('Berkas bukti harus berupa PDF, DOC, DOCX, JPG, atau PNG.');
+    const resolvedMime = resolveProofMime(file);
+    if (!resolvedMime) {
+      setErrorMsg('Berkas bukti harus berupa PDF, DOC, DOCX, JPG, PNG, atau WEBP.');
       return;
     }
     if (file.size > MAX_BYTES) {
@@ -73,7 +93,7 @@ export default function UpdateProgressModal({
       const base64 = result.includes(',') ? result.split(',')[1] : result;
       setProofFile({
         berkasNama: file.name,
-        jenisBerkas: file.type === 'image/jpg' ? 'image/jpeg' : file.type,
+        jenisBerkas: resolvedMime,
         berkasDataBase64: base64,
         sizeLabel: `${(file.size / (1024 * 1024)).toFixed(2)} MB`,
       });

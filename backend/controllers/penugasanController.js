@@ -2023,6 +2023,7 @@ const PROGRESS_PROOF_ALLOWED_MIME = new Map([
     ["image/jpeg", ".jpg"],
     ["image/jpg", ".jpg"],
     ["image/png", ".png"],
+    ["image/webp", ".webp"],
     ["application/msword", ".doc"],
     ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".docx"],
 ]);
@@ -2032,11 +2033,11 @@ async function saveProgressProofFile(buktiPayload, idPenugasan) {
     const mime = String(buktiPayload.jenisBerkas).toLowerCase().trim();
     const ext = PROGRESS_PROOF_ALLOWED_MIME.get(mime);
     if (!ext) {
-        const err = new Error("Format bukti progres harus berupa PDF, DOC, DOCX, JPG, atau PNG.");
+        const err = new Error("Format bukti progres harus berupa PDF, DOC, DOCX, JPG, PNG, atau WEBP.");
         err.statusCode = 400;
         throw err;
     }
-    const rawBase64 = String(buktiPayload.berkasDataBase64).replace(/^data:[^;]+;base64,/i, "");
+    const rawBase64 = String(buktiPayload.berkasDataBase64).replace(/^data:[^;]+;base64,/i, "").replace(/\s+/g, "");
     const buffer = Buffer.from(rawBase64, "base64");
     if (!buffer.length || buffer.length > 5 * 1024 * 1024) {
         const err = new Error("Ukuran bukti progres maksimal 5 MB.");
@@ -2208,12 +2209,12 @@ async function updateProgresPenugasan(req, res) {
 
         let logbookSync = null;
         if (persen_progres > 0) {
+            const rawMime = String(buktiPayload?.jenisBerkas || "").toLowerCase().trim();
+            const normalizedLogbookMime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
             const logbookBukti =
                 buktiPayload &&
-                ["image/jpeg", "image/jpg", "image/png", "application/pdf"].includes(
-                    String(buktiPayload.jenisBerkas || "").toLowerCase()
-                )
-                    ? buktiPayload
+                ["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(normalizedLogbookMime)
+                    ? { ...buktiPayload, jenisBerkas: normalizedLogbookMime }
                     : null;
             logbookSync = await logbookModel.syncCompletedAssignmentToLogbook(connection, {
                 idPenugasan: id_penugasan,

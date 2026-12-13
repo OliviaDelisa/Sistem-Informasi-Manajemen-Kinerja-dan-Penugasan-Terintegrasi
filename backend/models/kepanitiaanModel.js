@@ -642,14 +642,15 @@ async function updateProgresTugas({ idPenugasan, idKepanitiaan, idPengguna, pers
                 "image/jpeg": ".jpg",
                 "image/jpg": ".jpg",
                 "image/png": ".png",
+                "image/webp": ".webp",
                 "application/msword": ".doc",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
             };
             const ext = mimeMap[String(bukti.jenisBerkas).toLowerCase().trim()];
             if (!ext) {
-                throw statusError(400, "Format bukti progres harus berupa PDF, DOC, DOCX, JPG, atau PNG.");
+                throw statusError(400, "Format bukti progres harus berupa PDF, DOC, DOCX, JPG, PNG, atau WEBP.");
             }
-            const rawBase64 = String(bukti.berkasDataBase64).replace(/^data:[^;]+;base64,/i, "");
+            const rawBase64 = String(bukti.berkasDataBase64).replace(/^data:[^;]+;base64,/i, "").replace(/\s+/g, "");
             const buf = Buffer.from(rawBase64, "base64");
             if (!buf.length || buf.length > 5 * 1024 * 1024) {
                 throw statusError(400, "Ukuran bukti progres maksimal 5 MB.");
@@ -715,12 +716,12 @@ async function updateProgresTugas({ idPenugasan, idKepanitiaan, idPengguna, pers
         );
 
         if (statusBaru === "Selesai") {
+            const rawMime = String(bukti?.jenisBerkas || "").toLowerCase().trim();
+            const normalizedMime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
             const logbookBukti =
                 bukti &&
-                ["image/jpeg", "image/jpg", "image/png", "application/pdf"].includes(
-                    String(bukti.jenisBerkas || "").toLowerCase()
-                )
-                    ? bukti
+                ["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(normalizedMime)
+                    ? { ...bukti, jenisBerkas: normalizedMime }
                     : null;
             syncedLogbook = await syncCompletedCommitteeTaskToLogbook(connection, {
                 idKepanitiaan, idTugas: idPenugasan, idPengguna, catatanProgres: catatan, bukti: logbookBukti,
@@ -733,6 +734,7 @@ async function updateProgresTugas({ idPenugasan, idKepanitiaan, idPengguna, pers
     } catch (error) {
         await connection.rollback();
         if (syncedLogbook?.savedImagePath) await fs.unlink(syncedLogbook.savedImagePath).catch(() => {});
+        if (savedProof?.diskPath) await fs.unlink(savedProof.diskPath).catch(() => {});
         throw error;
     } finally {
         connection.release();

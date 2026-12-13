@@ -12,8 +12,8 @@ const tupoksiUpload = multer({
     limits: { fileSize: 10 * 1024 * 1024 },
     fileFilter: (_req, file, cb) => {
         const ext = path.extname(file.originalname || "").toLowerCase();
-        if (![".xlsx", ".csv", ".pdf", ".jpg", ".jpeg", ".png"].includes(ext)) {
-            return cb(new Error("Format file import Tupoksi harus berupa PDF, JPG, PNG, XLSX, atau CSV (maksimal 10 MB)."));
+        if (![".xlsx", ".csv", ".pdf", ".jpg", ".jpeg", ".png", ".webp"].includes(ext)) {
+            return cb(new Error("Format file import Tupoksi harus berupa PDF, JPG, PNG, WEBP, XLSX, atau CSV (maksimal 10 MB)."));
         }
         return cb(null, true);
     },

@@ -23,6 +23,29 @@ function setDashboardCache(key, payload) {
     dashboardCache.set(key, { payload, expiresAt: Date.now() + DASHBOARD_CACHE_TTL_MS });
 }
 
+function toYearMonth(value) {
+    if (!value) return null;
+    if (value instanceof Date && !Number.isNaN(value.getTime())) {
+        return new Intl.DateTimeFormat("en-CA", {
+            timeZone: "Asia/Jakarta",
+            year: "numeric",
+            month: "2-digit",
+        }).format(value);
+    }
+    const str = String(value).trim();
+    const isoMatch = str.match(/^(\d{4}-\d{2})/);
+    if (isoMatch) return isoMatch[1];
+    const parsed = new Date(str);
+    if (!Number.isNaN(parsed.getTime())) {
+        return new Intl.DateTimeFormat("en-CA", {
+            timeZone: "Asia/Jakarta",
+            year: "numeric",
+            month: "2-digit",
+        }).format(parsed);
+    }
+    return null;
+}
+
 function normalizeLogbookStatus(status) {
     const s = String(status || "").toLowerCase();
     if (s === "draf" || s === "draft") return "Draft";
@@ -442,7 +465,7 @@ async function getDashboard(req, res) {
         // --- Tren bulanan (6 bulan terakhir dari data yang ada) ---
         const monthMap = new Map();
         for (const t of tasks) {
-            const ym = t.tgl_penugasan ? String(t.tgl_penugasan).slice(0, 7) : null;
+            const ym = toYearMonth(t.tgl_penugasan);
             if (!ym) continue;
             if (!monthMap.has(ym)) monthMap.set(ym, { bulan: ym, penugasan: 0, selesai: 0, logbook: 0, tervalidasi: 0 });
             const item = monthMap.get(ym);
@@ -450,7 +473,7 @@ async function getDashboard(req, res) {
             if (["Selesai", "Diverifikasi"].includes(t.status)) item.selesai += 1;
         }
         for (const lb of logbooks) {
-            const ym = lb.periode || (lb.tgl_kegiatan ? String(lb.tgl_kegiatan).slice(0, 7) : null);
+            const ym = toYearMonth(lb.periode) || toYearMonth(lb.tgl_kegiatan);
             if (!ym) continue;
             if (!monthMap.has(ym)) monthMap.set(ym, { bulan: ym, penugasan: 0, selesai: 0, logbook: 0, tervalidasi: 0 });
             const item = monthMap.get(ym);
