@@ -1,6 +1,13 @@
 import { useState, useEffect, useRef } from 'react';
 
-const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'application/pdf'];
+const ALLOWED_TYPES = [
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+];
 const MAX_BYTES = 5 * 1024 * 1024;
 
 export default function UpdateProgressModal({
@@ -29,6 +36,7 @@ export default function UpdateProgressModal({
 
   if (!isOpen || !assignment) return null;
 
+  const minProgres = Number(assignment?.persen_progres || 0);
   const isCompleted = status === 'Selesai' || Number(persenProgres) === 100;
 
   const handleStatusChange = (newStatus) => {
@@ -36,13 +44,14 @@ export default function UpdateProgressModal({
     if (newStatus === 'Selesai') {
       setPersenProgres(100);
     } else if (Number(persenProgres) === 100) {
-      setPersenProgres(90);
+      setPersenProgres(Math.max(minProgres, Math.min(90, 99)));
     }
   };
 
   const handleRangeChange = (val) => {
-    setPersenProgres(val);
-    if (val === 100) setStatus('Selesai');
+    const clamped = Math.max(minProgres, Math.min(100, Number(val)));
+    setPersenProgres(clamped);
+    if (clamped === 100) setStatus('Selesai');
     else if (status === 'Selesai') setStatus('Dikerjakan');
   };
 
@@ -50,7 +59,7 @@ export default function UpdateProgressModal({
     const file = event.target.files?.[0];
     if (!file) return;
     if (!ALLOWED_TYPES.includes(file.type)) {
-      setErrorMsg('Berkas bukti harus berupa JPG, PNG, atau PDF.');
+      setErrorMsg('Berkas bukti harus berupa PDF, DOC, DOCX, JPG, atau PNG.');
       return;
     }
     if (file.size > MAX_BYTES) {
@@ -75,15 +84,20 @@ export default function UpdateProgressModal({
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
+    const finalStatus = isCompleted ? 'Selesai' : status;
+    const finalProgres = finalStatus === 'Selesai' ? 100 : Number(persenProgres);
+    if (finalProgres < minProgres) {
+      setErrorMsg(`Progres tidak dapat diturunkan dari nilai sebelumnya (${minProgres}%).`);
+      return;
+    }
     setSubmitting(true);
     try {
-      const finalStatus = isCompleted ? 'Selesai' : status;
       const payload = {
-        persen_progres: finalStatus === 'Selesai' ? 100 : Number(persenProgres),
+        persen_progres: finalProgres,
         catatan_progres: catatanProgres.trim(),
         status: finalStatus,
       };
-      if (finalStatus === 'Selesai' && proofFile) {
+      if (proofFile) {
         payload.berkasNama = proofFile.berkasNama;
         payload.jenisBerkas = proofFile.jenisBerkas;
         payload.berkasDataBase64 = proofFile.berkasDataBase64;
@@ -156,7 +170,7 @@ export default function UpdateProgressModal({
             </div>
           </div>
 
-          {/* Input Persentase Progres (0-100%) */}
+          {/* Input Persentase Progres (skala 0-100%, tidak bisa digeser mundur dari progres saat ini) */}
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between text-xs font-bold text-[#0B1C30]">
               <span>Persentase Progres</span>
@@ -169,7 +183,7 @@ export default function UpdateProgressModal({
               min={0}
               max={100}
               step={5}
-              value={isCompleted ? 100 : persenProgres}
+              value={isCompleted ? 100 : Math.max(minProgres, persenProgres)}
               onChange={(e) => handleRangeChange(Number(e.target.value))}
               className="w-full accent-[#0F5132] cursor-pointer"
             />
@@ -190,56 +204,56 @@ export default function UpdateProgressModal({
             />
           </div>
 
-          {/* Upload Bukti Opsional saat Progres 100% (#59) */}
-          {isCompleted && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="text-xs font-bold text-[#0F5132]">
-                    Bukti Penyelesaian (Opsional)
-                  </div>
-                  <div className="text-[11px] text-slate-600">
-                    Penugasan 100% akan otomatis masuk ke Logbook Kegiatan hari ini. Bukti juga bisa diunggah menyusul dari Worksheet Harian.
-                  </div>
+          {/* Upload Bukti Progres Opsional (Surat / Foto) — berlaku di seluruh persentase progres */}
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-bold text-[#0F5132]">
+                  Bukti Progres — Surat / Foto (Opsional)
                 </div>
-              </div>
-
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
-                onChange={handleFileChange}
-                className="hidden"
-              />
-
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <span className="text-[11.5px] font-medium text-slate-700 truncate">
-                  {proofFile ? `${proofFile.berkasNama} (${proofFile.sizeLabel})` : 'Belum ada berkas dipilih (JPG, PNG, PDF maks. 5 MB)'}
-                </span>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {proofFile && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProofFile(null);
-                        if (fileInputRef.current) fileInputRef.current.value = '';
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-white text-[11px] font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer"
-                    >
-                      Hapus
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="px-3 py-1.5 rounded-lg bg-[#0F5132] hover:bg-[#146c43] text-white text-[11px] font-semibold cursor-pointer"
-                  >
-                    {proofFile ? 'Ganti File' : 'Pilih Bukti'}
-                  </button>
+                <div className="text-[11px] text-slate-600">
+                  {isCompleted
+                    ? 'Penugasan 100% akan otomatis masuk ke Logbook Kegiatan hari ini. Anda dapat melampirkan surat/dokumen atau foto sebagai bukti.'
+                    : 'Anda dapat melampirkan surat, dokumen, atau foto pendukung progres pekerjaan ini (opsional).'}
                 </div>
               </div>
             </div>
-          )}
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <span className="text-[11.5px] font-medium text-slate-700 truncate">
+                {proofFile ? `${proofFile.berkasNama} (${proofFile.sizeLabel})` : 'Belum ada berkas dipilih (PDF, DOC, DOCX, JPG, PNG maks. 5 MB)'}
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {proofFile && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProofFile(null);
+                      if (fileInputRef.current) fileInputRef.current.value = '';
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-white text-[11px] font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                  >
+                    Hapus
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="px-3 py-1.5 rounded-lg bg-[#0F5132] hover:bg-[#146c43] text-white text-[11px] font-semibold cursor-pointer"
+                >
+                  {proofFile ? 'Ganti File' : 'Pilih Bukti'}
+                </button>
+              </div>
+            </div>
+          </div>
 
           <div className="pt-3 border-t border-gray-100 flex items-center justify-end gap-2.5">
             <button

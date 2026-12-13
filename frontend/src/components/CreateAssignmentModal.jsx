@@ -21,6 +21,7 @@ export default function CreateAssignmentModal({
   const [tenggat, setTenggat] = useState('');
   const [deskripsi, setDeskripsi] = useState('');
   const [konsideran, setKonsideran] = useState('');
+  const [alasanPengalihan, setAlasanPengalihan] = useState('');
   const [isBypass, setIsBypass] = useState(false);
   const [bypassReason, setBypassReason] = useState('');
   const [kasiUnits, setKasiUnits] = useState([]);
@@ -41,7 +42,8 @@ export default function CreateAssignmentModal({
   }, [currentUser, subordinates, editData, rejectedUserIds]);
 
   useEffect(() => {
-    if (!isOpen || !isWadek || !isBypass) return;
+    const needKasiList = (isWadek && isBypass) || Boolean(editData?.is_bypass);
+    if (!isOpen || !needKasiList) return;
     let active = true;
     const actorId = currentUser?.id ?? currentUser?.id_pengguna;
     setLoadingKasi(true);
@@ -58,7 +60,7 @@ export default function CreateAssignmentModal({
     return () => {
       active = false;
     };
-  }, [isOpen, isWadek, isBypass, currentUser]);
+  }, [isOpen, isWadek, isBypass, editData?.is_bypass, currentUser]);
 
   useEffect(() => {
     let active = true;
@@ -83,6 +85,7 @@ export default function CreateAssignmentModal({
     setErrorMsg('');
     setIsBypass(false);
     setBypassReason('');
+    setAlasanPengalihan('');
     if (editData) {
       const blocked = new Set(rejectedUserIds.map(Number));
       const initialReceiver = editData.id_penerima && !blocked.has(Number(editData.id_penerima))
@@ -103,10 +106,24 @@ export default function CreateAssignmentModal({
     setAttachmentFile(null);
   }, [editData, filteredSubordinates, rejectedUserIds, isOpen]);
 
+  const isEditMode = Boolean(editData);
+  const isEditingBypass = isEditMode && Boolean(editData?.is_bypass);
+  const filteredKasiUnits = useMemo(() => {
+    if (!isEditingBypass || rejectedUserIds.length === 0) return kasiUnits;
+    const blocked = new Set(rejectedUserIds.map(Number));
+    return kasiUnits.filter((k) => !blocked.has(Number(k.id ?? k.id_pengguna)));
+  }, [isEditingBypass, kasiUnits, rejectedUserIds]);
+
   if (!isOpen) return null;
 
-  const isEditMode = Boolean(editData);
-  const activeTargetList = isWadek && isBypass && !isEditMode ? kasiUnits : filteredSubordinates;
+  const activeTargetList =
+    (isWadek && isBypass && !isEditMode) || isEditingBypass
+      ? filteredKasiUnits
+      : filteredSubordinates;
+  const isAssigneeChanged =
+    isEditMode && Boolean(idPenerima) && Number(idPenerima) !== Number(editData?.id_penerima);
+  const requireTransferReason = isAssigneeChanged && editData?.status !== 'Ditolak';
+
   const handleFormSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
@@ -116,6 +133,10 @@ export default function CreateAssignmentModal({
     }
     if (isWadek && isBypass && !isEditMode && !bypassReason.trim()) {
       setErrorMsg('Alasan eskalasi / bypass wajib diisi saat mengirim langsung ke Kasi.');
+      return;
+    }
+    if (requireTransferReason && !alasanPengalihan.trim()) {
+      setErrorMsg('Alasan pengalihan pelaksana wajib diisi saat mengganti penerima penugasan.');
       return;
     }
     const todayWib = new Intl.DateTimeFormat('en-CA', {
@@ -137,6 +158,7 @@ export default function CreateAssignmentModal({
         tenggat,
         deskripsi: deskripsi.trim(),
         konsideran: konsideran.trim() || null,
+        ...(isAssigneeChanged ? { alasan_pengalihan: alasanPengalihan.trim() } : {}),
         ...(isWadek && isBypass && !isEditMode
           ? { is_bypass: true, bypass_reason: bypassReason.trim() }
           : {}),
@@ -266,12 +288,32 @@ export default function CreateAssignmentModal({
                 </>
               )}
             </select>
-            {filteredSubordinates.length === 0 && (
+            {filteredSubordinates.length === 0 && !isEditingBypass && (
               <p className="text-[11px] font-semibold text-[#BA1A1A]">
                 {userDef?.code === 'LEVEL_1_DEKAN'
                   ? 'Belum ada data Wakil Dekan aktif di sistem. Penugasan belum dapat dibuat.'
                   : 'Belum ada data penerima tugas aktif pada satu level di bawah Anda.'}
               </p>
+            )}
+
+            {/* Pengalihan pelaksana terintegrasi dalam modal Ubah */}
+            {requireTransferReason && (
+              <div className="mt-1 p-3 rounded-xl border border-amber-200 bg-amber-50/75 space-y-1.5">
+                <label className="block text-[11px] font-bold text-amber-900">
+                  Alasan Pengalihan Pelaksana <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={alasanPengalihan}
+                  onChange={(e) => setAlasanPengalihan(e.target.value)}
+                  placeholder="Contoh: Salah pilih pelaksana / pelaksana sebelumnya sedang cuti..."
+                  className="w-full px-3 py-2 rounded-lg bg-white border border-amber-300 text-xs text-slate-900 focus:outline-none focus:border-amber-600"
+                />
+                <p className="text-[10.5px] text-amber-800">
+                  ID penugasan dan progres saat ini (<strong>{editData?.persen_progres || 0}%</strong>) tetap dipertahankan di Lini Masa. Pengalihan hanya ke bawahan langsung Anda.
+                </p>
+              </div>
             )}
           </div>
 

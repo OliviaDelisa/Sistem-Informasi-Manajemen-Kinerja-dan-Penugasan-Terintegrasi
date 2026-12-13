@@ -244,6 +244,15 @@ export default function AssignmentDetailModal({
                         <p className="text-xs text-slate-700 leading-relaxed mt-0.5">
                           {item.notes || 'Pembaruan progres pekerjaan.'}
                         </p>
+                        {item.bukti_url && (
+                          <div className="mt-1.5">
+                            <AttachmentButton
+                              riwayatId={item.id_riwayat}
+                              userId={userId}
+                              attachmentName={item.bukti_nama}
+                            />
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -283,6 +292,15 @@ export default function AssignmentDetailModal({
                         </div>
                         {node.catatan && (
                           <p className="text-xs text-slate-600 leading-relaxed">{node.catatan}</p>
+                        )}
+                        {node.bukti_url && (
+                          <div className="mt-1">
+                            <AttachmentButton
+                              riwayatId={node.id_riwayat}
+                              userId={userId}
+                              attachmentName={node.bukti_nama}
+                            />
+                          </div>
                         )}
                       </div>
                     </div>

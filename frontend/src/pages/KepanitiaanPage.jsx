@@ -104,6 +104,10 @@ function TambahKepanitiaanModal({ userId, onClose, onSaved }) {
   function addMember() {
     const candidate = pickUser || candidates.find((c) => String(c.id) === String(pickId))
     if (!candidate) { setError('Pilih anggota terlebih dahulu.'); return }
+    if (members.some((m) => Number(m.idPengguna) === Number(candidate.id))) {
+      setError('Pegawai tersebut sudah ada dalam daftar anggota kepanitiaan.')
+      return
+    }
     setError('')
     setMembers((list) => [
       ...list,
@@ -313,10 +317,12 @@ function TambahAnggotaModal({ userId, detail, onClose, onSaved }) {
     const assigned = detail.anggota.find((member) => Number(member.idPengguna) === Number(candidate.id))
     return !assigned || assigned.statusRespons === 'ditolak'
   })
-  const ketuaSudahDiterima = detail.anggota.some(
-    (member) => member.peran === 'Ketua' && member.statusRespons !== 'ditolak',
+  const takenUniqueRoles = new Set(
+    detail.anggota
+      .filter((member) => member.statusRespons !== 'ditolak' && member.peran !== 'Anggota')
+      .map((member) => member.peran),
   )
-  const peranOptions = PERAN_LIST.filter((role) => role !== 'Ketua' || !ketuaSudahDiterima)
+  const peranOptions = PERAN_LIST.filter((role) => role === 'Anggota' || !takenUniqueRoles.has(role))
   const selectedMember = available.find((candidate) => String(candidate.id) === idAnggota)
   const anggotaDitolak = selectedMember
     && detail.anggota.some((member) => Number(member.idPengguna) === Number(selectedMember.id) && member.statusRespons === 'ditolak')

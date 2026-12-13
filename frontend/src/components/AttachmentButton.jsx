@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import {
   fetchPenugasanAttachmentBlob,
   downloadPenugasanAttachment,
+  fetchRiwayatBuktiBlob,
+  downloadRiwayatBukti,
   triggerBlobDownload,
 } from '../services/penugasanApi';
 
@@ -19,6 +21,7 @@ function formatFileSize(bytes) {
  */
 export default function AttachmentButton({
   assignmentId,
+  riwayatId = null,
   userId,
   attachmentName,
 }) {
@@ -59,7 +62,9 @@ export default function AttachmentButton({
     setActiveSheetIdx(0);
     setLoadingPreview(true);
     try {
-      const data = await fetchPenugasanAttachmentBlob(assignmentId, userId);
+      const data = riwayatId
+        ? await fetchRiwayatBuktiBlob(riwayatId, userId)
+        : await fetchPenugasanAttachmentBlob(assignmentId, userId);
       const lowerName = (attachmentName || '').toLowerCase();
       const ct = (data.contentType || '').toLowerCase();
 
@@ -113,7 +118,11 @@ export default function AttachmentButton({
     setErrorMsg('');
     setLoadingDownload(true);
     try {
-      await downloadPenugasanAttachment(assignmentId, userId, attachmentName);
+      if (riwayatId) {
+        await downloadRiwayatBukti(riwayatId, userId, attachmentName);
+      } else {
+        await downloadPenugasanAttachment(assignmentId, userId, attachmentName);
+      }
     } catch (err) {
       setErrorMsg(err.message || 'Gagal mengunduh dokumen lampiran.');
     } finally {

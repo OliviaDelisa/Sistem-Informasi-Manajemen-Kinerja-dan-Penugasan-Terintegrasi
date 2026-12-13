@@ -230,7 +230,7 @@ export const roleConfig = {
   superadmin: {
     roleKey: 'superadmin',
     label: 'Superadmin',
-    department: 'SDM',
+    department: 'Kepegawaian',
     initials: 'SA',
     color: 'green',
     title: 'Dashboard',

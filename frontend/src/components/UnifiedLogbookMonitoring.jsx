@@ -61,6 +61,9 @@ export default function UnifiedLogbookMonitoring({ user, onQueueCountChange }) {
   const [detailError, setDetailError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
+  const [reviseModalOpen, setReviseModalOpen] = useState(false);
+  const [reviseNote, setReviseNote] = useState('');
+  const [reviseError, setReviseError] = useState('');
 
   const loadMonitoring = useCallback(async () => {
     if (!userId) return;
@@ -229,6 +232,35 @@ export default function UnifiedLogbookMonitoring({ user, onQueueCountChange }) {
     setRejectModalOpen(false);
     setDetailData(null);
     await loadMonitoring();
+  };
+
+  const handleReviseSubmit = async (e) => {
+    e.preventDefault();
+    const lb = detailData?.logbook;
+    const targetId = lb?.id ?? lb?.id_logbook;
+    if (!targetId) return;
+    if (!reviseNote.trim()) {
+      setReviseError('Catatan revisi wajib diisi agar pegawai mengetahui bagian yang perlu diperbaiki.');
+      return;
+    }
+    setSubmitting(true);
+    setReviseError('');
+    try {
+      const res = await validateLogbookApi(
+        targetId,
+        { action: 'revise', reason: reviseNote.trim() },
+        userId
+      );
+      showSuccess(res.message || 'Permintaan revisi logbook telah dikirim ke pegawai.');
+      setReviseModalOpen(false);
+      setReviseNote('');
+      setDetailData(null);
+      await loadMonitoring();
+    } catch (err) {
+      setReviseError(err.message || 'Gagal mengirim permintaan revisi logbook.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const resetFilters = () => {
@@ -600,14 +632,26 @@ export default function UnifiedLogbookMonitoring({ user, onQueueCountChange }) {
                   <span className="text-[11px] text-slate-500 font-medium">
                     Periksa uraian &amp; lampiran sebelum memvalidasi logbook ini.
                   </span>
-                  <div className="flex items-center gap-2.5 ml-auto">
+                  <div className="flex flex-wrap items-center gap-2 ml-auto">
                     <button
                       type="button"
                       disabled={submitting}
                       onClick={() => setRejectModalOpen(true)}
                       className="px-4 py-2 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs font-bold cursor-pointer disabled:opacity-50"
                     >
-                      ✕ Tolak Logbook
+                      ✕ Tolak
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => {
+                        setReviseNote('');
+                        setReviseError('');
+                        setReviseModalOpen(true);
+                      }}
+                      className="px-4 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      ✎ Minta Revisi / Perbarui
                     </button>
                     <button
                       type="button"
@@ -615,7 +659,7 @@ export default function UnifiedLogbookMonitoring({ user, onQueueCountChange }) {
                       onClick={handleApprove}
                       className="px-5 py-2 rounded-xl bg-[#0F5132] hover:bg-[#14532D] text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50"
                     >
-                      {submitting ? 'Memproses...' : '✓ Setujui Logbook'}
+                      {submitting ? 'Memproses...' : '✓ Setujui'}
                     </button>
                   </div>
                 </>
@@ -635,6 +679,74 @@ export default function UnifiedLogbookMonitoring({ user, onQueueCountChange }) {
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Modal Permintaan Revisi / Perbarui Logbook (#19 & #20) */}
+      {reviseModalOpen && (
+        <div
+          className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => !submitting && setReviseModalOpen(false)}
+        >
+          <form
+            onSubmit={handleReviseSubmit}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden"
+          >
+            <div className="px-5 py-4 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-amber-950">Minta Revisi / Perbarui Logbook</h3>
+                <p className="text-[11px] text-amber-800 mt-0.5">
+                  Pegawai dapat memperbaiki dan mengirim ulang logbook ini ke antrean validasi Anda.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setReviseModalOpen(false)}
+                className="text-amber-800 hover:text-amber-950 font-bold text-lg px-1 cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+            <div className="p-5 space-y-3 text-xs">
+              {reviseError && (
+                <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-semibold">
+                  {reviseError}
+                </div>
+              )}
+              <div>
+                <label className="block font-bold text-slate-800 mb-1.5">
+                  Catatan Revisi untuk Pegawai <span className="text-rose-600">*</span>
+                </label>
+                <textarea
+                  rows={4}
+                  required
+                  value={reviseNote}
+                  onChange={(e) => setReviseNote(e.target.value)}
+                  placeholder="Tuliskan bagian uraian, kuantitas, atau bukti pendukung yang perlu diperbaiki..."
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50/70 focus:bg-white focus:border-amber-600 focus:outline-none text-xs text-slate-900"
+                />
+              </div>
+            </div>
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setReviseModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {submitting ? 'Mengirim...' : 'Kirim Permintaan Revisi'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

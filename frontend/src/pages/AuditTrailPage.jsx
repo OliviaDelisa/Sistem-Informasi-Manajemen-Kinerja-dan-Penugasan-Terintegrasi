@@ -192,15 +192,8 @@ export default function AuditTrailPage({ user }) {
         <div className="flex gap-2">
           <button
             type="button"
-            onClick={loadAudit}
-            className="flex-1 px-3 py-2 rounded-xl bg-[#0F5132] hover:bg-[#14532D] text-white text-xs font-bold cursor-pointer"
-          >
-            Filter
-          </button>
-          <button
-            type="button"
             onClick={handleResetFilters}
-            className="px-3 py-2 rounded-xl border border-gray-300 text-gray-700 text-xs font-bold cursor-pointer"
+            className="w-full px-3 py-2 rounded-xl border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs font-bold cursor-pointer"
           >
             Reset
           </button>

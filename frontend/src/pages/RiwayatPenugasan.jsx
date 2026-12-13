@@ -322,6 +322,15 @@ export default function RiwayatPenugasan({ user, initialSelectedId = null, onCle
                           </span>
                         </div>
                         <p className="text-xs text-slate-700 mt-0.5 leading-relaxed">{item.notes}</p>
+                        {item.bukti_url && (
+                          <div className="mt-1.5">
+                            <AttachmentButton
+                              riwayatId={item.id_riwayat}
+                              userId={user?.id}
+                              attachmentName={item.bukti_nama}
+                            />
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -363,6 +372,15 @@ export default function RiwayatPenugasan({ user, initialSelectedId = null, onCle
 
                         {node.catatan && (
                           <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">{node.catatan}</p>
+                        )}
+                        {node.bukti_url && (
+                          <div className="mt-1">
+                            <AttachmentButton
+                              riwayatId={node.id_riwayat}
+                              userId={user?.id}
+                              attachmentName={node.bukti_nama}
+                            />
+                          </div>
                         )}
                       </div>
                     </div>

@@ -1003,7 +1003,7 @@ async function resubmitRevision(idLogbook, idPengguna, data = {}) {
         await connection.execute(
             `UPDATE logbook
              SET tgl_kegiatan = ?, waktu = ?, kategori = ?, judul = ?, nomor_sk = ?, uraian = ?,
-                 target = ?, hasil = ?, status = ?, id_peninjau_aktif = ?,
+                 target = ?, hasil = ?, status = ?, validation_status = ?, id_peninjau_aktif = ?,
                  tgl_pengajuan = IF(? = 1, NOW(), tgl_pengajuan)
              WHERE id_logbook = ? AND id_pengguna = ? AND status = 'perlu_revisi'`,
             [
@@ -1016,12 +1016,25 @@ async function resubmitRevision(idLogbook, idPengguna, data = {}) {
                 data.target || null,
                 persistedResult,
                 data.submit === false ? 'perlu_revisi' : 'diajukan',
+                data.submit === false ? 'perlu_revisi' : 'menunggu_validasi',
                 reviewer.id_pengguna,
                 data.submit === false ? 0 : 1,
                 Number(idLogbook),
                 Number(idPengguna),
             ]
         );
+        if (data.submit !== false && reviewer?.id_pengguna) {
+            await connection.execute(
+                `INSERT INTO notifikasi (id_penerima, id_pengirim, id_penugasan, jenis, judul, pesan)
+                 VALUES (?, ?, NULL, 'LOGBOOK_DIREVISI', ?, ?)`,
+                [
+                    reviewer.id_pengguna,
+                    Number(idPengguna),
+                    `Revisi Logbook Dikirim Ulang`,
+                    `Revisi logbook "${data.judul.trim()}" telah diperbarui dan dikirim ulang untuk divalidasi.`,
+                ]
+            ).catch(() => {});
+        }
 
         if (evidenceAction === "remove") {
             const [oldEvidence] = await connection.execute(
@@ -2073,7 +2086,10 @@ async function saveEvidenceBuffer(connection, idLogbook, { berkasDataBase64, jen
  * Modul 5 (#59 & #64): Auto-sync penugasan yang diselesaikan (100%) ke tabel logbook.
  * Dipanggil di dalam transaksi updateProgresPenugasan agar konsisten & bebas duplikasi.
  */
-async function syncCompletedAssignmentToLogbook(connection, { idPenugasan, idPengguna, catatanProgres = "", bukti = null }) {
+async function syncCompletedAssignmentToLogbook(
+    connection,
+    { idPenugasan, idPengguna, catatanProgres = "", bukti = null, persenProgres = 100 }
+) {
     const [[task]] = await connection.execute(
         `SELECT id_penugasan, id_pemberi, id_penerima, id_kepanitiaan, deskripsi, prioritas, tenggat
          FROM penugasan
@@ -2086,6 +2102,9 @@ async function syncCompletedAssignmentToLogbook(connection, { idPenugasan, idPen
         return { synced: false, reason: "NOT_REGULAR_ASSIGNMENT" };
     }
 
+    const safeProgres = Math.max(0, Math.min(100, Number(persenProgres || 0)));
+    const targetLabel = safeProgres >= 100 ? "Selesai 100%" : `Progres ${safeProgres}%`;
+
     const [[existing]] = await connection.execute(
         `SELECT id_logbook, status
          FROM logbook
@@ -2095,7 +2114,11 @@ async function syncCompletedAssignmentToLogbook(connection, { idPenugasan, idPen
         [Number(idPenugasan), Number(idPengguna)]
     );
 
-    const hasilText = String(catatanProgres || "").trim() || "Penugasan diselesaikan (100%).";
+    const hasilText =
+        String(catatanProgres || "").trim() ||
+        (safeProgres >= 100
+            ? "Penugasan diselesaikan (100%)."
+            : `Pembaruan progres penugasan (${safeProgres}%).`);
     const before = existing ? await logbookAuditData(connection, existing.id_logbook) : null;
     let idLogbook;
     let created = false;
@@ -2104,23 +2127,28 @@ async function syncCompletedAssignmentToLogbook(connection, { idPenugasan, idPen
         idLogbook = existing.id_logbook;
         await connection.execute(
             `UPDATE logbook
-             SET hasil = ?, tgl_pengajuan = COALESCE(tgl_pengajuan, NOW())
+             SET target = ?,
+                 hasil = ?,
+                 status = CASE WHEN status IN ('divalidasi', 'dikembalikan') THEN status ELSE 'diajukan' END,
+                 validation_status = CASE WHEN status IN ('divalidasi', 'dikembalikan') THEN validation_status ELSE 'menunggu_validasi' END,
+                 tgl_pengajuan = COALESCE(tgl_pengajuan, NOW())
              WHERE id_logbook = ?`,
-            [hasilText, idLogbook]
+            [targetLabel, hasilText, idLogbook]
         );
     } else {
         const judul = String(task.deskripsi || `Penugasan #${idPenugasan}`).trim().slice(0, 255);
         const [ins] = await connection.execute(
             `INSERT INTO logbook
                 (id_pengguna, id_tupoksi, id_penugasan, id_kepanitiaan, tgl_kegiatan, waktu, kategori, judul, nomor_sk,
-                 uraian, target, hasil, kuantitas, satuan_kuantitas, status, id_peninjau_aktif, tgl_pengajuan)
-             VALUES (?, NULL, ?, NULL, CURRENT_DATE, '08:00 - 16:00', 'Penugasan Tambahan', ?, ?, ?, 'Selesai 100%', ?, 1, 'tugas', 'diajukan', ?, NOW())`,
+                 uraian, target, hasil, kuantitas, satuan_kuantitas, status, validation_status, id_peninjau_aktif, tgl_pengajuan)
+             VALUES (?, NULL, ?, NULL, CURRENT_DATE, '08:00 - 16:00', 'Penugasan Tambahan', ?, ?, ?, ?, ?, 1, 'tugas', 'diajukan', 'menunggu_validasi', ?, NOW())`,
             [
                 Number(idPengguna),
                 Number(idPenugasan),
                 judul,
                 `Penugasan #PN-${String(idPenugasan).padStart(3, "0")}`,
                 task.deskripsi || judul,
+                targetLabel,
                 hasilText,
                 task.id_pemberi || null,
             ]
@@ -2299,7 +2327,7 @@ async function saveWorksheetItem(data) {
     try {
         await connection.beginTransaction();
         const [[existing]] = await connection.execute(
-            `SELECT id_logbook, id_pengguna, status, judul, uraian, hasil
+            `SELECT id_logbook, id_pengguna, status, judul, uraian, hasil, id_peninjau_aktif
              FROM logbook
              WHERE id_logbook = ? AND id_pengguna = ? AND id_kepanitiaan IS NULL
              LIMIT 1 FOR UPDATE`,
@@ -2315,7 +2343,13 @@ async function saveWorksheetItem(data) {
             err.statusCode = 400;
             throw err;
         }
+        if (existing.status === "dikembalikan") {
+            const err = new Error("Entri logbook yang sudah ditolak tidak dapat diperbarui lagi.");
+            err.statusCode = 409;
+            throw err;
+        }
 
+        const wasRevisi = existing.status === "perlu_revisi";
         const nextUraian = String(data.uraian || existing.uraian || "").trim();
         const nextHasil = String(data.hasil ?? existing.hasil ?? "").trim() || null;
         const nextWaktu = data.waktu ? String(data.waktu).trim().slice(0, 100) : "08:00 - 16:00";
@@ -2324,10 +2358,32 @@ async function saveWorksheetItem(data) {
         await connection.execute(
             `UPDATE logbook
              SET uraian = ?, hasil = ?, waktu = ?, kuantitas = ?, satuan_kuantitas = ?,
-                 tgl_pengajuan = COALESCE(tgl_pengajuan, NOW())
+                 status = IF(? = 1, 'diajukan', status),
+                 validation_status = IF(? = 1, 'menunggu_validasi', validation_status),
+                 tgl_pengajuan = IF(? = 1, NOW(), COALESCE(tgl_pengajuan, NOW()))
              WHERE id_logbook = ?`,
-            [nextUraian, nextHasil, nextWaktu, safeKuantitas, safeSatuan, idLogbookExisting]
+            [nextUraian, nextHasil, nextWaktu, safeKuantitas, safeSatuan, wasRevisi ? 1 : 0, wasRevisi ? 1 : 0, wasRevisi ? 1 : 0, idLogbookExisting]
         );
+
+        if (wasRevisi) {
+            const [[ownerRow]] = await connection.execute(
+                "SELECT nama, id_atasan FROM pengguna WHERE id_pengguna = ? LIMIT 1",
+                [idPengguna]
+            );
+            const notifTarget = existing.id_peninjau_aktif || ownerRow?.id_atasan || null;
+            if (notifTarget) {
+                await connection.execute(
+                    `INSERT INTO notifikasi (id_penerima, id_pengirim, id_penugasan, jenis, judul, pesan)
+                     VALUES (?, ?, NULL, 'LOGBOOK_DIREVISI', ?, ?)`,
+                    [
+                        notifTarget,
+                        idPengguna,
+                        `Revisi Logbook Dikirim Ulang oleh ${ownerRow?.nama || "Pegawai"}`,
+                        `${ownerRow?.nama || "Pegawai"} telah memperbarui logbook "${existing.judul || nextUraian.slice(0, 80)}" dan mengirimkannya kembali untuk divalidasi.`,
+                    ]
+                ).catch(() => {});
+            }
+        }
 
         let evidence = null;
         if (data.berkasDataBase64 && data.jenisBerkas) {

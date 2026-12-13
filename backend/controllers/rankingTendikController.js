@@ -33,10 +33,11 @@ function isWithinDateRange(dateStr, startDate, endDate) {
 }
 
 const VALID_SORTS = new Set([
-    "skor_tertinggi",
-    "skor_terendah",
     "tugas_terbanyak",
     "tugas_tersedikit",
+    "total_tugas_terbanyak",
+    "total_tugas_tersedikit",
+    "logbook_terbanyak",
 ]);
 
 /**
@@ -48,8 +49,8 @@ async function getRankingTendik(req, res) {
     try {
         const viewer = req.user;
         const roleKey = viewer?.roleKey;
-        const sortByRaw = String(req.query.sort_by || "skor_tertinggi").trim();
-        const sortBy = VALID_SORTS.has(sortByRaw) ? sortByRaw : "skor_tertinggi";
+        const sortByRaw = String(req.query.sort_by || "tugas_terbanyak").trim();
+        const sortBy = VALID_SORTS.has(sortByRaw) ? sortByRaw : "tugas_terbanyak";
         const search = String(req.query.search || "").trim().toLowerCase();
         const startDate = isValidDateStr(req.query.start_date) ? req.query.start_date.trim() : null;
         const endDate = isValidDateStr(req.query.end_date) ? req.query.end_date.trim() : null;
@@ -241,66 +242,42 @@ async function getRankingTendik(req, res) {
             console.warn("Ranking Tendik - query presensi dilewati:", err.message);
         }
 
-        // 6. Hitung skor kinerja transparan untuk setiap Tendik
+        // 6. Agregasi total tugas & catatan disiplin tanpa rumus skor berbobot
         const computedList = Array.from(metricsMap.values()).map((m) => {
             m.tugas_terlambat = m.tugas_overdue + m.tugas_selesai_terlambat;
             m.total_catatan_disiplin =
                 m.tugas_terlambat + m.pelanggaran_fatal + m.presensi_terlambat;
-
-            const poinTepatWaktu = m.tugas_tepat_waktu * 10;
-            const poinSelesaiTerlambat = m.tugas_selesai_terlambat * 5;
-            const poinLogbook = m.logbook_disetujui * 2;
-            const penaltiOverdue = m.tugas_overdue * 5;
-            const penaltiFatal = m.pelanggaran_fatal * 15;
-            const penaltiPresensi = m.presensi_terlambat * 2;
-
-            const skorRaw =
-                poinTepatWaktu +
-                poinSelesaiTerlambat +
-                poinLogbook -
-                penaltiOverdue -
-                penaltiFatal -
-                penaltiPresensi;
-            const skorKinerja = Math.max(0, skorRaw);
+            const totalTugas = m.tugas_selesai + m.tugas_total_aktif;
 
             return {
                 ...m,
-                skor_kinerja: skorKinerja,
-                skor_breakdown: {
-                    poin_tepat_waktu: poinTepatWaktu,
-                    poin_selesai_terlambat: poinSelesaiTerlambat,
-                    poin_logbook: poinLogbook,
-                    penalti_overdue: penaltiOverdue,
-                    penalti_fatal: penaltiFatal,
-                    penalti_presensi: penaltiPresensi,
-                    skor_raw: skorRaw,
-                    skor_akhir: skorKinerja,
-                },
+                total_tugas: totalTugas,
             };
         });
 
-        // 7. Tentukan peringkat asli (original_rank) berdasarkan skor_tertinggi + tie-breaker
-        const rankedByScore = [...computedList].sort((a, b) => {
-            if (b.skor_kinerja !== a.skor_kinerja) return b.skor_kinerja - a.skor_kinerja;
-            if (a.pelanggaran_fatal !== b.pelanggaran_fatal) {
-                return a.pelanggaran_fatal - b.pelanggaran_fatal;
-            }
+        // 7. Tentukan urutan dasar (original_rank) berdasarkan tugas selesai terbanyak
+        const rankedByTasks = [...computedList].sort((a, b) => {
+            if (b.tugas_selesai !== a.tugas_selesai) return b.tugas_selesai - a.tugas_selesai;
             if (b.tugas_tepat_waktu !== a.tugas_tepat_waktu) {
                 return b.tugas_tepat_waktu - a.tugas_tepat_waktu;
+            }
+            if (b.total_tugas !== a.total_tugas) return b.total_tugas - a.total_tugas;
+            if (a.pelanggaran_fatal !== b.pelanggaran_fatal) {
+                return a.pelanggaran_fatal - b.pelanggaran_fatal;
             }
             return a.nama.localeCompare(b.nama, "id");
         });
 
-        rankedByScore.forEach((item, idx) => {
+        rankedByTasks.forEach((item, idx) => {
             item.original_rank = idx + 1;
-            item.is_top_performer = idx === 0;
-            item.is_top_3 = idx < 3;
+            item.is_top_performer = idx === 0 && item.tugas_selesai > 0;
+            item.is_top_3 = idx < 3 && item.tugas_selesai > 0;
         });
 
         // 8. Terapkan filter pencarian nama/jabatan/kasi jika ada
-        let filtered = rankedByScore;
+        let filtered = rankedByTasks;
         if (search) {
-            filtered = rankedByScore.filter((item) =>
+            filtered = rankedByTasks.filter((item) =>
                 [item.nama, item.nama_jabatan, item.nama_kasi, item.jabatan_kasi, item.nama_unit]
                     .filter(Boolean)
                     .some((field) => String(field).toLowerCase().includes(search))
@@ -309,30 +286,29 @@ async function getRankingTendik(req, res) {
 
         // 9. Terapkan pengurutan sesuai pilihan user (sort_by)
         const sorted = [...filtered].sort((a, b) => {
-            if (sortBy === "skor_terendah") {
-                if (a.skor_kinerja !== b.skor_kinerja) return a.skor_kinerja - b.skor_kinerja;
-                if (b.pelanggaran_fatal !== a.pelanggaran_fatal) {
-                    return b.pelanggaran_fatal - a.pelanggaran_fatal;
-                }
-                if (a.tugas_tepat_waktu !== b.tugas_tepat_waktu) {
-                    return a.tugas_tepat_waktu - b.tugas_tepat_waktu;
-                }
-                return a.nama.localeCompare(b.nama, "id");
-            }
-            if (sortBy === "tugas_terbanyak") {
-                if (b.tugas_selesai !== a.tugas_selesai) return b.tugas_selesai - a.tugas_selesai;
-                if (b.tugas_tepat_waktu !== a.tugas_tepat_waktu) {
-                    return b.tugas_tepat_waktu - a.tugas_tepat_waktu;
-                }
-                if (b.skor_kinerja !== a.skor_kinerja) return b.skor_kinerja - a.skor_kinerja;
-                return a.nama.localeCompare(b.nama, "id");
-            }
             if (sortBy === "tugas_tersedikit") {
                 if (a.tugas_selesai !== b.tugas_selesai) return a.tugas_selesai - b.tugas_selesai;
-                if (a.skor_kinerja !== b.skor_kinerja) return a.skor_kinerja - b.skor_kinerja;
+                if (a.total_tugas !== b.total_tugas) return a.total_tugas - b.total_tugas;
                 return a.nama.localeCompare(b.nama, "id");
             }
-            // default: skor_tertinggi
+            if (sortBy === "total_tugas_terbanyak") {
+                if (b.total_tugas !== a.total_tugas) return b.total_tugas - a.total_tugas;
+                if (b.tugas_selesai !== a.tugas_selesai) return b.tugas_selesai - a.tugas_selesai;
+                return a.nama.localeCompare(b.nama, "id");
+            }
+            if (sortBy === "total_tugas_tersedikit") {
+                if (a.total_tugas !== b.total_tugas) return a.total_tugas - b.total_tugas;
+                if (a.tugas_selesai !== b.tugas_selesai) return a.tugas_selesai - b.tugas_selesai;
+                return a.nama.localeCompare(b.nama, "id");
+            }
+            if (sortBy === "logbook_terbanyak") {
+                if (b.logbook_disetujui !== a.logbook_disetujui) {
+                    return b.logbook_disetujui - a.logbook_disetujui;
+                }
+                if (b.tugas_selesai !== a.tugas_selesai) return b.tugas_selesai - a.tugas_selesai;
+                return a.nama.localeCompare(b.nama, "id");
+            }
+            // default: tugas_terbanyak
             return a.original_rank - b.original_rank;
         });
 
@@ -342,14 +318,14 @@ async function getRankingTendik(req, res) {
         }));
 
         // 10. Ringkasan kartu highlight
-        const topPerformerObj = rankedByScore[0]
+        const topPerformerObj = rankedByTasks[0]
             ? {
-                  id_pengguna: rankedByScore[0].id_pengguna,
-                  nama: rankedByScore[0].nama,
-                  nama_jabatan: rankedByScore[0].nama_jabatan,
-                  nama_kasi: rankedByScore[0].nama_kasi,
-                  skor_kinerja: rankedByScore[0].skor_kinerja,
-                  tugas_selesai: rankedByScore[0].tugas_selesai,
+                  id_pengguna: rankedByTasks[0].id_pengguna,
+                  nama: rankedByTasks[0].nama,
+                  nama_jabatan: rankedByTasks[0].nama_jabatan,
+                  nama_kasi: rankedByTasks[0].nama_kasi,
+                  tugas_selesai: rankedByTasks[0].tugas_selesai,
+                  total_tugas: rankedByTasks[0].total_tugas,
               }
             : null;
 

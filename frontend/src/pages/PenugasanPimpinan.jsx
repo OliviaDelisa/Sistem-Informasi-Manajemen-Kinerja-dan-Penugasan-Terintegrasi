@@ -6,7 +6,6 @@ import DelegationActionButton from '../components/DelegationActionButton';
 import CancelAssignmentModal from '../components/CancelAssignmentModal';
 import AssignmentDetailModal from '../components/AssignmentDetailModal';
 import AttachmentButton from '../components/AttachmentButton';
-import ReassignModal from '../components/ReassignModal';
 import { getPriorityMeta, normalizePriorityKey, PRIORITY_OPTIONS } from '../components/priorityConfig';
 import {
   canUserDelegate,
@@ -21,7 +20,6 @@ import {
   updatePenugasanApi,
   cancelPenugasanApi,
   delegatePenugasanApi,
-  reassignPenugasanApi,
   fetchNotifikasi,
   markNotifikasiReadApi,
 } from '../services/penugasanApi';
@@ -85,7 +83,6 @@ export default function PenugasanPimpinan({
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editItem, setEditItem] = useState(null);
   const [delegateItem, setDelegateItem] = useState(null);
-  const [reassignItem, setReassignItem] = useState(null);
   const [cancelItem, setCancelItem] = useState(null);
   const [detailModalId, setDetailModalId] = useState(null);
 
@@ -180,8 +177,8 @@ export default function PenugasanPimpinan({
     const uid = user?.id;
     if (!uid) throw new Error('Sesi pengguna tidak valid. Silakan login ulang.');
     if (editItem) {
-      await updatePenugasanApi(editItem.id_penugasan, payload, uid);
-      setBanner(`Penugasan #PN-${String(editItem.id_penugasan).padStart(3, '0')} diperbarui.`);
+      const res = await updatePenugasanApi(editItem.id_penugasan, payload, uid);
+      setBanner(res?.message || `Penugasan #PN-${String(editItem.id_penugasan).padStart(3, '0')} diperbarui.`);
     } else {
       await createPenugasanApi(payload, uid);
       setBanner('Penugasan baru berhasil dibuat.');
@@ -194,14 +191,6 @@ export default function PenugasanPimpinan({
     if (!uid) throw new Error('Sesi pengguna tidak valid. Silakan login ulang.');
     await delegatePenugasanApi(idPenugasan, payload, uid);
     setBanner(`Penugasan #PN-${String(idPenugasan).padStart(3, '0')} didelegasikan.`);
-    await loadData();
-  };
-
-  const handleReassign = async (idPenugasan, payload) => {
-    const uid = user?.id;
-    if (!uid) throw new Error('Sesi pengguna tidak valid. Silakan login ulang.');
-    const res = await reassignPenugasanApi(idPenugasan, payload, uid);
-    setBanner(res.message || `Pelaksana penugasan #PN-${String(idPenugasan).padStart(3, '0')} berhasil dialihkan.`);
     await loadData();
   };
 
@@ -486,39 +475,28 @@ export default function PenugasanPimpinan({
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
+                              onClick={() => setDetailModalId(t.id_penugasan)}
+                              className="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-[#0F5132] hover:bg-emerald-100 text-[11px] font-bold cursor-pointer"
+                            >
+                              Lihat Detail
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => {
                                 setEditItem(t);
                                 setIsCreateOpen(true);
                               }}
+                              title="Ubah rincian atau alihkan pelaksana ke bawahan langsung"
                               className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-[11px] font-semibold cursor-pointer"
                             >
                               Ubah
                             </button>
-                            {/* FR-04 (#42): Pada tampilan Dekan, tombol Delegasikan diganti Lihat Detail berisi rincian aktivitas progress */}
-                            {isDekan ? (
-                              <button
-                                type="button"
-                                onClick={() => setDetailModalId(t.id_penugasan)}
-                                className="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-[#0F5132] hover:bg-emerald-100 text-[11px] font-bold cursor-pointer"
-                              >
-                                Lihat Detail
-                              </button>
-                            ) : (
-                              canDelegate && (
-                                <DelegationActionButton
-                                  task={t}
-                                  onClick={() => setDelegateItem(t)}
-                                />
-                              )
+                            {!isDekan && canDelegate && (
+                              <DelegationActionButton
+                                task={t}
+                                onClick={() => setDelegateItem(t)}
+                              />
                             )}
-                            <button
-                              type="button"
-                              onClick={() => setReassignItem(t)}
-                              title="Alihkan / Ganti Pelaksana (Salah Pilih atau Alih Tugas Tengah Jalan)"
-                              className="px-2.5 py-1.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 text-[11px] font-bold cursor-pointer"
-                            >
-                              Alihkan
-                            </button>
                             <button
                               type="button"
                               onClick={() => setCancelItem(t)}
@@ -530,11 +508,7 @@ export default function PenugasanPimpinan({
                         ) : (
                           <button
                             type="button"
-                            onClick={() =>
-                              isDekan
-                                ? setDetailModalId(t.id_penugasan)
-                                : onOpenRiwayatDetail && onOpenRiwayatDetail(t.id_penugasan)
-                            }
+                            onClick={() => setDetailModalId(t.id_penugasan)}
                             className="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-[#0F5132] hover:bg-emerald-100 text-[11px] font-bold cursor-pointer"
                           >
                             Lihat Detail
@@ -583,15 +557,6 @@ export default function PenugasanPimpinan({
         onClose={() => setDetailModalId(null)}
         assignmentId={detailModalId}
         userId={user?.id}
-      />
-
-      <ReassignModal
-        isOpen={Boolean(reassignItem)}
-        onClose={() => setReassignItem(null)}
-        task={reassignItem}
-        currentUser={user}
-        subordinates={allowedSubordinates}
-        onSubmit={handleReassign}
       />
     </main>
   );

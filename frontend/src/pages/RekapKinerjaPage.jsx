@@ -318,13 +318,6 @@ export default function RekapKinerjaPage({ user }) {
           </div>
         )}
 
-        <button
-          type="button"
-          onClick={loadRekap}
-          className="h-9 px-3.5 rounded-xl bg-gradient-to-b from-[#115e36] to-[#0b4627] hover:from-[#157041] hover:to-[#0e5430] text-white text-[11.5px] font-semibold cursor-pointer transition-all"
-        >
-          Terapkan
-        </button>
       </div>
 
       {error && (

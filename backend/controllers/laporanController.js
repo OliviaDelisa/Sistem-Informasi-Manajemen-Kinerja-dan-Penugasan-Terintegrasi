@@ -1,8 +1,13 @@
+const fs = require("fs");
+const path = require("path");
 const PDFDocument = require("pdfkit");
 const ExcelJS = require("exceljs");
 const db = require("../config/database");
 const { collectRecursiveSubordinates, getScopedEmployees, parseAndValidatePeriod } = require("../services/rbacScopeService");
 const { catatAudit } = require("../services/auditService");
+
+const LOGO_UNAND_PATH = path.resolve(__dirname, "..", "..", "image", "Logo_Unand_PTNBH.png");
+const LOGO_FTI_PATH = path.resolve(__dirname, "..", "..", "image", "logo fti.jpg");
 
 const ALLOWED_SCOPES_BY_ROLE = {
     dekan: ["fakultas", "unit", "pribadi"],
@@ -37,6 +42,17 @@ function formatDateTimeId(val) {
         day: "2-digit",
         hour: "2-digit",
         minute: "2-digit",
+    });
+}
+
+function formatTanggalFormalId(val) {
+    const d = val ? new Date(val) : new Date();
+    if (Number.isNaN(d.getTime())) return "-";
+    return d.toLocaleDateString("id-ID", {
+        timeZone: "Asia/Jakarta",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
     });
 }
 
@@ -336,6 +352,9 @@ async function unduhLaporan(req, res) {
 
         const metadata = {
             pencetak: `${actor.nama} (${actor.nama_jabatan})`,
+            namaPencetak: actor.nama || "-",
+            jabatanPencetak: actor.nama_jabatan || actor.nama_role || "-",
+            nipPencetak: actor.nip || null,
             lingkup: [
                 effectiveScope[0].toUpperCase() + effectiveScope.slice(1),
                 section?.label,
@@ -344,6 +363,7 @@ async function unduhLaporan(req, res) {
             ].filter(Boolean).join(" / "),
             periode: period.periodeLabel,
             waktuCetak: formatDateTimeId(new Date()),
+            tanggalCetakFormal: formatTanggalFormalId(new Date()),
             totalPegawai: targetEmployees.length,
         };
 
@@ -499,16 +519,20 @@ async function streamPdfReport(res, filename, metadata, tasks, logbooks, presens
     const margin = 42;
     const doc = new PDFDocument({
         size: "A4",
-        margins: { top: margin, bottom: 49, left: margin, right: margin },
+        margins: { top: margin, bottom: 52, left: margin, right: margin },
         bufferPages: true,
-        info: { Title: "Laporan Kinerja dan Logbook", Author: "FTI Universitas Andalas" },
+        info: {
+            Title: "Laporan Kinerja dan Logbook Pegawai - FTI Universitas Andalas",
+            Author: "Fakultas Teknologi Informasi Universitas Andalas",
+        },
     });
     doc.pipe(res);
 
     const width = doc.page.width - 2 * margin;
-    const ink = "#20252B";
+    const ink = "#111827";
     const muted = "#4B5563";
-    const hairline = "#CFD4DA";
+    const brandGreen = "#0B4F3A";
+    const hairline = "#CBD5E1";
     const text = (value, x, y, options = {}) => doc.text(value, x, y, { width, ...options });
     const bodyStyle = () => doc.font("Helvetica").fontSize(9).fillColor(ink);
     const line = (y) => doc.moveTo(margin, y).lineTo(margin + width, y).strokeColor(hairline).lineWidth(0.5).stroke();
@@ -516,36 +540,145 @@ async function streamPdfReport(res, filename, metadata, tasks, logbooks, presens
     const lineGap = 1;
     const pad = 6;
 
-    doc.font("Helvetica-Bold").fontSize(10).fillColor(muted);
-    text("FAKULTAS TEKNOLOGI INFORMASI | UNIVERSITAS ANDALAS", margin, doc.y);
-    doc.moveDown(0.65).fontSize(21).fillColor(ink);
-    text("Laporan Kinerja dan Logbook", margin, doc.y);
-    doc.moveDown(0.55);
-    line(doc.y);
-    doc.y += 9;
+    // ─── KOP SURAT RESMI (Logo Unand Kiri | Identitas FTI Tengah | Logo FTI Kanan) ───
+    const headerTop = margin;
+    const logoSize = 54;
+    const sideGap = 10;
 
-    const infoRows = [
-        ["Periode", metadata.periode],
-        ["Lingkup", metadata.lingkup],
-        ["Dicetak oleh", metadata.pencetak],
-        ["Waktu cetak", metadata.waktuCetak],
-    ];
-    for (const [label, value] of infoRows) {
-        const y = doc.y;
-        doc.font("Helvetica-Bold").fontSize(9).fillColor(ink);
-        text(label, margin, y, { width: 82 });
-        bodyStyle();
-        text(value, margin + 86, y, { width: width - 86 });
-        doc.y += 3;
+    if (fs.existsSync(LOGO_UNAND_PATH)) {
+        try {
+            doc.image(LOGO_UNAND_PATH, margin, headerTop + 2, {
+                fit: [logoSize, logoSize],
+                align: "center",
+                valign: "center",
+            });
+        } catch (err) {
+            console.warn("[laporanController] Gagal memuat Logo Unand:", err.message);
+        }
     }
 
-    bodyStyle().fillColor(muted);
-    doc.y += 3;
-    text(
-        metadata.totalPegawai + " pegawai | " + tasks.length + " penugasan | " + logbooks.length + " logbook | " + presensi.length + " sesi presensi",
-        margin, doc.y,
-    );
-    doc.y += 12;
+    if (fs.existsSync(LOGO_FTI_PATH)) {
+        try {
+            doc.image(LOGO_FTI_PATH, margin + width - logoSize, headerTop + 2, {
+                fit: [logoSize, logoSize],
+                align: "center",
+                valign: "center",
+            });
+        } catch (err) {
+            console.warn("[laporanController] Gagal memuat Logo FTI:", err.message);
+        }
+    }
+
+    const centerX = margin + logoSize + sideGap;
+    const centerWidth = width - (logoSize + sideGap) * 2;
+    let kopY = headerTop;
+
+    doc.font("Helvetica").fontSize(8.5).fillColor("#1F2937");
+    doc.text("KEMENTERIAN PENDIDIKAN TINGGI, SAINS, DAN TEKNOLOGI", centerX, kopY, {
+        width: centerWidth,
+        align: "center",
+    });
+    kopY = doc.y + 1;
+
+    doc.font("Helvetica-Bold").fontSize(12).fillColor(ink);
+    doc.text("UNIVERSITAS ANDALAS", centerX, kopY, {
+        width: centerWidth,
+        align: "center",
+    });
+    kopY = doc.y + 1;
+
+    doc.font("Helvetica-Bold").fontSize(12.5).fillColor(brandGreen);
+    doc.text("FAKULTAS TEKNOLOGI INFORMASI", centerX, kopY, {
+        width: centerWidth,
+        align: "center",
+    });
+    kopY = doc.y + 2;
+
+    doc.font("Helvetica").fontSize(7.5).fillColor(muted);
+    doc.text("Kampus Universitas Andalas Limau Manis, Padang 25163", centerX, kopY, {
+        width: centerWidth,
+        align: "center",
+    });
+    kopY = doc.y + 0.5;
+    doc.text("Laman: https://fti.unand.ac.id  •  Surel: fti@unand.ac.id", centerX, kopY, {
+        width: centerWidth,
+        align: "center",
+    });
+
+    // Garis ganda pemisah Kop Surat (tebal + tipis)
+    const ruleY = Math.max(headerTop + logoSize + 8, doc.y + 7);
+    doc.moveTo(margin, ruleY).lineTo(margin + width, ruleY).strokeColor(ink).lineWidth(1.8).stroke();
+    doc.moveTo(margin, ruleY + 3).lineTo(margin + width, ruleY + 3).strokeColor(ink).lineWidth(0.6).stroke();
+
+    // ─── JUDUL LAPORAN FORMAL ───
+    doc.y = ruleY + 14;
+    doc.font("Helvetica-Bold").fontSize(13).fillColor(ink);
+    text("LAPORAN KINERJA DAN LOGBOOK PEGAWAI", margin, doc.y, { align: "center" });
+    doc.font("Helvetica").fontSize(9.5).fillColor(muted);
+    text("Periode: " + metadata.periode, margin, doc.y + 2, { align: "center" });
+    doc.y += 10;
+
+    // ─── BLOK METADATA RESMI ───
+    const infoRows = [
+        ["Lingkup Laporan", metadata.lingkup],
+        ["Periode", metadata.periode],
+        ["Dicetak Oleh", metadata.pencetak],
+        ["Waktu Cetak", metadata.waktuCetak + " WIB"],
+    ];
+    const metaStartY = doc.y;
+    const metaPadX = 10;
+    const metaPadY = 7;
+    const metaLabelW = 92;
+    const metaValW = width - metaPadX * 2 - metaLabelW - 10;
+
+    let calcMetaH = metaPadY * 2;
+    doc.font("Helvetica").fontSize(9);
+    for (const [, value] of infoRows) {
+        const h = Math.max(12, doc.heightOfString(String(value ?? "-"), { width: metaValW }));
+        calcMetaH += h + 3;
+    }
+
+    doc.save();
+    doc.roundedRect(margin, metaStartY, width, calcMetaH, 4).fillAndStroke("#F8FAFC", hairline);
+    doc.restore();
+
+    let curMetaY = metaStartY + metaPadY;
+    for (const [label, value] of infoRows) {
+        doc.font("Helvetica-Bold").fontSize(8.5).fillColor("#334155");
+        doc.text(label, margin + metaPadX, curMetaY, { width: metaLabelW });
+        doc.text(":", margin + metaPadX + metaLabelW, curMetaY, { width: 8 });
+        doc.font("Helvetica").fontSize(8.5).fillColor(ink);
+        const valText = String(value ?? "-");
+        doc.text(valText, margin + metaPadX + metaLabelW + 10, curMetaY, { width: metaValW });
+        const rowH = Math.max(12, doc.heightOfString(valText, { width: metaValW }));
+        curMetaY += rowH + 3;
+    }
+
+    // ─── RINGKASAN STATISTIK 4 KOLOM ───
+    const summaryY = metaStartY + calcMetaH + 8;
+    const summaryH = 34;
+    const stats = [
+        { label: "Pegawai Tercakup", value: String(metadata.totalPegawai) },
+        { label: "Penugasan", value: String(tasks.length) },
+        { label: "Entri Logbook", value: String(logbooks.length) },
+        { label: "Sesi Presensi", value: String(presensi.length) },
+    ];
+    const statW = width / stats.length;
+    doc.save();
+    doc.roundedRect(margin, summaryY, width, summaryH, 4).fillAndStroke("#F0FDF4", "#BBF7D0");
+    doc.restore();
+    stats.forEach((item, idx) => {
+        const sx = margin + idx * statW;
+        if (idx > 0) {
+            doc.moveTo(sx, summaryY + 6).lineTo(sx, summaryY + summaryH - 6).strokeColor("#BBF7D0").lineWidth(0.6).stroke();
+        }
+        doc.font("Helvetica-Bold").fontSize(11).fillColor(brandGreen);
+        doc.text(item.value, sx, summaryY + 5, { width: statW, align: "center" });
+        doc.font("Helvetica").fontSize(7.5).fillColor("#374151");
+        doc.text(item.label, sx, summaryY + 20, { width: statW, align: "center" });
+    });
+
+    doc.y = summaryY + summaryH + 14;
 
     const cellOptions = (columnWidth, align) => ({ width: columnWidth - 2 * pad, align, lineGap });
     const cellHeight = (value, columnWidth, align) => doc.heightOfString(value, cellOptions(columnWidth, align));
@@ -570,7 +703,7 @@ async function streamPdfReport(res, filename, metadata, tasks, logbooks, presens
         const drawGrid = (y, height, topBorder = false) => {
             const bottom = y + height;
             const right = margin + width;
-            doc.strokeColor("#000000").lineWidth(0.5);
+            doc.strokeColor("#334155").lineWidth(0.5);
             if (topBorder) doc.moveTo(margin, y).lineTo(right, y);
             doc.moveTo(margin, bottom).lineTo(right, bottom);
             let x = margin;
@@ -581,13 +714,16 @@ async function streamPdfReport(res, filename, metadata, tasks, logbooks, presens
             doc.moveTo(right, y).lineTo(right, bottom).stroke();
         };
         const writeHeading = (continued) => {
-            doc.font("Helvetica-Bold").fontSize(11).fillColor(ink);
+            doc.font("Helvetica-Bold").fontSize(10.5).fillColor(brandGreen);
             text(continued ? title + " (lanjutan)" : title, margin, doc.y);
-            doc.y += 6;
+            doc.y += 5;
             if (!rows.length) return;
             const y = doc.y;
+            doc.save();
+            doc.rect(margin, y, width, headerHeight).fill("#F1F5F9");
+            doc.restore();
             drawGrid(y, headerHeight, true);
-            doc.font("Helvetica-Bold").fontSize(9).fillColor(ink);
+            doc.font("Helvetica-Bold").fontSize(8.5).fillColor(ink);
             let x = margin;
             labels.forEach((label, index) => {
                 text(label, x + pad, y + pad, cellOptions(columns[index], alignment[index]));
@@ -669,6 +805,42 @@ async function streamPdfReport(res, filename, metadata, tasks, logbooks, presens
         ]),
     );
 
+    // ─── BLOK PENGESAHAN / TANDA TANGAN RESMI ───
+    if (pageBottom() - doc.y < 120) {
+        doc.addPage();
+    }
+    const sigWidth = 220;
+    const sigX = margin + width - sigWidth;
+    let sigY = doc.y + 8;
+
+    doc.font("Helvetica").fontSize(9).fillColor(ink);
+    doc.text("Padang, " + (metadata.tanggalCetakFormal || formatTanggalFormalId(new Date())), sigX, sigY, {
+        width: sigWidth,
+        align: "left",
+    });
+    sigY = doc.y + 2;
+    doc.text((metadata.jabatanPencetak || "Pimpinan / Pencetak") + ",", sigX, sigY, {
+        width: sigWidth,
+        align: "left",
+    });
+
+    // Ruang tanda tangan
+    sigY = doc.y + 44;
+    doc.font("Helvetica-Bold").fontSize(9.5).fillColor(ink);
+    doc.text(metadata.namaPencetak || metadata.pencetak || "-", sigX, sigY, {
+        width: sigWidth,
+        align: "left",
+        underline: true,
+    });
+    if (metadata.nipPencetak) {
+        doc.font("Helvetica").fontSize(8.5).fillColor(muted);
+        doc.text("NIP. " + metadata.nipPencetak, sigX, doc.y + 2, {
+            width: sigWidth,
+            align: "left",
+        });
+    }
+
+    // ─── FOOTER HALAMAN RESMI ───
     const pages = doc.bufferedPageRange();
     for (let page = pages.start; page < pages.start + pages.count; page += 1) {
         doc.switchToPage(page);
@@ -676,7 +848,7 @@ async function streamPdfReport(res, filename, metadata, tasks, logbooks, presens
         doc.page.margins.bottom = 0;
         line(doc.page.height - 38);
         doc.font("Helvetica").fontSize(8).fillColor(muted);
-        text("SIM-KP FTI Universitas Andalas", margin, doc.page.height - 30);
+        text("Dokumen Resmi — SIM-KP FTI Universitas Andalas", margin, doc.page.height - 30);
         text("Halaman " + (page - pages.start + 1) + " dari " + pages.count, margin, doc.page.height - 30, { align: "right" });
         doc.page.margins.bottom = bottomMargin;
     }

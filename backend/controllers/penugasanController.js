@@ -830,6 +830,7 @@ async function updatePenugasan(req, res) {
     const prioritas = normalizePriority(rawPriority);
     const konsideran = req.body.konsideran !== undefined ? (String(req.body.konsideran || "").trim() || null) : undefined;
     const tenggat = req.body.tenggat;
+    const alasan_pengalihan = String(req.body.alasan_pengalihan ?? req.body.reason ?? "").trim();
 
     if (!id_penugasan || !id_penerima || !deskripsi || !prioritas || !tenggat) {
         return res.status(400).json({ message: "Seluruh field perubahan penugasan wajib diisi." });
@@ -844,7 +845,7 @@ async function updatePenugasan(req, res) {
         await connection.beginTransaction();
 
         const [[existing]] = await connection.execute(
-            "SELECT * FROM penugasan WHERE id_penugasan = ? LIMIT 1",
+            "SELECT * FROM penugasan WHERE id_penugasan = ? LIMIT 1 FOR UPDATE",
             [id_penugasan]
         );
         if (!existing) {
@@ -864,17 +865,38 @@ async function updatePenugasan(req, res) {
         }
 
         const receiver = await getUserInfo(connection, id_penerima);
-        const hierarchyCheck = validateStrictOneLevelDown(giver, receiver, "penugasan");
-        if (!hierarchyCheck.valid) {
+        if (!receiver) {
             await connection.rollback();
-            return res.status(hierarchyCheck.status).json({
-                message: hierarchyCheck.message
-            });
+            return res.status(400).json({ message: "Penerima penugasan tidak ditemukan." });
         }
 
-        // Jika tugas sebelumnya berstatus Ditolak dan diubah/dialihkan ke penerima baru, kembalikan status menjadi Ditugaskan
+        // Validasi ketat: hanya boleh ke bawahan langsung 1 level di bawah (atau sesama Kasi aktif khusus tugas bypass)
+        if (existing.is_bypass) {
+            if (receiver.nama_role !== "Kasi") {
+                await connection.rollback();
+                return res.status(403).json({
+                    message: "Pada penugasan bypass, penerima harus ber-role Kasi aktif."
+                });
+            }
+        } else {
+            const hierarchyCheck = validateStrictOneLevelDown(giver, receiver, "penugasan");
+            if (!hierarchyCheck.valid) {
+                await connection.rollback();
+                return res.status(hierarchyCheck.status).json({
+                    message: hierarchyCheck.message
+                });
+            }
+        }
+
+        const isAssigneeChanged = Number(id_penerima) !== Number(existing.id_penerima);
         const wasRejected = existing.status === "Ditolak";
-        if (wasRejected || Number(id_penerima) !== Number(existing.id_penerima)) {
+        if (isAssigneeChanged && !wasRejected && !alasan_pengalihan) {
+            await connection.rollback();
+            return res.status(400).json({
+                message: "Alasan pengalihan pelaksana wajib diisi saat mengganti penerima penugasan."
+            });
+        }
+        if (wasRejected || isAssigneeChanged) {
             const rejectedIds = await getRejectedUserIdsForTask(connection, id_penugasan);
             if (rejectedIds.includes(Number(id_penerima))) {
                 await connection.rollback();
@@ -883,7 +905,19 @@ async function updatePenugasan(req, res) {
                 });
             }
         }
-        const newStatus = wasRejected ? "Ditugaskan" : existing.status;
+
+        const progressAtTransfer = Number(existing.persen_progres || 0);
+        const newStatus = isAssigneeChanged
+            ? progressAtTransfer > 0
+                ? "Dikerjakan"
+                : existing.status === "Diterima"
+                  ? "Diterima"
+                  : "Ditugaskan"
+            : wasRejected
+              ? "Ditugaskan"
+              : existing.status;
+
+        const oldAssignee = isAssigneeChanged ? await getUserInfo(connection, existing.id_penerima) : null;
 
         await connection.execute(
             `UPDATE penugasan
@@ -894,10 +928,28 @@ async function updatePenugasan(req, res) {
                  tenggat = ?,
                  status = ?,
                  alasan_penolakan = CASE WHEN ? THEN NULL ELSE alasan_penolakan END,
-                 tgl_respons = CASE WHEN ? THEN NULL ELSE tgl_respons END
+                 tgl_respons = CASE WHEN ? THEN NULL ELSE tgl_respons END,
+                 deadline_reminder_sent = CASE WHEN ? THEN FALSE ELSE deadline_reminder_sent END
              WHERE id_penugasan = ?`,
-            [id_penerima, deskripsi, prioritas, konsideran ?? null, tenggat, newStatus, wasRejected, wasRejected, id_penugasan]
+            [
+                id_penerima,
+                deskripsi,
+                prioritas,
+                konsideran ?? null,
+                tenggat,
+                newStatus,
+                wasRejected || isAssigneeChanged,
+                wasRejected,
+                isAssigneeChanged,
+                id_penugasan,
+            ]
         );
+
+        const riwayatNote = isAssigneeChanged
+            ? `[REASSIGNED] Dialihkan dari ${oldAssignee?.nama || "Pelaksana Lama"} ke ${receiver.nama} (${receiver.nama_jabatan}) pada progress ${progressAtTransfer}%${alasan_pengalihan ? ` — Alasan: ${alasan_pengalihan}` : ""}`
+            : wasRejected
+              ? `Penugasan ditugaskan ulang kepada ${receiver.nama} (${receiver.nama_jabatan})`
+              : `Rincian penugasan diperbarui oleh ${giver.nama}`;
 
         await connection.execute(
             `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
@@ -907,18 +959,17 @@ async function updatePenugasan(req, res) {
                 actorId,
                 existing.status,
                 newStatus,
-                existing.persen_progres,
-                wasRejected
-                    ? `Penugasan dialihkan/ditugaskan ulang kepada ${receiver.nama} (${receiver.nama_jabatan})`
-                    : `Rincian penugasan diperbarui oleh ${giver.nama}`
+                progressAtTransfer,
+                riwayatNote
             ]
         );
 
         await connection.execute(
             `INSERT INTO audit_trail (id_pengguna, jenis_aktivitas, objek_diubah, id_objek, data_sebelum, data_sesudah, keterangan)
-             VALUES (?, 'UPDATE_PENUGASAN', 'PENUGASAN', ?, ?, ?, 'Mengubah data penugasan')`,
+             VALUES (?, ?, 'PENUGASAN', ?, ?, ?, ?)`,
             [
                 actorId,
+                isAssigneeChanged ? "REASSIGN_PENUGASAN" : "UPDATE_PENUGASAN",
                 id_penugasan,
                 JSON.stringify({
                     id_penerima: existing.id_penerima,
@@ -927,12 +978,47 @@ async function updatePenugasan(req, res) {
                     tenggat: existing.tenggat,
                     status: existing.status
                 }),
-                JSON.stringify({ id_penerima, deskripsi, prioritas, tenggat, status: newStatus })
+                JSON.stringify({
+                    id_penerima,
+                    deskripsi,
+                    prioritas,
+                    tenggat,
+                    status: newStatus,
+                    ...(isAssigneeChanged ? { alasan_pengalihan } : {}),
+                }),
+                isAssigneeChanged
+                    ? `Mengubah & mengalihkan penugasan #${id_penugasan} dari ${oldAssignee?.nama || "Pelaksana Lama"} ke ${receiver.nama}`
+                    : "Mengubah data penugasan"
             ]
         );
 
+        if (isAssigneeChanged) {
+            await createNotification(connection, {
+                id_penerima: existing.id_penerima,
+                id_pengirim: actorId,
+                id_penugasan,
+                jenis: "TUGAS_DIALIHKAN",
+                judul: `Penugasan #PN-${String(id_penugasan).padStart(3, "0")} Dialihkan`,
+                pesan: `Penugasan "${deskripsi}" telah dialihkan oleh ${giver.nama} kepada ${receiver.nama}.${alasan_pengalihan ? ` Alasan: ${alasan_pengalihan}` : ""}`,
+            });
+            await createNotification(connection, {
+                id_penerima: id_penerima,
+                id_pengirim: actorId,
+                id_penugasan,
+                jenis: "TUGAS_BARU",
+                judul: `Penugasan Alih Tugas #PN-${String(id_penugasan).padStart(3, "0")}`,
+                pesan: `${giver.nama} (${giver.nama_jabatan}) mengalihkan penugasan "${deskripsi}" kepada Anda (progres warisan ${progressAtTransfer}%).${alasan_pengalihan ? ` Alasan: ${alasan_pengalihan}` : ""}`,
+            });
+        }
+
         await connection.commit();
-        return res.json({ message: "Penugasan berhasil diperbarui.", status: newStatus });
+        return res.json({
+            message: isAssigneeChanged
+                ? `Penugasan berhasil diperbarui dan dialihkan ke ${receiver.nama} (progres ${progressAtTransfer}% dipertahankan).`
+                : "Penugasan berhasil diperbarui.",
+            status: newStatus,
+            reassigned: isAssigneeChanged,
+        });
     } catch (error) {
         await connection.rollback();
         console.error("Gagal mengubah penugasan:", error);
@@ -1442,6 +1528,7 @@ async function delegatePenugasan(req, res) {
 
         let childId;
         let isRedelegation = false;
+        const inheritedProgress = Math.max(0, Math.min(100, Number(targetTask.persen_progres || 0)));
 
         if (rejectedChild) {
             childId = Number(rejectedChild.id_penugasan);
@@ -1453,19 +1540,20 @@ async function delegatePenugasan(req, res) {
                      tenggat = ?,
                      alasan_delegasi = ?,
                      status = 'Ditugaskan',
-                     persen_progres = 0,
+                     persen_progres = ?,
                      alasan_penolakan = NULL,
                      tgl_respons = NULL
                  WHERE id_penugasan = ?`,
-                [id_penerima_delegasi, tenggat, alasan_delegasi, childId]
+                [id_penerima_delegasi, tenggat, alasan_delegasi, inheritedProgress, childId]
             );
 
             await connection.execute(
                 `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
-                 VALUES (?, ?, 'Ditolak', 'Ditugaskan', 0, ?, NOW())`,
+                 VALUES (?, ?, 'Ditolak', 'Ditugaskan', ?, ?, NOW())`,
                 [
                     childId,
                     actorId,
+                    inheritedProgress,
                     `Didelegasikan ulang oleh ${delegator.nama} (${delegator.nama_jabatan}) kepada ${targetSub.nama} (${targetSub.nama_jabatan}). Instruksi: ${alasan_delegasi}`
                 ]
             );
@@ -1473,7 +1561,7 @@ async function delegatePenugasan(req, res) {
             const [childRes] = await connection.execute(
                 `INSERT INTO penugasan
                     (id_pemberi, id_penerima, id_penugasan_asal, id_kepanitiaan, deskripsi, prioritas, tenggat, status, persen_progres, alasan_delegasi, tgl_penugasan)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, 'Ditugaskan', 0, ?, CURRENT_DATE)`,
+                 VALUES (?, ?, ?, ?, ?, ?, ?, 'Ditugaskan', ?, ?, CURRENT_DATE)`,
                 [
                     actorId,
                     id_penerima_delegasi,
@@ -1482,6 +1570,7 @@ async function delegatePenugasan(req, res) {
                     targetTask.deskripsi,
                     targetTask.prioritas,
                     tenggat,
+                    inheritedProgress,
                     alasan_delegasi
                 ]
             );
@@ -1489,10 +1578,11 @@ async function delegatePenugasan(req, res) {
 
             await connection.execute(
                 `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
-                 VALUES (?, ?, NULL, 'Ditugaskan', 0, ?, NOW())`,
+                 VALUES (?, ?, NULL, 'Ditugaskan', ?, ?, NOW())`,
                 [
                     childId,
                     actorId,
+                    inheritedProgress,
                     `Didelegasikan oleh ${delegator.nama} (${delegator.nama_jabatan}) kepada ${targetSub.nama} (${targetSub.nama_jabatan}) [Level ${hierarchyCheck.giverDef.level} → Level ${hierarchyCheck.receiverDef.level}]. Instruksi: ${alasan_delegasi}`
                 ]
             );
@@ -1768,6 +1858,50 @@ async function respondPenugasan(req, res) {
     }
 }
 
+const PROGRESS_PROOF_ALLOWED_MIME = new Map([
+    ["application/pdf", ".pdf"],
+    ["image/jpeg", ".jpg"],
+    ["image/jpg", ".jpg"],
+    ["image/png", ".png"],
+    ["application/msword", ".doc"],
+    ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".docx"],
+]);
+
+async function saveProgressProofFile(buktiPayload, idPenugasan) {
+    if (!buktiPayload?.berkasDataBase64 || !buktiPayload?.jenisBerkas) return null;
+    const mime = String(buktiPayload.jenisBerkas).toLowerCase().trim();
+    const ext = PROGRESS_PROOF_ALLOWED_MIME.get(mime);
+    if (!ext) {
+        const err = new Error("Format bukti progres harus berupa PDF, DOC, DOCX, JPG, atau PNG.");
+        err.statusCode = 400;
+        throw err;
+    }
+    const rawBase64 = String(buktiPayload.berkasDataBase64).replace(/^data:[^;]+;base64,/i, "");
+    const buffer = Buffer.from(rawBase64, "base64");
+    if (!buffer.length || buffer.length > 5 * 1024 * 1024) {
+        const err = new Error("Ukuran bukti progres maksimal 5 MB.");
+        err.statusCode = 400;
+        throw err;
+    }
+    const originalName = String(buktiPayload.berkasNama || `bukti-progres-${idPenugasan}${ext}`)
+        .replace(/[\r\n"]/g, "_")
+        .slice(0, 200);
+    const safeBase = path
+        .basename(originalName, path.extname(originalName))
+        .replace(/[^a-zA-Z0-9_-]/g, "_")
+        .slice(0, 40) || `progres-${idPenugasan}`;
+    const filename = `${Date.now()}-${idPenugasan}-${safeBase}${ext}`;
+    const dir = path.join(__dirname, "..", "uploads", "progres");
+    await fsPromises.mkdir(dir, { recursive: true });
+    const diskPath = path.join(dir, filename);
+    await fsPromises.writeFile(diskPath, buffer);
+    return {
+        buktiUrl: `/uploads/progres/${filename}`,
+        buktiNama: originalName,
+        diskPath,
+    };
+}
+
 /**
  * UC-08: PUT /api/penugasan/:id/progres (Memperbarui Status & Progres Pekerjaan + Auto Progress Roll-up ke Atasan)
  */
@@ -1800,6 +1934,7 @@ async function updateProgresPenugasan(req, res) {
 
     const connection = await db.getConnection();
     let syncedEvidencePath = null;
+    let savedProofFile = null;
     try {
         await connection.beginTransaction();
 
@@ -1824,7 +1959,16 @@ async function updateProgresPenugasan(req, res) {
             });
         }
 
-        // Guard: Jika tugas sudah didelegasikan ke bawahan dan delegasi masih aktif (menunggu/diterima/dikerjakan/selesai),
+        // Guard #15: Progres tidak boleh mundur dari persentase yang sudah tersimpan
+        const currentProgres = Number(task.persen_progres || 0);
+        if (persen_progres < currentProgres) {
+            await connection.rollback();
+            return res.status(400).json({
+                message: `Progres tidak dapat diturunkan dari ${currentProgres}% menjadi ${persen_progres}%.`
+            });
+        }
+
+        // Guard #16: Jika tugas sudah didelegasikan ke bawahan dan delegasi masih aktif (menunggu/diterima/dikerjakan/selesai),
         // atasan tidak perlu & tidak boleh mengisi progres manual karena progres otomatis tersinkronisasi dari bawahan.
         const [[activeChildDelegation]] = await connection.execute(
             `SELECT id_penugasan, status
@@ -1844,6 +1988,10 @@ async function updateProgresPenugasan(req, res) {
         const actorId = id_pengguna || task.id_penerima;
         const actor = await getUserInfo(connection, actorId);
         const actorLabel = actor ? `${actor.nama} (${actor.nama_jabatan})` : "Pelaksana";
+
+        if (buktiPayload) {
+            savedProofFile = await saveProgressProofFile(buktiPayload, id_penugasan);
+        }
 
         if (status === "Selesai") {
             await connection.execute(
@@ -1867,15 +2015,17 @@ async function updateProgresPenugasan(req, res) {
         }
 
         await connection.execute(
-            `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
-             VALUES (?, ?, ?, ?, ?, ?, NOW())`,
+            `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, bukti_url, bukti_nama, waktu_perubahan)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
             [
                 id_penugasan,
                 actorId,
                 task.status,
                 status,
                 persen_progres,
-                catatan_progres || `Pembaruan progres oleh ${actorLabel} ke ${persen_progres}% (${status})`
+                catatan_progres || `Pembaruan progres oleh ${actorLabel} ke ${persen_progres}% (${status})`,
+                savedProofFile?.buktiUrl || null,
+                savedProofFile?.buktiNama || null,
             ]
         );
 
@@ -1886,18 +2036,31 @@ async function updateProgresPenugasan(req, res) {
                 actorId,
                 id_penugasan,
                 JSON.stringify({ status: task.status, persen_progres: task.persen_progres }),
-                JSON.stringify({ status, persen_progres, catatan_progres }),
+                JSON.stringify({
+                    status,
+                    persen_progres,
+                    catatan_progres,
+                    bukti_nama: savedProofFile?.buktiNama || null,
+                }),
                 `Memperbarui progres penugasan #${id_penugasan} menjadi ${persen_progres}% (${status})`
             ]
         );
 
         let logbookSync = null;
-        if (status === "Selesai") {
+        if (persen_progres > 0) {
+            const logbookBukti =
+                buktiPayload &&
+                ["image/jpeg", "image/jpg", "image/png", "application/pdf"].includes(
+                    String(buktiPayload.jenisBerkas || "").toLowerCase()
+                )
+                    ? buktiPayload
+                    : null;
             logbookSync = await logbookModel.syncCompletedAssignmentToLogbook(connection, {
                 idPenugasan: id_penugasan,
                 idPengguna: actorId,
                 catatanProgres: catatan_progres,
-                bukti: buktiPayload,
+                bukti: logbookBukti,
+                persenProgres: persen_progres,
             });
             syncedEvidencePath = logbookSync?.savedImagePath || null;
         }
@@ -1959,6 +2122,7 @@ async function updateProgresPenugasan(req, res) {
     } catch (error) {
         await connection.rollback();
         if (syncedEvidencePath) await fsPromises.unlink(syncedEvidencePath).catch(() => {});
+        if (savedProofFile?.diskPath) await fsPromises.unlink(savedProofFile.diskPath).catch(() => {});
         console.error("Gagal memperbarui progres penugasan:", error);
         return res.status(error.statusCode || 500).json({ message: error.message || "Gagal memperbarui progres penugasan." });
     } finally {
@@ -2162,6 +2326,8 @@ async function getDetailRiwayatPenugasan(req, res) {
                 progress_value: Number(r.progres || 0),
                 status: r.status_baru,
                 notes: r.catatan || "",
+                bukti_url: r.bukti_url || null,
+                bukti_nama: r.bukti_nama || null,
                 actor_name: r.nama_pengguna,
                 actor_jabatan: r.nama_jabatan,
                 created_at: r.waktu_perubahan,
@@ -2362,6 +2528,95 @@ async function getPenugasanAttachment(req, res) {
     }
 }
 
+// GET /api/penugasan/riwayat/:idRiwayat/bukti (Preview / unduh bukti progres terautentikasi untuk semua lapisan)
+async function getRiwayatBukti(req, res) {
+    const id_riwayat = Number(req.params.idRiwayat);
+    const userId = Number(req.user?.id_pengguna || req.headers["x-user-id"] || req.query.userId);
+    if (!id_riwayat) {
+        return res.status(400).json({ message: "ID riwayat tidak valid." });
+    }
+
+    const connection = await db.getConnection();
+    try {
+        const user = await getUserInfo(connection, userId);
+        if (!user) {
+            return res.status(401).json({ message: "Sesi pengguna tidak valid." });
+        }
+
+        const [[row]] = await connection.execute(
+            `SELECT rp.id_riwayat, rp.id_penugasan, rp.bukti_url, rp.bukti_nama, pg.id_kepanitiaan
+             FROM riwayat_penugasan rp
+             INNER JOIN penugasan pg ON pg.id_penugasan = rp.id_penugasan
+             WHERE rp.id_riwayat = ?
+             LIMIT 1`,
+            [id_riwayat]
+        );
+        if (!row) {
+            return res.status(404).json({ message: "Riwayat progres tidak ditemukan." });
+        }
+
+        const userLevel = getHierarchyLevel(user);
+        let isAuthorized = userLevel === 1 || user.nama_role === "Superadmin";
+
+        if (!isAuthorized) {
+            const { chainIds } = await getChainTaskIds(connection, row.id_penugasan);
+            const placeholders = chainIds.map(() => "?").join(", ");
+            const [chainRows] = await connection.execute(
+                `SELECT id_pemberi, id_penerima FROM penugasan WHERE id_penugasan IN (${placeholders})`,
+                chainIds
+            );
+            isAuthorized = chainRows.some(
+                (r) =>
+                    Number(r.id_pemberi) === Number(user.id_pengguna) ||
+                    Number(r.id_penerima) === Number(user.id_pengguna)
+            );
+        }
+
+        if (!isAuthorized && row.id_kepanitiaan) {
+            const [[member]] = await connection.execute(
+                `SELECT id_anggota FROM anggota_kepanitiaan
+                 WHERE id_kepanitiaan = ? AND id_pengguna = ? AND status_respons <> 'ditolak'
+                 LIMIT 1`,
+                [row.id_kepanitiaan, user.id_pengguna]
+            );
+            if (member) isAuthorized = true;
+        }
+
+        if (!isAuthorized) {
+            return res.status(403).json({
+                message: "Anda tidak memiliki izin untuk mengakses bukti progres ini."
+            });
+        }
+
+        if (!row.bukti_url) {
+            return res.status(404).json({ message: "Entri progres ini tidak memiliki lampiran bukti." });
+        }
+
+        const uploadsRoot = path.resolve(__dirname, "..", "uploads");
+        const relativePath = String(row.bukti_url).replace(/^\/+/, "");
+        const resolvedPath = path.resolve(__dirname, "..", relativePath);
+        if (!resolvedPath.startsWith(uploadsRoot)) {
+            return res.status(400).json({ message: "Path bukti progres tidak valid." });
+        }
+        if (!fs.existsSync(resolvedPath)) {
+            return res.status(404).json({ message: "File bukti progres tidak ditemukan di server." });
+        }
+
+        const ext = path.extname(resolvedPath).toLowerCase();
+        const contentType = MIME_BY_EXT[ext] || "application/octet-stream";
+        const safeFilename = (row.bukti_nama || path.basename(resolvedPath)).replace(/[\r\n"]/g, "_");
+
+        res.setHeader("Content-Type", contentType);
+        res.setHeader("Content-Disposition", `inline; filename="${safeFilename}"`);
+        return res.sendFile(resolvedPath);
+    } catch (error) {
+        console.error("Gagal mengambil bukti progres:", error);
+        return res.status(500).json({ message: "Gagal mengambil bukti progres." });
+    } finally {
+        connection.release();
+    }
+}
+
 module.exports = {
     listBawahan,
     listCalonPenerima,
@@ -2376,6 +2631,7 @@ module.exports = {
     listRiwayatPenugasan,
     getDetailRiwayatPenugasan,
     getPenugasanAttachment,
+    getRiwayatBukti,
     listNotifikasi,
     markNotifikasiRead,
     markAllNotifikasiRead,
