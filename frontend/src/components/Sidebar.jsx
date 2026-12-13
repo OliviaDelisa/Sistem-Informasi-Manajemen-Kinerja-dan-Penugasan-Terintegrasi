@@ -1,5 +1,5 @@
 import Icon from './Icon'
-import logoApp from '../assets/logoapp.png'
+import logoApp from '../assets/logoapp.webp'
 
 export default function Sidebar({ role, collapsed, setCollapsed, activeMenu, setActiveMenu, onLogout, onClose }) {
   return (
