@@ -213,7 +213,24 @@ export async function createPenugasanApi(payload, userId = null) {
 
 export async function updatePenugasanApi(id, payload, userId = null) {
   const actorId = userId || payload?.id_pengguna;
-  const { id_pengguna: _ignored, ...safeBody } = payload || {};
+  const { id_pengguna: _ignored, attachment, ...safeBody } = payload || {};
+
+  if (attachment instanceof File) {
+    const formData = new FormData();
+    Object.entries(safeBody).forEach(([key, val]) => {
+      if (val !== undefined && val !== null) {
+        formData.append(key, String(val));
+      }
+    });
+    formData.append('attachment', attachment);
+    const res = await fetch(`${API_BASE_URL}/penugasan/${id}`, {
+      method: "PUT",
+      headers: buildHeaders(actorId, false),
+      body: formData
+    });
+    return parseResponse(res, "Gagal mengubah penugasan.");
+  }
+
   const res = await fetch(`${API_BASE_URL}/penugasan/${id}`, {
     method: "PUT",
     headers: buildHeaders(actorId, true),

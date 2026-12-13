@@ -80,7 +80,7 @@ router.get("/penugasan", authenticate, penugasanController.listPenugasan);
 router.get("/penugasan/keluar", authenticate, penugasanController.listPenugasan);
 router.get("/penugasan/masuk", authenticate, penugasanController.listPenugasan);
 router.post("/penugasan", authenticate, optionalAttachmentUpload, penugasanController.createPenugasan);
-router.put("/penugasan/:id", authenticate, penugasanController.updatePenugasan);
+router.put("/penugasan/:id", authenticate, optionalAttachmentUpload, penugasanController.updatePenugasan);
 router.patch("/penugasan/:id/reassign", authenticate, penugasanController.reassignPenugasan);
 router.patch("/penugasan/:id/transfer", authenticate, penugasanController.reassignPenugasan);
 router.patch("/penugasan/:id/batal", authenticate, penugasanController.cancelPenugasan);

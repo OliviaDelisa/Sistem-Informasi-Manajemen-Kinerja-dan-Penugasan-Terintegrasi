@@ -270,6 +270,9 @@ async function migrateLegacySchema(connection) {
         if (!(await exists(connection, "penugasan", "attachment_name"))) {
             await connection.query("ALTER TABLE penugasan ADD COLUMN attachment_name VARCHAR(255) NULL");
         }
+        if (!(await exists(connection, "penugasan", "attachment_data"))) {
+            await connection.query("ALTER TABLE penugasan ADD COLUMN attachment_data MEDIUMBLOB NULL");
+        }
         if (!(await exists(connection, "penugasan", "rincian_tugas"))) {
             await connection.query("ALTER TABLE penugasan ADD COLUMN rincian_tugas JSON NULL");
         }
@@ -328,6 +331,9 @@ async function migrateLegacySchema(connection) {
         if (!(await exists(connection, "bukti_logbook", "ukuran_berkas"))) {
             await connection.query("ALTER TABLE bukti_logbook ADD COLUMN ukuran_berkas VARCHAR(50) NULL AFTER jenis_berkas");
         }
+        if (!(await exists(connection, "bukti_logbook", "data_berkas"))) {
+            await connection.query("ALTER TABLE bukti_logbook ADD COLUMN data_berkas MEDIUMBLOB NULL AFTER lokasi_berkas");
+        }
         await connection.query("ALTER TABLE bukti_logbook MODIFY COLUMN jenis_berkas VARCHAR(120) NOT NULL");
     }
 
@@ -337,6 +343,9 @@ async function migrateLegacySchema(connection) {
         }
         if (!(await exists(connection, "riwayat_penugasan", "bukti_nama"))) {
             await connection.query("ALTER TABLE riwayat_penugasan ADD COLUMN bukti_nama VARCHAR(255) NULL AFTER bukti_url");
+        }
+        if (!(await exists(connection, "riwayat_penugasan", "bukti_data"))) {
+            await connection.query("ALTER TABLE riwayat_penugasan ADD COLUMN bukti_data MEDIUMBLOB NULL AFTER bukti_nama");
         }
     }
 
@@ -373,6 +382,9 @@ async function migrateLegacySchema(connection) {
         }
         if (!(await exists(connection, "kepanitiaan", "sk_mime_type"))) {
             await connection.query("ALTER TABLE kepanitiaan ADD COLUMN sk_mime_type VARCHAR(100) NULL AFTER berkas_ukuran");
+        }
+        if (!(await exists(connection, "kepanitiaan", "berkas_data"))) {
+            await connection.query("ALTER TABLE kepanitiaan ADD COLUMN berkas_data MEDIUMBLOB NULL AFTER sk_mime_type");
         }
         if (!(await exists(connection, "kepanitiaan", "status_kepanitiaan"))) {
             await connection.query(

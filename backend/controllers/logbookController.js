@@ -473,21 +473,53 @@ async function getLogbookEvidence(req, res) {
             return res.status(400).json({ success: false, message: "ID logbook, bukti, dan pengguna wajib disertakan." });
         }
 
-        const { evidence, diskPath } = await logbookModel.getEvidenceFile(idLogbook, idBukti, viewerId);
-        await fs.access(diskPath);
-        const contentType = await logbookModel.getEvidenceContentType(diskPath, evidence);
-        res.set("Content-Type", contentType);
-        res.set("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(evidence.nama_berkas)}`);
-        res.set("Cache-Control", "private, no-store");
-        res.set("X-Content-Type-Options", "nosniff");
-        return res.sendFile(diskPath, (sendError) => {
-            if (!sendError || res.headersSent) return;
-            if (sendError.code === "ENOENT") {
-                return res.status(404).json({ success: false, message: "File bukti kegiatan belum tersedia di penyimpanan." });
+        const { evidence, diskPath, dataBerkas } = await logbookModel.getEvidenceFile(idLogbook, idBukti, viewerId);
+        let diskAvailable = false;
+        if (diskPath) {
+            try {
+                await fs.access(diskPath);
+                diskAvailable = true;
+            } catch {
+                diskAvailable = false;
             }
-            console.error("Gagal mengirim file bukti logbook:", sendError);
-            return res.status(500).json({ success: false, message: "Gagal menampilkan file bukti kegiatan." });
-        });
+        }
+
+        if (diskAvailable) {
+            const contentType = await logbookModel.getEvidenceContentType(diskPath, evidence);
+            res.set("Content-Type", contentType);
+            res.set("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(evidence.nama_berkas)}`);
+            res.set("Cache-Control", "private, no-store");
+            res.set("X-Content-Type-Options", "nosniff");
+            return res.sendFile(diskPath, (sendError) => {
+                if (!sendError || res.headersSent) return;
+                if (sendError.code === "ENOENT") {
+                    return res.status(404).json({ success: false, message: "File bukti kegiatan belum tersedia di penyimpanan." });
+                }
+                console.error("Gagal mengirim file bukti logbook:", sendError);
+                return res.status(500).json({ success: false, message: "Gagal menampilkan file bukti kegiatan." });
+            });
+        }
+
+        if (dataBerkas) {
+            const buf = Buffer.isBuffer(dataBerkas) ? dataBerkas : Buffer.from(dataBerkas);
+            if (diskPath) {
+                const pathMod = require("path");
+                fs.mkdir(pathMod.dirname(diskPath), { recursive: true })
+                    .then(() => fs.writeFile(diskPath, buf))
+                    .catch(() => {});
+            }
+            const storedMime = String(evidence.jenis_berkas || "").toLowerCase();
+            const contentType = storedMime.startsWith("image/") || storedMime === "application/pdf"
+                ? storedMime
+                : "application/octet-stream";
+            res.set("Content-Type", contentType);
+            res.set("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(evidence.nama_berkas)}`);
+            res.set("Cache-Control", "private, no-store");
+            res.set("X-Content-Type-Options", "nosniff");
+            return res.send(buf);
+        }
+
+        return res.status(404).json({ success: false, message: "File bukti kegiatan belum tersedia di penyimpanan." });
     } catch (error) {
         if (error.code === "ENOENT") {
             return res.status(404).json({ success: false, message: "File bukti kegiatan belum tersedia di penyimpanan." });

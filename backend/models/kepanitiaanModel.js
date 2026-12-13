@@ -101,7 +101,7 @@ async function findDetail(idKepanitiaan) {
 
 async function findBerkas(idKepanitiaan) {
     const [[row]] = await db.execute(
-        "SELECT berkas_nama_asli, berkas_path, sk_mime_type FROM kepanitiaan WHERE id_kepanitiaan = ?",
+        "SELECT berkas_nama_asli, berkas_path, sk_mime_type, berkas_data FROM kepanitiaan WHERE id_kepanitiaan = ?",
         [idKepanitiaan],
     );
     return row || null;
@@ -158,8 +158,8 @@ async function createWithMembers({
         const [result] = await connection.execute(
             `INSERT INTO kepanitiaan
                 (nama_kegiatan, periode_mulai, periode_selesai, dasar_penugasan, jenis_dokumen, nomor_sk, konsideran,
-                 berkas_nama_asli, berkas_path, berkas_ukuran, sk_mime_type, id_pembuat)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                 berkas_nama_asli, berkas_path, berkas_ukuran, sk_mime_type, berkas_data, id_pembuat)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
                 namaKegiatan,
                 periodeMulai,
@@ -172,6 +172,7 @@ async function createWithMembers({
                 berkas?.path || null,
                 berkas?.ukuran || null,
                 berkas?.mimeType || null,
+                berkas?.buffer || null,
                 idPembuat,
             ],
         );
@@ -667,7 +668,7 @@ async function updateProgresTugas({ idPenugasan, idKepanitiaan, idPengguna, pers
             await fs.mkdir(dir, { recursive: true });
             const diskPath = path.join(dir, filename);
             await fs.writeFile(diskPath, buf);
-            savedProof = { buktiUrl: `/uploads/progres/${filename}`, buktiNama: originalName, diskPath };
+            savedProof = { buktiUrl: `/uploads/progres/${filename}`, buktiNama: originalName, diskPath, buffer: buf };
         }
 
         if (statusBaru === "Selesai") {
@@ -688,8 +689,8 @@ async function updateProgresTugas({ idPenugasan, idKepanitiaan, idPengguna, pers
 
         await connection.execute(
             `INSERT INTO riwayat_penugasan
-                (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, bukti_url, bukti_nama, waktu_perubahan)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+                (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, bukti_url, bukti_nama, bukti_data, waktu_perubahan)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
             [
                 idPenugasan,
                 idPengguna,
@@ -699,6 +700,7 @@ async function updateProgresTugas({ idPenugasan, idKepanitiaan, idPengguna, pers
                 catatan || `Pembaruan progres ke ${persen}%`,
                 savedProof?.buktiUrl || null,
                 savedProof?.buktiNama || null,
+                savedProof?.buffer || null,
             ],
         );
 

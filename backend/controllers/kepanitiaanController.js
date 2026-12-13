@@ -169,20 +169,7 @@ async function berkas(req, res) {
         const id = Number(req.params.id);
         if (!Number.isInteger(id) || id <= 0) throw httpError(400, "ID kepanitiaan tidak valid.");
         const info = await kepanitiaanModel.findBerkas(id);
-        if (!info?.berkas_path) throw httpError(404, "Dokumen SK belum diunggah.");
-        const diskPath = path.resolve(uploadRoot, info.berkas_path);
-        const relative = path.relative(uploadRoot, diskPath);
-        if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
-            throw httpError(404, "Lokasi dokumen tidak valid.");
-        }
-        try {
-            await fs.access(diskPath);
-        } catch {
-            throw httpError(404, "File dokumen tidak ditemukan di penyimpanan.");
-        }
-        res.type(info.sk_mime_type || "application/pdf");
-        res.setHeader("Content-Disposition", `inline; filename="${(info.berkas_nama_asli || "dokumen-sk.pdf").replace(/[\r\n"]/g, "_")}"`);
-        res.sendFile(diskPath);
+        await sendPdfFile(res, info);
     } catch (error) {
         sendError(res, error);
     }
@@ -280,18 +267,21 @@ async function create(req, res) {
             const storedName = `${crypto.randomUUID()}.pdf`;
             savedPath = path.join(berkasDirectory, storedName);
             await fs.writeFile(savedPath, buffer, { flag: "wx" });
-            berkasInfo = { namaAsli: `${base}.pdf`, path: `kepanitiaan/${storedName}`, ukuran: buffer.length, mimeType: "application/pdf" };
+            berkasInfo = { namaAsli: `${base}.pdf`, path: `kepanitiaan/${storedName}`, ukuran: buffer.length, mimeType: "application/pdf", buffer };
         } else if (submissionId) {
             const submission = await kepanitiaanModel.findPengajuanSkById(submissionId);
             if (!submission) {
                 throw httpError(404, "Pengajuan kepanitiaan tidak ditemukan.");
             }
             if (submission.skFilePath) {
+                const subDiskPath = path.resolve(uploadRoot, submission.skFilePath);
+                const subBuffer = await fs.readFile(subDiskPath).catch(() => null);
                 berkasInfo = {
                     namaAsli: submission.skFileName,
                     path: submission.skFilePath,
                     ukuran: submission.skFileSize,
                     mimeType: submission.skMimeType,
+                    buffer: subBuffer,
                 };
             }
         }
@@ -373,20 +363,35 @@ function parseId(value, label = "ID kepanitiaan") {
 }
 
 async function sendPdfFile(res, info) {
-    if (!info?.berkas_path) throw httpError(404, "Dokumen SK belum diunggah.");
-    const diskPath = path.resolve(uploadRoot, info.berkas_path);
-    const relative = path.relative(uploadRoot, diskPath);
-    if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
-        throw httpError(404, "Lokasi dokumen tidak valid.");
+    if (!info?.berkas_path && !info?.berkas_data) throw httpError(404, "Dokumen SK belum diunggah.");
+    const diskPath = info.berkas_path ? path.resolve(uploadRoot, info.berkas_path) : "";
+    if (diskPath) {
+        const relative = path.relative(uploadRoot, diskPath);
+        if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+            throw httpError(404, "Lokasi dokumen tidak valid.");
+        }
     }
-    try {
-        await fs.access(diskPath);
-    } catch {
-        throw httpError(404, "File dokumen tidak ditemukan di penyimpanan.");
-    }
+    const safeFilename = (info.berkas_nama_asli || "dokumen-sk.pdf").replace(/[\r\n"]/g, "_");
     res.type(info.sk_mime_type || "application/pdf");
-    res.setHeader("Content-Disposition", `inline; filename="${(info.berkas_nama_asli || "dokumen-sk.pdf").replace(/[\r\n"]/g, "_")}"`);
-    res.sendFile(diskPath);
+    res.setHeader("Content-Disposition", `inline; filename="${safeFilename}"`);
+    if (diskPath) {
+        try {
+            await fs.access(diskPath);
+            return res.sendFile(diskPath);
+        } catch {
+            // fallback ke berkas_data di database
+        }
+    }
+    if (info.berkas_data) {
+        const buf = Buffer.isBuffer(info.berkas_data) ? info.berkas_data : Buffer.from(info.berkas_data);
+        if (diskPath) {
+            fs.mkdir(path.dirname(diskPath), { recursive: true })
+                .then(() => fs.writeFile(diskPath, buf))
+                .catch(() => {});
+        }
+        return res.send(buf);
+    }
+    throw httpError(404, "File dokumen tidak ditemukan di penyimpanan.");
 }
 
 async function daftarSaya(req, res) {

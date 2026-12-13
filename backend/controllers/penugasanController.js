@@ -810,10 +810,12 @@ async function createPenugasan(req, res) {
             }
         }
 
+        const attachment_data = req.file?.path ? await fsPromises.readFile(req.file.path).catch(() => null) : null;
+
         const [result] = await connection.execute(
             `INSERT INTO penugasan
-                (id_pemberi, id_penerima, id_kepanitiaan, deskripsi, prioritas, tenggat, status, persen_progres, tgl_penugasan, attachment_url, attachment_name, konsideran, is_bypass, bypass_reason, deadline_reminder_sent)
-             VALUES (?, ?, ?, ?, ?, ?, 'Ditugaskan', 0, CURRENT_DATE, ?, ?, ?, ?, ?, FALSE)`,
+                (id_pemberi, id_penerima, id_kepanitiaan, deskripsi, prioritas, tenggat, status, persen_progres, tgl_penugasan, attachment_url, attachment_name, attachment_data, konsideran, is_bypass, bypass_reason, deadline_reminder_sent)
+             VALUES (?, ?, ?, ?, ?, ?, 'Ditugaskan', 0, CURRENT_DATE, ?, ?, ?, ?, ?, ?, FALSE)`,
             [
                 id_pemberi,
                 id_penerima,
@@ -823,6 +825,7 @@ async function createPenugasan(req, res) {
                 tenggat,
                 attachment_url,
                 attachment_name,
+                attachment_data,
                 konsideran || null,
                 is_bypass ? 1 : 0,
                 is_bypass ? bypass_reason : null,
@@ -1003,6 +1006,23 @@ async function updatePenugasan(req, res) {
               : existing.status;
 
         const oldAssignee = isAssigneeChanged ? await getUserInfo(connection, existing.id_penerima) : null;
+        const removeAttachment =
+            req.body.remove_attachment === true ||
+            req.body.remove_attachment === "true" ||
+            req.body.remove_attachment === 1 ||
+            req.body.remove_attachment === "1";
+        const newAttachmentUrl = req.file ? `/uploads/penugasan/${req.file.filename}` : null;
+        const newAttachmentName = req.file ? req.file.originalname : null;
+        const newAttachmentData = req.file?.path ? await fsPromises.readFile(req.file.path).catch(() => null) : null;
+
+        let attachmentSql = "";
+        const attachmentParams = [];
+        if (req.file) {
+            attachmentSql = ", attachment_url = ?, attachment_name = ?, attachment_data = ?";
+            attachmentParams.push(newAttachmentUrl, newAttachmentName, newAttachmentData);
+        } else if (removeAttachment) {
+            attachmentSql = ", attachment_url = NULL, attachment_name = NULL, attachment_data = NULL";
+        }
 
         await connection.execute(
             `UPDATE penugasan
@@ -1014,7 +1034,7 @@ async function updatePenugasan(req, res) {
                  status = ?,
                  alasan_penolakan = CASE WHEN ? THEN NULL ELSE alasan_penolakan END,
                  tgl_respons = CASE WHEN ? THEN NULL ELSE tgl_respons END,
-                 deadline_reminder_sent = CASE WHEN ? THEN FALSE ELSE deadline_reminder_sent END
+                 deadline_reminder_sent = CASE WHEN ? THEN FALSE ELSE deadline_reminder_sent END${attachmentSql}
              WHERE id_penugasan = ?`,
             [
                 id_penerima,
@@ -1026,6 +1046,7 @@ async function updatePenugasan(req, res) {
                 wasRejected || isAssigneeChanged,
                 wasRejected,
                 isAssigneeChanged,
+                ...attachmentParams,
                 id_penugasan,
             ]
         );
@@ -2060,6 +2081,7 @@ async function saveProgressProofFile(buktiPayload, idPenugasan) {
         buktiUrl: `/uploads/progres/${filename}`,
         buktiNama: originalName,
         diskPath,
+        buffer,
     };
 }
 
@@ -2176,8 +2198,8 @@ async function updateProgresPenugasan(req, res) {
         }
 
         await connection.execute(
-            `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, bukti_url, bukti_nama, waktu_perubahan)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+            `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, bukti_url, bukti_nama, bukti_data, waktu_perubahan)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
             [
                 id_penugasan,
                 actorId,
@@ -2187,6 +2209,7 @@ async function updateProgresPenugasan(req, res) {
                 catatan_progres || `Pembaruan progres oleh ${actorLabel} ke ${persen_progres}% (${status})`,
                 savedProofFile?.buktiUrl || null,
                 savedProofFile?.buktiNama || null,
+                savedProofFile?.buffer || null,
             ]
         );
 
@@ -2609,6 +2632,7 @@ const MIME_BY_EXT = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
     ".doc": "application/msword",
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ".xls": "application/vnd.ms-excel",
@@ -2661,35 +2685,47 @@ async function getPenugasanAttachment(req, res) {
             });
         }
 
-        if (!task.attachment_url) {
+        if (!task.attachment_url && !task.attachment_data) {
             return res.status(404).json({
                 message: "Penugasan ini tidak memiliki dokumen lampiran."
             });
         }
 
         const uploadsRoot = path.resolve(__dirname, "..", "uploads");
-        const relativePath = String(task.attachment_url).replace(/^\/+/, "");
-        const resolvedPath = path.resolve(__dirname, "..", relativePath);
+        const relativePath = String(task.attachment_url || "").replace(/^\/+/, "");
+        const resolvedPath = relativePath ? path.resolve(__dirname, "..", relativePath) : "";
 
         // Cegah path traversal di luar folder uploads
-        if (!resolvedPath.startsWith(uploadsRoot)) {
+        if (resolvedPath && !resolvedPath.startsWith(uploadsRoot)) {
             return res.status(400).json({ message: "Path dokumen lampiran tidak valid." });
         }
 
-        if (!fs.existsSync(resolvedPath)) {
-            return res.status(404).json({
-                message: "File dokumen lampiran tidak ditemukan di server."
-            });
-        }
-
-        const ext = path.extname(resolvedPath).toLowerCase();
+        const ext = path.extname(task.attachment_name || resolvedPath || "").toLowerCase();
         const contentType = MIME_BY_EXT[ext] || "application/octet-stream";
-        const safeFilename = (task.attachment_name || path.basename(resolvedPath))
+        const safeFilename = (task.attachment_name || path.basename(resolvedPath || "lampiran"))
             .replace(/[\r\n"]/g, "_");
 
-        res.setHeader("Content-Type", contentType);
-        res.setHeader("Content-Disposition", `inline; filename="${safeFilename}"`);
-        return res.sendFile(resolvedPath);
+        if (resolvedPath && fs.existsSync(resolvedPath)) {
+            res.setHeader("Content-Type", contentType);
+            res.setHeader("Content-Disposition", `inline; filename="${safeFilename}"`);
+            return res.sendFile(resolvedPath);
+        }
+
+        if (task.attachment_data) {
+            const buf = Buffer.isBuffer(task.attachment_data) ? task.attachment_data : Buffer.from(task.attachment_data);
+            if (resolvedPath) {
+                fsPromises.mkdir(path.dirname(resolvedPath), { recursive: true })
+                    .then(() => fsPromises.writeFile(resolvedPath, buf))
+                    .catch(() => {});
+            }
+            res.setHeader("Content-Type", contentType);
+            res.setHeader("Content-Disposition", `inline; filename="${safeFilename}"`);
+            return res.send(buf);
+        }
+
+        return res.status(404).json({
+            message: "File dokumen lampiran tidak ditemukan di server. Silakan unggah ulang melalui tombol Ubah."
+        });
     } catch (error) {
         console.error("Gagal mengambil lampiran penugasan:", error);
         return res.status(500).json({ message: "Gagal mengambil dokumen lampiran penugasan." });
@@ -2714,7 +2750,7 @@ async function getRiwayatBukti(req, res) {
         }
 
         const [[row]] = await connection.execute(
-            `SELECT rp.id_riwayat, rp.id_penugasan, rp.bukti_url, rp.bukti_nama, pg.id_kepanitiaan
+            `SELECT rp.id_riwayat, rp.id_penugasan, rp.bukti_url, rp.bukti_nama, rp.bukti_data, pg.id_kepanitiaan
              FROM riwayat_penugasan rp
              INNER JOIN penugasan pg ON pg.id_penugasan = rp.id_penugasan
              WHERE rp.id_riwayat = ?
@@ -2758,27 +2794,40 @@ async function getRiwayatBukti(req, res) {
             });
         }
 
-        if (!row.bukti_url) {
+        if (!row.bukti_url && !row.bukti_data) {
             return res.status(404).json({ message: "Entri progres ini tidak memiliki lampiran bukti." });
         }
 
         const uploadsRoot = path.resolve(__dirname, "..", "uploads");
-        const relativePath = String(row.bukti_url).replace(/^\/+/, "");
-        const resolvedPath = path.resolve(__dirname, "..", relativePath);
-        if (!resolvedPath.startsWith(uploadsRoot)) {
+        const relativePath = String(row.bukti_url || "").replace(/^\/+/, "");
+        const resolvedPath = relativePath ? path.resolve(__dirname, "..", relativePath) : "";
+        if (resolvedPath && !resolvedPath.startsWith(uploadsRoot)) {
             return res.status(400).json({ message: "Path bukti progres tidak valid." });
         }
-        if (!fs.existsSync(resolvedPath)) {
-            return res.status(404).json({ message: "File bukti progres tidak ditemukan di server." });
+
+        const ext = path.extname(row.bukti_nama || resolvedPath || "").toLowerCase();
+        const contentType = MIME_BY_EXT[ext] || "application/octet-stream";
+        const safeFilename = (row.bukti_nama || path.basename(resolvedPath || "bukti-progres")).replace(/[\r\n"]/g, "_");
+
+        if (resolvedPath && fs.existsSync(resolvedPath)) {
+            res.setHeader("Content-Type", contentType);
+            res.setHeader("Content-Disposition", `inline; filename="${safeFilename}"`);
+            return res.sendFile(resolvedPath);
         }
 
-        const ext = path.extname(resolvedPath).toLowerCase();
-        const contentType = MIME_BY_EXT[ext] || "application/octet-stream";
-        const safeFilename = (row.bukti_nama || path.basename(resolvedPath)).replace(/[\r\n"]/g, "_");
+        if (row.bukti_data) {
+            const buf = Buffer.isBuffer(row.bukti_data) ? row.bukti_data : Buffer.from(row.bukti_data);
+            if (resolvedPath) {
+                fsPromises.mkdir(path.dirname(resolvedPath), { recursive: true })
+                    .then(() => fsPromises.writeFile(resolvedPath, buf))
+                    .catch(() => {});
+            }
+            res.setHeader("Content-Type", contentType);
+            res.setHeader("Content-Disposition", `inline; filename="${safeFilename}"`);
+            return res.send(buf);
+        }
 
-        res.setHeader("Content-Type", contentType);
-        res.setHeader("Content-Disposition", `inline; filename="${safeFilename}"`);
-        return res.sendFile(resolvedPath);
+        return res.status(404).json({ message: "File bukti progres tidak ditemukan di server." });
     } catch (error) {
         console.error("Gagal mengambil bukti progres:", error);
         return res.status(500).json({ message: "Gagal mengambil bukti progres." });

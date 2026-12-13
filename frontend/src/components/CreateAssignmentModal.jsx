@@ -27,6 +27,7 @@ export default function CreateAssignmentModal({
   const [kasiUnits, setKasiUnits] = useState([]);
   const [loadingKasi, setLoadingKasi] = useState(false);
   const [attachmentFile, setAttachmentFile] = useState(null);
+  const [removeAttachment, setRemoveAttachment] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [rejectedUserIds, setRejectedUserIds] = useState([]);
@@ -104,6 +105,7 @@ export default function CreateAssignmentModal({
       setKonsideran('');
     }
     setAttachmentFile(null);
+    setRemoveAttachment(false);
   }, [editData, filteredSubordinates, rejectedUserIds, isOpen]);
 
   const isEditMode = Boolean(editData);
@@ -162,7 +164,8 @@ export default function CreateAssignmentModal({
         ...(isWadek && isBypass && !isEditMode
           ? { is_bypass: true, bypass_reason: bypassReason.trim() }
           : {}),
-        ...(attachmentFile ? { attachment: attachmentFile } : {})
+        ...(attachmentFile ? { attachment: attachmentFile } : {}),
+        ...(isEditMode && removeAttachment && !attachmentFile ? { remove_attachment: true } : {}),
       });
       onClose();
     } catch (err) {
@@ -390,50 +393,76 @@ export default function CreateAssignmentModal({
             />
           </div>
 
-          {/* Unggah File Pendukung (Opsional) untuk seluruh role pemberi tugas */}
-          {!isEditMode && (
-            <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-bold text-[#0B1C30]">
-                Upload File Pendukung <span className="text-slate-400 font-normal">(Opsional)</span>
-              </label>
-              <div className="p-3 rounded-lg bg-[#F8FAFC] border border-dashed border-slate-300 flex flex-col gap-2">
-                <input
-                  type="file"
-                  accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0] || null;
-                    if (file && file.size > 5 * 1024 * 1024) {
-                      setErrorMsg('Ukuran file lampiran maksimal 5 MB.');
-                      e.target.value = '';
-                      setAttachmentFile(null);
-                      return;
-                    }
-                    setErrorMsg('');
-                    setAttachmentFile(file);
-                  }}
-                  className="text-xs text-slate-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-[#0F5132] hover:file:bg-emerald-100 cursor-pointer"
-                />
-                {attachmentFile ? (
-                  <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] text-[#0F5132]">
-                    <span className="truncate font-semibold">
-                      📎 {attachmentFile.name} ({(attachmentFile.size / 1024).toFixed(0)} KB)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setAttachmentFile(null)}
-                      className="text-rose-700 font-bold hover:underline shrink-0 cursor-pointer"
-                    >
-                      Hapus
-                    </button>
-                  </div>
-                ) : (
-                  <p className="text-[10.5px] text-slate-500">
-                    Format didukung: PDF, DOC, DOCX, XLS, XLSX, JPG, PNG (maks. 5 MB). Boleh dikosongkan.
-                  </p>
-                )}
-              </div>
+          {/* Unggah / Ganti File Pendukung (Opsional) untuk seluruh role pemberi tugas */}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-bold text-[#0B1C30]">
+              {isEditMode ? 'File Pendukung (Tambah / Ganti)' : 'Upload File Pendukung'}{' '}
+              <span className="text-slate-400 font-normal">(Opsional)</span>
+            </label>
+            <div className="p-3 rounded-lg bg-[#F8FAFC] border border-dashed border-slate-300 flex flex-col gap-2">
+              {isEditMode && editData?.attachment_name && !attachmentFile && !removeAttachment && (
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-sky-50 border border-sky-200 text-[11px] text-sky-900">
+                  <span className="truncate font-semibold">
+                    📎 Saat ini: {editData.attachment_name}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setRemoveAttachment(true)}
+                    className="text-rose-700 font-bold hover:underline shrink-0 cursor-pointer"
+                  >
+                    Hapus Lampiran
+                  </button>
+                </div>
+              )}
+              {isEditMode && removeAttachment && !attachmentFile && (
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
+                  <span>Lampiran lama akan dihapus saat disimpan.</span>
+                  <button
+                    type="button"
+                    onClick={() => setRemoveAttachment(false)}
+                    className="text-[#0F5132] font-bold hover:underline shrink-0 cursor-pointer"
+                  >
+                    Batalkan
+                  </button>
+                </div>
+              )}
+              <input
+                type="file"
+                accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.webp"
+                onChange={(e) => {
+                  const file = e.target.files?.[0] || null;
+                  if (file && file.size > 5 * 1024 * 1024) {
+                    setErrorMsg('Ukuran file lampiran maksimal 5 MB.');
+                    e.target.value = '';
+                    setAttachmentFile(null);
+                    return;
+                  }
+                  setErrorMsg('');
+                  setAttachmentFile(file);
+                  if (file) setRemoveAttachment(false);
+                }}
+                className="text-xs text-slate-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-[#0F5132] hover:file:bg-emerald-100 cursor-pointer"
+              />
+              {attachmentFile ? (
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] text-[#0F5132]">
+                  <span className="truncate font-semibold">
+                    📎 {attachmentFile.name} ({(attachmentFile.size / 1024).toFixed(0)} KB)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setAttachmentFile(null)}
+                    className="text-rose-700 font-bold hover:underline shrink-0 cursor-pointer"
+                  >
+                    Hapus
+                  </button>
+                </div>
+              ) : (
+                <p className="text-[10.5px] text-slate-500">
+                  Format didukung: PDF, DOC, DOCX, XLS, XLSX, JPG, PNG, WEBP (maks. 5 MB). Boleh dikosongkan.
+                </p>
+              )}
             </div>
-          )}
+          </div>
 
           {/* Tombol Batal & Tugaskan / Simpan Perubahan */}
           <div className="pt-3 border-t border-gray-100 flex items-center justify-end gap-2.5">

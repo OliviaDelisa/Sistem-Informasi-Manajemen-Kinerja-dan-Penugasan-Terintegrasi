@@ -886,8 +886,9 @@ async function createLogbook(data) {
         const idLogbook = result.insertId;
 
         if (imageBuffer) {
+        const normalizedMime = normalizeEvidenceMime(data.jenisBerkas);
         await fs.mkdir(logbookImageDirectory, { recursive: true });
-        const extension = data.jenisBerkas === "image/png" ? ".png" : data.jenisBerkas === "application/pdf" ? ".pdf" : ".jpg";
+        const extension = normalizedMime === "image/png" ? ".png" : normalizedMime === "image/webp" ? ".webp" : normalizedMime === "application/pdf" ? ".pdf" : ".jpg";
         const storedFileName = `${crypto.randomUUID()}${extension}`;
         savedImagePath = path.join(logbookImageDirectory, storedFileName);
         await fs.writeFile(savedImagePath, imageBuffer, { flag: "wx" });
@@ -898,14 +899,15 @@ async function createLogbook(data) {
 
         await connection.execute(
             `INSERT INTO bukti_logbook
-                (id_logbook, nama_berkas, jenis_berkas, ukuran_berkas, lokasi_berkas, keterangan)
-             VALUES (?, ?, ?, ?, ?, ?)`,
+                (id_logbook, nama_berkas, jenis_berkas, ukuran_berkas, lokasi_berkas, data_berkas, keterangan)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
             [
                 idLogbook,
                 storedName,
-                data.jenisBerkas,
+                normalizedMime,
                 `${(imageBuffer.length / (1024 * 1024)).toFixed(2)} MB`,
                 relativeLocation,
+                imageBuffer,
                 data.keteranganEviden || data.judul
             ]
         );
@@ -937,12 +939,17 @@ async function getEvidenceFile(idLogbook, idBukti, viewerId) {
         throw error;
     }
     const diskPath = resolveEvidenceDiskPath(evidence.lokasi_berkas);
-    if (!diskPath) {
+    const [[blobRow]] = await db.execute(
+        "SELECT data_berkas FROM bukti_logbook WHERE id_bukti = ? LIMIT 1",
+        [Number(idBukti)],
+    );
+    const dataBerkas = blobRow?.data_berkas || null;
+    if (!diskPath && !dataBerkas) {
         const error = new Error("Lokasi bukti kegiatan tidak valid.");
         error.statusCode = 404;
         throw error;
     }
-    return { evidence, diskPath };
+    return { evidence, diskPath, dataBerkas };
 }
 
 async function resubmitRevision(idLogbook, idPengguna, data = {}) {
@@ -1074,8 +1081,9 @@ async function resubmitRevision(idLogbook, idPengguna, data = {}) {
         }
 
         if (imageBuffer) {
+            const normalizedMime = normalizeEvidenceMime(data.jenisBerkas);
             await fs.mkdir(logbookImageDirectory, { recursive: true });
-            const extension = data.jenisBerkas === "image/png" ? ".png" : data.jenisBerkas === "application/pdf" ? ".pdf" : ".jpg";
+            const extension = normalizedMime === "image/png" ? ".png" : normalizedMime === "image/webp" ? ".webp" : normalizedMime === "application/pdf" ? ".pdf" : ".jpg";
             const storedFileName = `${crypto.randomUUID()}${extension}`;
             newEvidenceDiskPath = path.join(logbookImageDirectory, storedFileName);
             await fs.writeFile(newEvidenceDiskPath, imageBuffer, { flag: "wx" });
@@ -1083,12 +1091,12 @@ async function resubmitRevision(idLogbook, idPengguna, data = {}) {
                 .replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 180) || "bukti-kegiatan";
             await connection.execute(
                 `INSERT INTO bukti_logbook
-                    (id_logbook, nama_berkas, jenis_berkas, ukuran_berkas, lokasi_berkas, keterangan)
-                 VALUES (?, ?, ?, ?, ?, ?)`,
+                    (id_logbook, nama_berkas, jenis_berkas, ukuran_berkas, lokasi_berkas, data_berkas, keterangan)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)`,
                 [
-                    Number(idLogbook), `${baseName}${extension}`, data.jenisBerkas,
+                    Number(idLogbook), `${baseName}${extension}`, normalizedMime,
                     `${(imageBuffer.length / (1024 * 1024)).toFixed(2)} MB`,
-                    `/uploads/logbook/${storedFileName}`, data.keterangan || `Bukti revisi: ${data.revisionNote || "Perbaikan logbook"}`
+                    `/uploads/logbook/${storedFileName}`, imageBuffer, data.keterangan || `Bukti revisi: ${data.revisionNote || "Perbaikan logbook"}`
                 ]
             );
         } else if (evidenceAction === "keep" && data.keterangan !== undefined) {
@@ -2097,14 +2105,15 @@ async function saveEvidenceBuffer(connection, idLogbook, { berkasDataBase64, jen
     try {
         const [ins] = await connection.execute(
             `INSERT INTO bukti_logbook
-                (id_logbook, nama_berkas, jenis_berkas, ukuran_berkas, lokasi_berkas, keterangan)
-             VALUES (?, ?, ?, ?, ?, ?)`,
+                (id_logbook, nama_berkas, jenis_berkas, ukuran_berkas, lokasi_berkas, data_berkas, keterangan)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
             [
                 Number(idLogbook),
                 storedName,
                 normalizedMime,
                 `${(imageBuffer.length / (1024 * 1024)).toFixed(2)} MB`,
                 relativeLocation,
+                imageBuffer,
                 keteranganEviden || storedName,
             ]
         );
