@@ -101,7 +101,7 @@ async function list(req, res) {
 
 async function calonAnggota(req, res) {
     try {
-        await requireRole(req.query.userId, [ROLE_SUPERADMIN, ROLE_KEPALA_KANTOR]);
+        await requireRole(req.query.userId, [ROLE_KEPALA_KANTOR]);
         res.json({ success: true, data: await kepanitiaanModel.findCandidates() });
     } catch (error) {
         sendError(res, error);
@@ -110,7 +110,7 @@ async function calonAnggota(req, res) {
 
 async function tambahAnggota(req, res) {
     try {
-        const admin = await requireRole(req.body?.idPengguna, [ROLE_SUPERADMIN]);
+        const admin = await requireRole(req.body?.idPengguna, [ROLE_KEPALA_KANTOR]);
         const idKepanitiaan = parseId(req.params.id);
         const idAnggota = parseId(req.body?.idAnggota, "Anggota");
         const peran = String(req.body?.peran ?? "");
@@ -191,7 +191,8 @@ async function berkas(req, res) {
 async function create(req, res) {
     let savedPath = null;
     try {
-        const creator = await requireRole(req.body?.idPengguna || getRequestUserId(req), [ROLE_SUPERADMIN, ROLE_KEPALA_KANTOR]);
+        // Patch 7F: Pengelolaan/pembuatan kepanitiaan eksklusif Kepala Kantor (Superadmin read-only)
+        const creator = await requireRole(req.body?.idPengguna || getRequestUserId(req), [ROLE_KEPALA_KANTOR]);
 
         const namaKegiatan = String(req.body?.namaKegiatan ?? "").trim();
         if (!namaKegiatan || namaKegiatan.length > 200) {
@@ -573,6 +574,9 @@ async function buatTugas(req, res) {
         const prioritas = String(req.body?.prioritas ?? "Sedang");
         if (!PRIORITAS.includes(prioritas)) throw httpError(400, "Prioritas harus Tinggi, Sedang, atau Rendah.");
         const tenggat = parseDate(req.body?.tenggat, "Tenggat");
+        if (tenggat < todayWibString()) {
+            throw httpError(400, "Tenggat waktu tugas kepanitiaan tidak boleh sebelum tanggal hari ini.");
+        }
 
         const aktif = await kepanitiaanModel.findAcceptedMembers(id);
         const penerima = aktif.find((a) => a.idPengguna === idPenerima);
@@ -686,7 +690,7 @@ async function updateProgresTugas(req, res) {
 
 async function tugasPantau(req, res) {
     try {
-        await requireRole(req.query.userId, [ROLE_SUPERADMIN, ROLE_DEKAN]);
+        await requireRole(req.query.userId, [ROLE_SUPERADMIN, ROLE_DEKAN, ROLE_KEPALA_KANTOR]);
         const id = parseId(req.params.id);
         const data = await kepanitiaanModel.findDetail(id);
         if (!data) throw httpError(404, "Kepanitiaan tidak ditemukan.");
@@ -813,7 +817,7 @@ async function buatPengajuanSk(req, res) {
 
 async function listPengajuanSk(req, res) {
     try {
-        const user = await requireRole(getRequestUserId(req), [ROLE_SUPERADMIN, ROLE_KEPALA_KANTOR, ROLE_DEKAN]);
+        const user = await requireRole(getRequestUserId(req), [ROLE_KEPALA_KANTOR, ROLE_DEKAN]);
         const canSeeAll = user.nama_role === ROLE_SUPERADMIN || user.nama_role === ROLE_KEPALA_KANTOR;
         const status = req.query.status ? String(req.query.status) : null;
         const rows = await kepanitiaanModel.listPengajuanSk({
@@ -828,7 +832,7 @@ async function listPengajuanSk(req, res) {
 
 async function filePengajuanSk(req, res) {
     try {
-        const user = await requireRole(getRequestUserId(req), [ROLE_SUPERADMIN, ROLE_KEPALA_KANTOR, ROLE_DEKAN]);
+        const user = await requireRole(getRequestUserId(req), [ROLE_KEPALA_KANTOR, ROLE_DEKAN]);
         const id = parseId(req.params.id, "ID pengajuan kepanitiaan");
         const submission = await kepanitiaanModel.findPengajuanSkById(id);
         if (!submission || !submission.skFilePath) {
@@ -860,7 +864,8 @@ async function filePengajuanSk(req, res) {
 async function ocrSk(req, res) {
     let tempUploadPath = req.file?.path || null;
     try {
-        await requireRole(getRequestUserId(req), [ROLE_SUPERADMIN, ROLE_KEPALA_KANTOR]);
+        // Patch 7F: Scan OCR SK eksklusif untuk Kepala Kantor (Superadmin read-only)
+        await requireRole(getRequestUserId(req), [ROLE_KEPALA_KANTOR]);
 
         let fileBuffer = null;
         let mimeType = "application/pdf";

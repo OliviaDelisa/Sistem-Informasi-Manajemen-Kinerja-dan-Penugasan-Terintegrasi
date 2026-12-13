@@ -103,6 +103,16 @@ export default function DelegateModal({
       setErrorMsg('Penerima delegasi, tenggat selesai bawahan, dan alasan delegasi wajib diisi.');
       return;
     }
+    const todayWib = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    if (String(tenggat).slice(0, 10) < todayWib) {
+      setErrorMsg('Tenggat waktu pendelegasian tidak boleh sebelum tanggal hari ini.');
+      return;
+    }
     setSubmitting(true);
     try {
       await onDelegate(assignment.id_penugasan, {
@@ -238,6 +248,7 @@ export default function DelegateModal({
             <input
               type="date"
               required
+              min={new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())}
               value={tenggat}
               onChange={(e) => setTenggat(e.target.value)}
               className="w-full px-3.5 py-2 rounded-lg bg-[#F8FAFC] border border-gray-200 text-xs font-medium text-[#0B1C30] focus:outline-none focus:border-[#0F5132]"

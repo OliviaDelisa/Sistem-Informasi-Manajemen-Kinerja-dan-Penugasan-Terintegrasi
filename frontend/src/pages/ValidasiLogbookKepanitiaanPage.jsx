@@ -632,7 +632,7 @@ export default function ValidasiLogbookKepanitiaanPage({ user }) {
                               type="date"
                               value={tenggatRevisi}
                               onChange={(e) => setTenggatRevisi(e.target.value)}
-                              min={new Date().toISOString().slice(0, 10)}
+                              min={new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())}
                               className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:border-rose-500"
                             />
                           </div>

@@ -210,6 +210,7 @@ export default function CreateTendikAssignmentModal({ isOpen, onClose, onCreated
               <input
                 type="date"
                 required
+                min={new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())}
                 value={deadline}
                 onChange={(e) => setDeadline(e.target.value)}
                 className="w-full px-3 py-2 rounded-lg bg-[#F8F9FF] border border-[#DCE3E8] text-xs text-[#0B1C30] focus:outline-none focus:border-[#004F28]"

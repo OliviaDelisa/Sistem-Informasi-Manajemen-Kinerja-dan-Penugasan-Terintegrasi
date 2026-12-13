@@ -15,6 +15,7 @@ router.get('/logbook/committee-mine', authenticate, authorizeRoles(...logbookRev
 router.get('/logbook/committee-review', authenticate, authorizeRoles(...logbookReviewerRoles), logbookController.getCommitteeReviewQueue);
 router.post('/logbook/:id/committee-evidence', authenticate, authorizeRoles(...logbookReviewerRoles), logbookController.uploadCommitteeEvidence);
 router.get('/logbook/subordinates', logbookController.getSubordinates);
+router.get('/logbook/monitoring', authenticate, authorizeRoles('dekan', 'kepalaKantor', 'kasi', 'superadmin'), logbookController.getMonitoringLogbooks);
 router.get('/logbook/dekan-assigned', logbookController.getDekanAssignedLogbooks);
 router.get('/logbook/subordinate-entries', logbookController.getSubordinateLogbooks);
 router.get('/logbook/:id/bukti/:idBukti', logbookController.getLogbookEvidence);

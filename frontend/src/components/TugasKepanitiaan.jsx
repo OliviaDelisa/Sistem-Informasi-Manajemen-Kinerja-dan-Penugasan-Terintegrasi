@@ -89,6 +89,16 @@ function BeriTugasModal({ anggota, saving, error, onClose, onSubmit }) {
       setLocalError('Minimal satu poin rincian tugas wajib diisi.')
       return
     }
+    const todayWib = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date())
+    if (!form.tenggat || String(form.tenggat).slice(0, 10) < todayWib) {
+      setLocalError('Tenggat waktu tugas kepanitiaan tidak boleh sebelum tanggal hari ini.')
+      return
+    }
     const deskripsi =
       cleaned.length === 1
         ? cleaned[0]
@@ -172,7 +182,7 @@ function BeriTugasModal({ anggota, saving, error, onClose, onSubmit }) {
             </div>
             <div>
               <label className="block font-bold text-gray-700 mb-1">Tenggat *</label>
-              <input type="date" required value={form.tenggat} onChange={setField('tenggat')} className={inputClass} />
+              <input type="date" required min={new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())} value={form.tenggat} onChange={setField('tenggat')} className={inputClass} />
             </div>
           </div>
         </div>

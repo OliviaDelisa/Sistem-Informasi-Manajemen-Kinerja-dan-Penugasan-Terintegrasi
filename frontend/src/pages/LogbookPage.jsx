@@ -1,6 +1,7 @@
 import { useNotification } from '../context/NotificationContext';
 import DailyWorksheetModal from '../components/DailyWorksheetModal';
 import LogbookFatalRejectModal from '../components/LogbookFatalRejectModal';
+import UnifiedLogbookMonitoring from '../components/UnifiedLogbookMonitoring';
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { API_BASE_URL } from '../services/apiConfig';
 import { 
@@ -353,6 +354,8 @@ export default function LogbookPage({ user, onQueueCountChange }) {
   const isKepalaKantor = roleSlug === 'kepalakantor';
   const isDekan = roleSlug === 'dekan';
   const isWakilDekan = /wakil dekan/i.test(user?.position || user?.jabatan || '');
+  // Patch 7F: Pisahkan Dekan (pure monitoring read-only) dengan Wakil Dekan I/II (validator Kepala Kantor & Kasi bypass)
+  const isDekanOnly = isDekan && !isWakilDekan;
   const [fatalRejectOpen, setFatalRejectOpen] = useState(false);
   const hasTupoksi = user?.jenisPengguna === 'tendik' || isTendik || isKasi || isKepalaKantor;
   const isManualSourceRole = isDekan || isKepalaKantor || isKasi || isTendik;
@@ -376,7 +379,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
   const [subordinateSummary, setSubordinateSummary] = useState({ disahkan: 0, antrean: 0, revisi: 0, total: 0 });
   const [subordinateLoading, setSubordinateLoading] = useState(false);
   const [subordinateError, setSubordinateError] = useState(null);
-  const [subordinateStatusTab, setSubordinateStatusTab] = useState('Menunggu Verifikasi');
+  const [subordinateStatusTab, setSubordinateStatusTab] = useState(isDekanOnly ? 'Sudah Divalidasi' : 'Menunggu Verifikasi');
   const [subordinateValidatedPeriod, setSubordinateValidatedPeriod] = useState('');
   const [dekanLogbooks, setDekanLogbooks] = useState([]);
   const [dekanLogbookLoading, setDekanLogbookLoading] = useState(false);
@@ -708,7 +711,8 @@ export default function LogbookPage({ user, onQueueCountChange }) {
 
   useEffect(() => {
     if (isDekan) setActiveTab('bawahan');
-  }, [isDekan]);
+    setSubordinateStatusTab(isDekanOnly ? 'Sudah Divalidasi' : 'Menunggu Verifikasi');
+  }, [isDekan, isDekanOnly]);
 
   useEffect(() => {
     if (isSupervisorRole && !isDekan) {
@@ -995,11 +999,19 @@ export default function LogbookPage({ user, onQueueCountChange }) {
     });
   }, [dekanLogbooks, dekanSearch, dekanStatusFilter, dekanRoleFilter, dekanDivisionFilter, dekanOwnerFilter, dekanDateFilter, dekanPeriodFilter]);
   const subordinateEntriesForStatus = isDekan ? filteredDekanLogbooks : subordinateLogbooks;
-  const subordinatePendingCount = subordinateEntriesForStatus.filter((item) => item.statusKey === 'review' || item.statusKey === 'revisi').length;
+  const subordinatePendingCount = subordinateEntriesForStatus.filter((item) => {
+    const isPending = item.statusKey === 'review' || item.statusKey === 'revisi';
+    if (isWakilDekan) return isPending && item.roleBawahan === 'Kepala Kantor';
+    return isPending;
+  }).length;
   const subordinateValidatedCount = subordinateEntriesForStatus.filter((item) => item.statusKey === 'sah').length;
   const displayedSubordinateLogbooks = subordinateEntriesForStatus.filter((item) => {
+    if (isDekanOnly) {
+      const matchesValidatedPeriod = !subordinateValidatedPeriod || (item.tglRaw || '').slice(0, 7) === subordinateValidatedPeriod;
+      return item.statusKey === 'sah' && matchesValidatedPeriod;
+    }
     const matchesStatus = subordinateStatusTab === 'Menunggu Verifikasi'
-      ? item.statusKey === 'review' || item.statusKey === 'revisi'
+      ? (item.statusKey === 'review' || item.statusKey === 'revisi') && (!isWakilDekan || item.roleBawahan === 'Kepala Kantor')
       : item.statusKey === 'sah';
     const matchesValidatedPeriod = subordinateStatusTab !== 'Sudah Divalidasi' || !subordinateValidatedPeriod ||
       (item.tglRaw || '').slice(0, 7) === subordinateValidatedPeriod;
@@ -1340,8 +1352,10 @@ export default function LogbookPage({ user, onQueueCountChange }) {
         </div>
       )}
 
-      {/* ─── KONTEN TAB: REVIEW & VALIDASI LOGBOOK BAWAHAN ─── */}
+      {/* ─── KONTEN TAB: MONITORING & VALIDASI LOGBOOK BAWAHAN TERPADU (Refactor 7F-2 Single Source of Truth) ─── */}
       {isSupervisorRole && activeTab === 'bawahan' ? (
+        <UnifiedLogbookMonitoring user={user} onQueueCountChange={onQueueCountChange} />
+      ) : false ? (
         selectedSubordinateLogbookId ? (
           /* JIKA MEMILIH SALAH SATU LOGBOOK BAWAHAN: TAMPILKAN HALAMAN DETAIL (SESUAI GAMBAR 1) */
           <div className="space-y-6">
@@ -1640,8 +1654,8 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                     Logbook sedang menunggu pemeriksaan dari {subordinateDetailData.logbook.nama_peninjau_aktif}.
                   </p>
                 )}
-                {/* Modul 6 (#50 & #61) & Tahap 7C (FR-03/FR-04): Tombol Validasi / Tolak Fatal untuk atasan langsung 1 tingkat & Wakil Dekan I/II */}
-                {((!isDekan && subordinateProfile?.canValidate !== false) || isWakilDekan) ? (
+                {/* Modul 6 (#50 & #61) & Tahap 7C/7F: Tombol Validasi / Tolak Fatal untuk atasan langsung 1 tingkat & Wakil Dekan I/II (khusus logbook Kepala Kantor) */}
+                {((!isDekan && subordinateProfile?.canValidate !== false) || (isWakilDekan && subordinateDetailData.logbook.role_pemilik === 'Kepala Kantor')) ? (
                 <div className="flex flex-wrap items-center justify-end gap-2.5 pt-4 border-t border-gray-100">
                   <button
                     type="button"
@@ -1672,14 +1686,15 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                     onClick={async () => {
                       if (isWakilDekan) {
                         try {
+                          const targetLogbookId = subordinateDetailData.logbook.id ?? subordinateDetailData.logbook.id_logbook;
                           const res = await validateLogbookApi(
-                            subordinateDetailData.logbook.id_logbook,
+                            targetLogbookId,
                             { action: 'approve' },
                             currentUserId
                           );
                           showSuccess(res.message || 'Logbook berhasil divalidasi.');
                           setSubordinateDetailData(null);
-                          await loadSubordinateView?.();
+                          await loadDekanLogbooks();
                         } catch (err) {
                           showError(err.message || 'Gagal memvalidasi logbook.');
                         }
@@ -1701,16 +1716,18 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                     isOpen={fatalRejectOpen}
                     onClose={() => setFatalRejectOpen(false)}
                     logbookTitle={subordinateDetailData.logbook.judul || subordinateDetailData.logbook.uraian}
-                    ownerName={subordinateDetailData.logbook.nama_pemilik || subordinateProfile?.name}
+                    ownerName={subordinateDetailData.logbook.nama_pegawai || subordinateDetailData.logbook.nama_pemilik || subordinateProfile?.name}
                     onSubmit={async (payload) => {
+                      const targetLogbookId = subordinateDetailData.logbook.id ?? subordinateDetailData.logbook.id_logbook;
                       const res = await validateLogbookApi(
-                        subordinateDetailData.logbook.id_logbook,
+                        targetLogbookId,
                         payload,
                         currentUserId
                       );
                       showSuccess(res.message || 'Logbook berhasil ditolak.');
                       setSubordinateDetailData(null);
-                      if (typeof loadSubordinateView === 'function') await loadSubordinateView();
+                      if (isDekan) await loadDekanLogbooks();
+                      else if (selectedSubordinateId) await loadSubordinateEntries(selectedSubordinateId);
                     }}
                   />
                 </div>
@@ -1770,9 +1787,9 @@ export default function LogbookPage({ user, onQueueCountChange }) {
             {/* Header */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
-                {isDekan ? 'Monitoring Logbook Bawahan' : 'Validasi Logbook Bawahan'}
+                {isDekanOnly ? 'Monitoring Logbook Bawahan' : 'Validasi Logbook Bawahan'}
               </h1>
-              {isDekan && (
+              {isDekanOnly && (
                 <span className="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[#0F5132] text-xs font-bold">
                   Mode Monitoring (Read-Only)
                 </span>
@@ -1815,9 +1832,11 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                   <option value="Kasi">Kasi</option>
                   <option value="Tendik">Tendik</option>
                 </select>
-                <select value={dekanStatusFilter} onChange={(event) => setDekanStatusFilter(event.target.value)} aria-label="Filter status logbook" className="px-3 py-2.5 border border-gray-200 rounded-xl text-xs bg-white">
-                  {['Semua', 'Menunggu Validasi', 'Revisi', 'Tervalidasi'].map((status) => <option key={status}>{status}</option>)}
-                </select>
+                {!isDekanOnly && (
+                  <select value={dekanStatusFilter} onChange={(event) => setDekanStatusFilter(event.target.value)} aria-label="Filter status logbook" className="px-3 py-2.5 border border-gray-200 rounded-xl text-xs bg-white">
+                    {['Semua', 'Menunggu Validasi', 'Revisi', 'Tervalidasi'].map((status) => <option key={status}>{status}</option>)}
+                  </select>
+                )}
                 <select value={dekanDivisionFilter} onChange={(event) => setDekanDivisionFilter(event.target.value)} aria-label="Filter divisi" className="px-3 py-2.5 border border-gray-200 rounded-xl text-xs bg-white">
                   <option value="Semua">Semua Divisi</option>
                   {dekanDivisions.map((division) => <option key={division.id} value={String(division.id)}>{division.name}</option>)}
@@ -1902,6 +1921,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
             )}
 
             {/* Filter status validasi logbook bawahan */}
+            {!isDekanOnly && (
             <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-gray-200 bg-white p-2 shadow-2xs" role="tablist" aria-label="Filter status validasi logbook bawahan">
               {[
                 { label: 'Menunggu Verifikasi', count: subordinatePendingCount },
@@ -1916,6 +1936,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                 );
               })}
             </div>
+            )}
 
             {/* Daftar Kartu Logbook Bawahan (Sesuai Desain Gambar User) */}
             {(isDekan ? dekanLogbookLoading : subordinateLoading) ? (
@@ -2090,7 +2111,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                                 }}
                                 className="px-4 py-1.5 rounded-xl bg-[#0F5132] hover:bg-[#14532D] text-white font-bold text-xs shadow-xs cursor-pointer transition-all active:scale-98"
                               >
-                                Periksa &amp; Validasi
+                                {isDekanOnly || (isWakilDekan && item.roleBawahan !== 'Kepala Kantor') ? 'Lihat Detail' : 'Periksa & Validasi'}
                               </button>
                             </>
                           ) : item.statusKey === 'sah' ? (
