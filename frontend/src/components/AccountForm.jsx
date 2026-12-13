@@ -332,36 +332,28 @@ export default function AccountForm({
 
       {statusConfirmModal && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[1px] flex items-center justify-center p-4"
           onClick={() => setStatusConfirmModal(null)}
         >
           <div
             role="dialog"
             aria-modal="true"
-            className="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-200 overflow-hidden"
+            className="bg-white rounded-2xl w-full max-w-sm p-6 shadow-xl border border-slate-200 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             {statusConfirmModal.mode === 'blocked' ? (
               <>
-                <div className="px-6 py-4 bg-amber-50 border-b border-amber-200 flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center text-base font-extrabold shrink-0">
-                    ⚠️
-                  </div>
-                  <h3 className="font-extrabold text-sm text-amber-950">Tidak Dapat Menonaktifkan Akun</h3>
-                </div>
-                <div className="p-6 text-xs text-slate-700 leading-relaxed space-y-2">
-                  <p>
-                    Akun ini masih memiliki <strong className="text-rose-700">{statusConfirmModal.bawahanAktif} bawahan aktif</strong>.
-                  </p>
-                  <p className="text-slate-500">
-                    Pindahkan terlebih dahulu seluruh bawahan aktif ke atasan lain sebelum menonaktifkan akun ini.
+                <div className="space-y-1.5">
+                  <h3 className="font-bold text-base text-slate-900">Akun Tidak Dapat Dinonaktifkan</h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Akun ini masih memiliki <strong className="text-rose-700">{statusConfirmModal.bawahanAktif} bawahan aktif</strong>. Pindahkan bawahan terlebih dahulu sebelum menonaktifkan akun.
                   </p>
                 </div>
-                <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end">
+                <div className="flex justify-end pt-1">
                   <button
                     type="button"
                     onClick={() => setStatusConfirmModal(null)}
-                    className="px-5 py-2 rounded-xl bg-[#0F5132] hover:bg-[#14532D] text-white text-xs font-bold cursor-pointer"
+                    className="px-4 py-2 rounded-xl bg-[#0F5132] hover:bg-[#14532D] text-white text-xs font-semibold cursor-pointer"
                   >
                     Mengerti
                   </button>
@@ -369,13 +361,13 @@ export default function AccountForm({
               </>
             ) : (
               <>
-                <div className="px-6 py-4 bg-rose-50 border-b border-rose-200">
-                  <h3 className="font-extrabold text-sm text-rose-950">Konfirmasi Nonaktifkan Akun</h3>
+                <div className="space-y-1.5">
+                  <h3 className="font-bold text-base text-slate-900">Nonaktifkan Akun?</h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Akun nonaktif tidak dapat digunakan untuk login kembali.
+                  </p>
                 </div>
-                <div className="p-6 text-xs text-slate-700 leading-relaxed">
-                  Akun akan diubah menjadi <strong>Nonaktif</strong> dan tidak dapat digunakan untuk login kembali. Lanjutkan?
-                </div>
-                <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end gap-2">
+                <div className="flex justify-end gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => setStatusConfirmModal(null)}
@@ -389,9 +381,9 @@ export default function AccountForm({
                       setForm((current) => ({ ...current, statusAkun: 'nonaktif' }))
                       setStatusConfirmModal(null)
                     }}
-                    className="px-5 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold cursor-pointer"
+                    className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
                   >
-                    Ya, Nonaktifkan
+                    Nonaktifkan
                   </button>
                 </div>
               </>

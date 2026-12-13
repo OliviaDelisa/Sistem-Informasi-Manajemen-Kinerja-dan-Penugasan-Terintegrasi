@@ -1,5 +1,13 @@
 const { GoogleGenAI, Type } = require("@google/genai");
 
+function createGeminiClient(apiKey) {
+    const trimmed = String(apiKey || "").trim();
+    if (trimmed.startsWith("AQ.")) {
+        return new GoogleGenAI({ vertexai: true, apiKey: trimmed });
+    }
+    return new GoogleGenAI({ apiKey: trimmed });
+}
+
 const ACADEMIC_TITLE_PATTERNS = [
     /\bprof\.?\b/gi,
     /\bdr\.?\b/gi,
@@ -192,7 +200,7 @@ async function extractSkWithGemini(fileBuffer, mimeType) {
         throw err;
     }
 
-    const ai = new GoogleGenAI({ apiKey });
+    const ai = createGeminiClient(apiKey);
     const prompt = `Anda adalah asisten OCR dokumen resmi kepanitiaan/penugasan di Fakultas Teknologi Informasi (FTI), Universitas Andalas.
 Dokumen yang dilampirkan dapat berupa Surat Keputusan (SK), Surat Tugas, Nota Dinas, atau surat penunjukan panitia lainnya (dengan frasa seperti "Menugaskan kepada:", "Menimbang:", daftar tabel lampiran, atau daftar bernomor di badan surat).
 Ekstrak informasi berikut secara akurat:
@@ -335,7 +343,7 @@ async function extractTupoksiWithGemini(fileBuffer, mimeType, targetJabatanName 
         throw new Error("GEMINI_API_KEY belum dikonfigurasi pada server backend (.env).");
     }
 
-    const ai = new GoogleGenAI({ apiKey: apiKey.trim() });
+    const ai = createGeminiClient(apiKey);
     const base64Data = fileBuffer.toString("base64");
     const safeMime = mimeType === "image/jpg" ? "image/jpeg" : (mimeType || "application/pdf");
 
