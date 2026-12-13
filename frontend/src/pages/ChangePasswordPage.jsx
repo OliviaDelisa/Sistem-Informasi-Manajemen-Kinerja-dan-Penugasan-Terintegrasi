@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { changePasswordRequest } from '../services/authApi'
 import { useNotification } from '../context/NotificationContext'
-import logoApp from '../assets/logoapp.png'
+import logoApp from '../assets/logoapp.webp'
 
 function EyeIcon({ visible }) {
   return visible ? (

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import logoApp from '../assets/logoapp.png'
+import logoApp from '../assets/logoapp.webp'
 import { forgotPasswordRequest } from '../services/authApi'
 import { useNotification } from '../context/NotificationContext'
 

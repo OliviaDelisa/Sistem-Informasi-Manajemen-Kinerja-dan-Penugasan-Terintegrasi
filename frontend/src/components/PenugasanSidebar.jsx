@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import logoApp from '../assets/logoapp.png';
+import logoApp from '../assets/logoapp.webp';
 
 const MENU_BY_ROLE = {
   dekan: [

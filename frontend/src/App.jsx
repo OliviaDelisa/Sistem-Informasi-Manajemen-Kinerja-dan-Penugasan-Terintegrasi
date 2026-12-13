@@ -1,31 +1,44 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react'
 import './App.css'
 import './dashboard.css'
-import DashboardPage from './pages/DashboardPage'
 import LoginPage from './pages/LoginPage'
 import { roleConfig } from './components/roleConfig'
 import { loginRequest } from './services/authApi'
-import AccountManagementPage from './pages/AccountManagementPage'
-import PositionManagementPage from './pages/PositionManagementPage'
-import ChangePasswordPage from './pages/ChangePasswordPage'
-import ImporPresensiPage from './pages/ImporPresensiPage'
-import PenugasanPimpinan from './pages/PenugasanPimpinan'
-import PenugasanMasuk from './pages/PenugasanMasuk'
-import RiwayatPenugasan from './pages/RiwayatPenugasan'
-import PenugasanSidebar from './components/PenugasanSidebar'
-import PenugasanHeader from './components/PenugasanHeader'
-import MobileBottomNav from './components/MobileBottomNav'
-import LogbookPage from './pages/LogbookPage'
-import KepanitiaanPage from './pages/KepanitiaanPage'
-import KepanitiaanSaya from './pages/KepanitiaanSaya'
-import DashboardKinerjaPage from './pages/DashboardKinerjaPage'
-import RekapKinerjaPage from './pages/RekapKinerjaPage'
-import CatatanDisiplinPage from './pages/CatatanDisiplinPage'
-import AuditTrailPage from './pages/AuditTrailPage'
-import ValidasiLogbookKepanitiaanPage from './pages/ValidasiLogbookKepanitiaanPage'
 import { fetchJumlahMenunggu } from './services/kepanitiaanApi'
 import { fetchSubordinates } from './services/logbookApi'
 import { useNotification } from './context/NotificationContext'
+
+// Code-splitting (Lighthouse Optimization): hanya LoginPage yang dimuat awal; seluruh halaman internal dimuat on-demand
+const DashboardPage = lazy(() => import('./pages/DashboardPage'))
+const AccountManagementPage = lazy(() => import('./pages/AccountManagementPage'))
+const PositionManagementPage = lazy(() => import('./pages/PositionManagementPage'))
+const ChangePasswordPage = lazy(() => import('./pages/ChangePasswordPage'))
+const ImporPresensiPage = lazy(() => import('./pages/ImporPresensiPage'))
+const PenugasanPimpinan = lazy(() => import('./pages/PenugasanPimpinan'))
+const PenugasanMasuk = lazy(() => import('./pages/PenugasanMasuk'))
+const RiwayatPenugasan = lazy(() => import('./pages/RiwayatPenugasan'))
+const PenugasanSidebar = lazy(() => import('./components/PenugasanSidebar'))
+const PenugasanHeader = lazy(() => import('./components/PenugasanHeader'))
+const MobileBottomNav = lazy(() => import('./components/MobileBottomNav'))
+const LogbookPage = lazy(() => import('./pages/LogbookPage'))
+const KepanitiaanPage = lazy(() => import('./pages/KepanitiaanPage'))
+const KepanitiaanSaya = lazy(() => import('./pages/KepanitiaanSaya'))
+const DashboardKinerjaPage = lazy(() => import('./pages/DashboardKinerjaPage'))
+const RekapKinerjaPage = lazy(() => import('./pages/RekapKinerjaPage'))
+const CatatanDisiplinPage = lazy(() => import('./pages/CatatanDisiplinPage'))
+const AuditTrailPage = lazy(() => import('./pages/AuditTrailPage'))
+const ValidasiLogbookKepanitiaanPage = lazy(() => import('./pages/ValidasiLogbookKepanitiaanPage'))
+
+function PageLoader() {
+  return (
+    <div className="flex-1 flex items-center justify-center min-h-[280px] p-8">
+      <div className="flex items-center gap-2.5 text-xs font-semibold text-slate-500">
+        <span className="inline-block w-4 h-4 border-2 border-[#0F5132] border-t-transparent rounded-full animate-spin" />
+        <span>Memuat halaman...</span>
+      </div>
+    </div>
+  )
+}
 
 function App() {
   const mobileMenu = useRef(null)
@@ -173,10 +186,14 @@ function App() {
   }
 
   if (user?.wajibGantiPassword) {
-    return <ChangePasswordPage user={user} onChanged={() => {
-      setUser({ ...user, wajibGantiPassword: false })
-      showSuccess('Password berhasil diganti. Silakan lanjutkan menggunakan sistem.', { title: 'Password Diperbarui' })
-    }} />
+    return (
+      <Suspense fallback={<PageLoader />}>
+        <ChangePasswordPage user={user} onChanged={() => {
+          setUser({ ...user, wajibGantiPassword: false })
+          showSuccess('Password berhasil diganti. Silakan lanjutkan menggunakan sistem.', { title: 'Password Diperbarui' })
+        }} />
+      </Suspense>
+    )
   }
 
   if (['dekan', 'kepalaKantor', 'kasi', 'tendik', 'dosen'].includes(user?.roleKey)) {
@@ -202,90 +219,94 @@ function App() {
       },
     }
     return (
-      <div className="work-portal flex min-h-screen bg-[#F4F7F5]">
-        <div className="hidden md:block">
-          <PenugasanSidebar {...sidebarProps} />
-        </div>
-        <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-0 md:overflow-x-hidden">
-          <PenugasanHeader
-            user={user}
-            userId={user.id}
-            roleKey={user.roleKey}
-            activeMenu={activeMenu}
-            userName={user.name}
-            userRole={user.position || role.label}
-            userEmail={user.username}
-            onOpenRiwayatDetail={handleOpenRiwayatDetail}
-            onLogout={handleLogout}
-          />
-          {activeMenu === 'dashboard' && user.roleKey !== 'dosen' && (
-            <DashboardKinerjaPage user={user} onNavigate={setActiveMenu} />
-          )}
-          {activeMenu === 'penugasan' && user.roleKey !== 'dosen' && (
-            <PenugasanPimpinan
+      <Suspense fallback={<PageLoader />}>
+        <div className="work-portal flex min-h-screen bg-[#F4F7F5]">
+          <div className="hidden md:block">
+            <PenugasanSidebar {...sidebarProps} />
+          </div>
+          <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-0 md:overflow-x-hidden">
+            <PenugasanHeader
               user={user}
+              userId={user.id}
+              roleKey={user.roleKey}
+              activeMenu={activeMenu}
+              userName={user.name}
+              userRole={user.position || role.label}
+              userEmail={user.username}
               onOpenRiwayatDetail={handleOpenRiwayatDetail}
+              onLogout={handleLogout}
             />
-          )}
-          {activeMenu === 'penugasan-masuk' && user.roleKey !== 'dosen' && (
-            <PenugasanMasuk user={user} onOpenRiwayatDetail={handleOpenRiwayatDetail} />
-          )}
-          {activeMenu === 'riwayat' && user.roleKey !== 'dosen' && (
-            <RiwayatPenugasan
-              user={user}
-              initialSelectedId={selectedRiwayatId}
-              onClearSelectedId={() => setSelectedRiwayatId(null)}
-            />
-          )}
-          {activeMenu === 'logbook' && user.roleKey !== 'dosen' && (
-            <LogbookPage
-              user={user}
-              onQueueCountChange={handleQueueCountChange}
-            />
-          )}
-          {activeMenu === 'validasi-kepanitiaan' && user.roleKey !== 'dekan' && (
-            <ValidasiLogbookKepanitiaanPage user={user} />
-          )}
-          {showKepanitiaanDekan && <KepanitiaanPage user={user} />}
-          {showKepanitiaanSaya && (
-            <KepanitiaanSaya user={user} onResponded={refreshKepanitiaanPending} />
-          )}
-          {activeMenu === 'rekap' && user.roleKey !== 'dosen' && (
-            <RekapKinerjaPage user={user} />
-          )}
-          {activeMenu === 'catatan-disiplin' && user.roleKey === 'dekan' && (
-            <CatatanDisiplinPage user={user} />
-          )}
-          {(
-            (user.roleKey === 'dosen' && !['kepanitiaan', 'validasi-kepanitiaan'].includes(activeMenu)) ||
-            (user.roleKey === 'dekan' && activeMenu === 'validasi-kepanitiaan') ||
-            (user.roleKey !== 'dekan' && activeMenu === 'catatan-disiplin') ||
-            (!['dashboard', 'penugasan', 'penugasan-masuk', 'riwayat', 'logbook', 'validasi-kepanitiaan', 'rekap', 'catatan-disiplin'].includes(activeMenu) && !showKepanitiaanDekan && !showKepanitiaanSaya)
-          ) && (
-            <div className="p-12 flex flex-col items-center justify-center min-h-[360px] text-center">
-              <h2 className="text-lg font-bold text-slate-900">
-                Halaman tidak tersedia
-              </h2>
-              <button
-                onClick={() =>
-                  setActiveMenu(user.roleKey === 'dosen' ? 'kepanitiaan' : 'dashboard')
-                }
-                className="mt-4 px-4 py-2 rounded-xl bg-[#0F5132] text-white text-xs font-semibold hover:bg-[#14532D] shadow-xs cursor-pointer"
-              >
-                {user.roleKey === 'dosen' ? 'Buka Kepanitiaan' : 'Buka Dashboard'}
-              </button>
-            </div>
-          )}
+            <Suspense fallback={<PageLoader />}>
+              {activeMenu === 'dashboard' && user.roleKey !== 'dosen' && (
+                <DashboardKinerjaPage user={user} onNavigate={setActiveMenu} />
+              )}
+              {activeMenu === 'penugasan' && user.roleKey !== 'dosen' && (
+                <PenugasanPimpinan
+                  user={user}
+                  onOpenRiwayatDetail={handleOpenRiwayatDetail}
+                />
+              )}
+              {activeMenu === 'penugasan-masuk' && user.roleKey !== 'dosen' && (
+                <PenugasanMasuk user={user} onOpenRiwayatDetail={handleOpenRiwayatDetail} />
+              )}
+              {activeMenu === 'riwayat' && user.roleKey !== 'dosen' && (
+                <RiwayatPenugasan
+                  user={user}
+                  initialSelectedId={selectedRiwayatId}
+                  onClearSelectedId={() => setSelectedRiwayatId(null)}
+                />
+              )}
+              {activeMenu === 'logbook' && user.roleKey !== 'dosen' && (
+                <LogbookPage
+                  user={user}
+                  onQueueCountChange={handleQueueCountChange}
+                />
+              )}
+              {activeMenu === 'validasi-kepanitiaan' && user.roleKey !== 'dekan' && (
+                <ValidasiLogbookKepanitiaanPage user={user} />
+              )}
+              {showKepanitiaanDekan && <KepanitiaanPage user={user} />}
+              {showKepanitiaanSaya && (
+                <KepanitiaanSaya user={user} onResponded={refreshKepanitiaanPending} />
+              )}
+              {activeMenu === 'rekap' && user.roleKey !== 'dosen' && (
+                <RekapKinerjaPage user={user} />
+              )}
+              {activeMenu === 'catatan-disiplin' && user.roleKey === 'dekan' && (
+                <CatatanDisiplinPage user={user} />
+              )}
+              {(
+                (user.roleKey === 'dosen' && !['kepanitiaan', 'validasi-kepanitiaan'].includes(activeMenu)) ||
+                (user.roleKey === 'dekan' && activeMenu === 'validasi-kepanitiaan') ||
+                (user.roleKey !== 'dekan' && activeMenu === 'catatan-disiplin') ||
+                (!['dashboard', 'penugasan', 'penugasan-masuk', 'riwayat', 'logbook', 'validasi-kepanitiaan', 'rekap', 'catatan-disiplin'].includes(activeMenu) && !showKepanitiaanDekan && !showKepanitiaanSaya)
+              ) && (
+                <div className="p-12 flex flex-col items-center justify-center min-h-[360px] text-center">
+                  <h2 className="text-lg font-bold text-slate-900">
+                    Halaman tidak tersedia
+                  </h2>
+                  <button
+                    onClick={() =>
+                      setActiveMenu(user.roleKey === 'dosen' ? 'kepanitiaan' : 'dashboard')
+                    }
+                    className="mt-4 px-4 py-2 rounded-xl bg-[#0F5132] text-white text-xs font-semibold hover:bg-[#14532D] shadow-xs cursor-pointer"
+                  >
+                    {user.roleKey === 'dosen' ? 'Buka Kepanitiaan' : 'Buka Dashboard'}
+                  </button>
+                </div>
+              )}
+            </Suspense>
+          </div>
+          <MobileBottomNav
+            roleKey={user.roleKey}
+            userPosition={user.position || role.label}
+            activeMenu={activeMenu}
+            SubordinateSummary={SubordinateSummary}
+            kepanitiaanPending={kepanitiaanPending}
+            onSelectMenu={sidebarProps.onSelectMenu}
+          />
         </div>
-        <MobileBottomNav
-          roleKey={user.roleKey}
-          userPosition={user.position || role.label}
-          activeMenu={activeMenu}
-          SubordinateSummary={SubordinateSummary}
-          kepanitiaanPending={kepanitiaanPending}
-          onSelectMenu={sidebarProps.onSelectMenu}
-        />
-      </div>
+      </Suspense>
     )
   }
 
@@ -305,13 +326,15 @@ function App() {
   }
 
   return (
-    <DashboardPage
-      role={role}
-      activeMenu={activeMenu}
-      setActiveMenu={setActiveMenu}
-      onLogout={handleLogout}
-      page={page}
-    />
+    <Suspense fallback={<PageLoader />}>
+      <DashboardPage
+        role={role}
+        activeMenu={activeMenu}
+        setActiveMenu={setActiveMenu}
+        onLogout={handleLogout}
+        page={<Suspense fallback={<PageLoader />}>{page}</Suspense>}
+      />
+    </Suspense>
   )
 }
 
