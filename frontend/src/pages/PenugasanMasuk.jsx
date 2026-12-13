@@ -198,12 +198,6 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
           <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
             Penugasan Masuk
           </h1>
-          {delegationRuleText && (
-            <div className="mt-1.5 inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-[#0F5132]">
-              <span>🔒 Aturan Hierarki Delegasi:</span>
-              <span>{delegationRuleText}</span>
-            </div>
-          )}
         </div>
         {canDelegate && (
           <button

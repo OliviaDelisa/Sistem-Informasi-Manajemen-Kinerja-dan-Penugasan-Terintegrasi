@@ -213,3 +213,22 @@ export async function validateLogbookApi(idLogbook, payload, userId) {
   if (!res.ok || !json.success) throw new Error(json.message || `HTTP ${res.status}`);
   return json;
 }
+
+// Refactor 7F-2 (Single Source of Truth): Endpoint monitoring & validasi seragam lintas role
+export async function fetchMonitoringLogbooks(userId, filters = {}) {
+  const params = new URLSearchParams();
+  if (filters.role && filters.role !== 'Semua') params.set('role', filters.role);
+  if (filters.status && filters.status !== 'Semua') params.set('status', filters.status);
+  if (filters.divisi && filters.divisi !== 'Semua') params.set('divisi', filters.divisi);
+  if (filters.pegawai_id && filters.pegawai_id !== 'Semua') params.set('pegawai_id', filters.pegawai_id);
+  if (filters.periode) params.set('periode', filters.periode);
+  if (filters.tanggal) params.set('tanggal', filters.tanggal);
+  if (filters.search) params.set('search', filters.search);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await fetch(`${API_BASE_URL}/logbook/monitoring${qs}`, {
+    headers: { 'x-user-id': String(userId || '') },
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) throw new Error(json.message || `HTTP ${res.status}`);
+  return json;
+}

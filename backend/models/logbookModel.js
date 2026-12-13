@@ -1,5 +1,10 @@
 const db = require("../config/database");
 const { catatAudit } = require("../services/auditService");
+const {
+    canValidateLogbook,
+    canViewLogbook,
+    getAccessibleLogbookScopeSql,
+} = require("../services/logbookAccessService");
 const fs = require("fs/promises");
 const path = require("path");
 const crypto = require("crypto");
@@ -518,8 +523,10 @@ const reviewerRoleByOwnerRole = {
 async function getUserRole(connection, idPengguna) {
     const [[user]] = await connection.execute(
         `SELECT p.id_pengguna, p.id_atasan, p.id_unit, p.id_jabatan, p.nama,
-                r.nama_role, p.status_akun
-         FROM pengguna p JOIN \`role\` r ON r.id_role = p.id_role
+                r.nama_role, j.nama_jabatan, p.status_akun
+         FROM pengguna p
+         JOIN \`role\` r ON r.id_role = p.id_role
+         LEFT JOIN jabatan j ON j.id_jabatan = p.id_jabatan
          WHERE p.id_pengguna = ?`,
         [Number(idPengguna)],
     );
@@ -1295,6 +1302,129 @@ async function getSubordinates(idSupervisor) {
 }
 
 /**
+ * Refactor 7F-2 (Single Source of Truth): Monitoring & Validasi Logbook Terpadu Lintas Role
+ * Dipakai seragam oleh Dekan (read-only), Wakil Dekan I/II, Kepala Kantor, dan Kasi.
+ * Setiap baris mengembalikan `can_validate` dari helper terpusat `canValidateLogbook`.
+ */
+async function getUnifiedMonitoringLogbooks(idViewer, filters = {}) {
+    const viewer = await getUserRole(db, idViewer);
+    if (!viewer || viewer.status_akun !== 'aktif') {
+        const error = new Error('Akun pengguna tidak ditemukan atau tidak aktif.');
+        error.statusCode = 403;
+        throw error;
+    }
+
+    const scope = getAccessibleLogbookScopeSql(viewer);
+    if (scope.mode === 'none') {
+        const error = new Error('Akses ditolak: peran Anda tidak berwenang mengakses monitoring logbook bawahan.');
+        error.statusCode = 403;
+        throw error;
+    }
+
+    let sql = `
+        SELECT l.id_logbook AS id, l.id_pengguna AS idPemilik,
+               p.id_atasan AS owner_atasan,
+               l.id_peninjau_aktif,
+               pg.id_pemberi AS id_pemberi_penugasan,
+               p.nama AS namaBawahan,
+               ownerRole.nama_role AS roleBawahan,
+               COALESCE(j.nama_jabatan, 'Pegawai') AS jabatanBawahan,
+               u.id_unit AS idDivisi, COALESCE(u.nama_unit, 'Unit belum ditentukan') AS divisi,
+               DATE_FORMAT(l.tgl_kegiatan, '%d %b %Y') AS tanggal,
+               DATE_FORMAT(l.tgl_kegiatan, '%Y-%m-%d') AS tglRaw,
+               DATE_FORMAT(l.tgl_pengajuan, '%Y-%m-%d') AS tglPengajuan,
+               COALESCE(l.waktu, '08:00 - 16:00') AS waktu, l.periode,
+               l.kategori, COALESCE(l.judul, l.kategori) AS judul, l.uraian,
+               COALESCE(l.target, 'Terlaksana') AS targetOutput,
+               COALESCE(l.hasil, l.target, 'Terlaksana') AS outputShort,
+               l.kuantitas,
+               l.satuan_kuantitas AS satuan,
+               l.status,
+               l.validation_status AS validationStatus,
+               CASE WHEN l.status = 'divalidasi' THEN 'sah'
+                    WHEN l.status = 'perlu_revisi' THEN 'revisi'
+                    WHEN l.status = 'dikembalikan' THEN 'dikembalikan'
+                    ELSE 'review' END AS statusKey,
+               CASE WHEN l.status = 'divalidasi' THEN 'Tervalidasi'
+                    WHEN l.status = 'perlu_revisi' THEN 'Revisi'
+                    WHEN l.status = 'dikembalikan' THEN 'Ditolak'
+                    ELSE 'Menunggu Validasi' END AS statusLabel,
+               b.id_bukti AS berkasId, b.nama_berkas AS berkasNama, b.jenis_berkas AS berkasJenis
+        FROM logbook l
+        JOIN pengguna p ON p.id_pengguna = l.id_pengguna
+        JOIN \`role\` ownerRole ON ownerRole.id_role = p.id_role
+        LEFT JOIN jabatan j ON j.id_jabatan = p.id_jabatan
+        LEFT JOIN unit_kerja u ON u.id_unit = p.id_unit
+        LEFT JOIN penugasan pg ON pg.id_penugasan = l.id_penugasan
+        LEFT JOIN (
+            SELECT id_logbook, id_bukti, nama_berkas, jenis_berkas,
+                   ROW_NUMBER() OVER (PARTITION BY id_logbook ORDER BY id_bukti DESC) AS rn
+            FROM bukti_logbook
+        ) b ON b.id_logbook = l.id_logbook AND b.rn = 1
+        WHERE p.status_akun = 'aktif'
+          AND l.id_kepanitiaan IS NULL
+          AND LOWER(l.kategori) <> 'kepanitiaan'
+          AND (${scope.clause})
+    `;
+    const params = [...scope.params];
+
+    if (filters.role && filters.role !== 'Semua') {
+        sql += ` AND ownerRole.nama_role = ?`;
+        params.push(filters.role);
+    }
+    if (filters.status && filters.status !== 'Semua') {
+        const s = String(filters.status).trim().toLowerCase();
+        if (s === 'tervalidasi' || s === 'divalidasi' || s === 'sah') {
+            sql += ` AND l.status = 'divalidasi'`;
+        } else if (s === 'revisi' || s === 'perlu_revisi') {
+            sql += ` AND l.status = 'perlu_revisi'`;
+        } else if (s === 'ditolak' || s === 'dikembalikan') {
+            sql += ` AND l.status = 'dikembalikan'`;
+        } else if (s === 'menunggu validasi' || s === 'menunggu validasi atasan' || s === 'review') {
+            sql += ` AND l.status IN ('diajukan', 'direview')`;
+        }
+    }
+    if (filters.divisi && filters.divisi !== 'Semua') {
+        if (/^\d+$/.test(String(filters.divisi).trim())) {
+            sql += ` AND u.id_unit = ?`;
+            params.push(Number(filters.divisi));
+        } else {
+            sql += ` AND u.nama_unit = ?`;
+            params.push(String(filters.divisi).trim());
+        }
+    }
+    if (filters.pegawai_id && filters.pegawai_id !== 'Semua' && /^\d+$/.test(String(filters.pegawai_id).trim())) {
+        sql += ` AND l.id_pengguna = ?`;
+        params.push(Number(filters.pegawai_id));
+    }
+    const normalizedPeriode = normalizePeriode(filters.periode);
+    if (normalizedPeriode) {
+        sql += ` AND l.periode = ?`;
+        params.push(normalizedPeriode);
+    }
+    if (filters.tanggal && /^\d{4}-\d{2}-\d{2}$/.test(filters.tanggal)) {
+        sql += ` AND l.tgl_kegiatan = ?`;
+        params.push(filters.tanggal);
+    }
+    if (filters.search && filters.search.trim()) {
+        const kw = `%${filters.search.trim()}%`;
+        sql += ` AND (p.nama LIKE ? OR l.judul LIKE ? OR l.uraian LIKE ? OR u.nama_unit LIKE ?)`;
+        params.push(kw, kw, kw, kw);
+    }
+
+    sql += ` ORDER BY l.tgl_kegiatan DESC, l.id_logbook DESC`;
+    const [rows] = await db.execute(sql, params);
+
+    return {
+        mode: scope.mode,
+        rows: rows.map((row) => ({
+            ...row,
+            can_validate: canValidateLogbook(viewer, row),
+        })),
+    };
+}
+
+/**
  * Modul 6 (#50 & #56): Monitoring Read-Only Logbook Kegiatan untuk Dekan / Wakil Dekan
  * Menampilkan seluruh logbook bawahan (Kepala Kantor, Kasi, Tendik, dll.) dengan filter Role, Periode, Tanggal.
  */
@@ -1305,6 +1435,11 @@ async function getDekanAssignedLogbooks(idSupervisor, filters = {}) {
         error.statusCode = 403;
         throw error;
     }
+
+    const isWakilDekan = /wakil dekan/i.test(supervisor.nama_jabatan || '');
+    const statusScopeCondition = isWakilDekan
+        ? `(l.status = 'divalidasi' OR (ownerRole.nama_role = 'Kepala Kantor' AND l.status IN ('diajukan', 'direview', 'perlu_revisi', 'dikembalikan')))`
+        : `l.status = 'divalidasi'`;
 
     let sql = `
         SELECT l.id_logbook AS id, l.id_pengguna AS idPemilik,
@@ -1322,6 +1457,7 @@ async function getDekanAssignedLogbooks(idSupervisor, filters = {}) {
                l.kuantitas,
                l.satuan_kuantitas AS satuan,
                l.status,
+               l.validation_status AS validationStatus,
                CASE WHEN l.status = 'divalidasi' THEN 'sah'
                     WHEN l.status = 'perlu_revisi' THEN 'revisi'
                     WHEN l.status = 'dikembalikan' THEN 'dikembalikan'
@@ -1342,16 +1478,41 @@ async function getDekanAssignedLogbooks(idSupervisor, filters = {}) {
             FROM bukti_logbook
         ) b ON b.id_logbook = l.id_logbook AND b.rn = 1
         WHERE p.status_akun = 'aktif'
-          AND ownerRole.nama_role IN ('Kepala Kantor', 'Kasi', 'Tendik', 'Dosen')
+          AND ownerRole.nama_role IN ('Kepala Kantor', 'Kasi', 'Tendik')
           AND l.id_kepanitiaan IS NULL
           AND LOWER(l.kategori) <> 'kepanitiaan'
-          AND l.status IN ('diajukan', 'direview', 'perlu_revisi', 'divalidasi', 'dikembalikan')
+          AND ${statusScopeCondition}
     `;
     const params = [];
 
     if (filters.role && filters.role !== 'Semua') {
         sql += ` AND ownerRole.nama_role = ?`;
         params.push(filters.role);
+    }
+    if (filters.status && filters.status !== 'Semua') {
+        const s = String(filters.status).trim().toLowerCase();
+        if (s === 'tervalidasi' || s === 'divalidasi' || s === 'sah') {
+            sql += ` AND l.status = 'divalidasi'`;
+        } else if (s === 'revisi' || s === 'perlu_revisi') {
+            sql += ` AND l.status = 'perlu_revisi'`;
+        } else if (s === 'ditolak' || s === 'dikembalikan') {
+            sql += ` AND l.status = 'dikembalikan'`;
+        } else if (s === 'menunggu validasi' || s === 'menunggu validasi atasan' || s === 'review') {
+            sql += ` AND l.status IN ('diajukan', 'direview')`;
+        }
+    }
+    if (filters.divisi && filters.divisi !== 'Semua') {
+        if (/^\d+$/.test(String(filters.divisi).trim())) {
+            sql += ` AND u.id_unit = ?`;
+            params.push(Number(filters.divisi));
+        } else {
+            sql += ` AND u.nama_unit = ?`;
+            params.push(String(filters.divisi).trim());
+        }
+    }
+    if (filters.pegawai_id && filters.pegawai_id !== 'Semua' && /^\d+$/.test(String(filters.pegawai_id).trim())) {
+        sql += ` AND l.id_pengguna = ?`;
+        params.push(Number(filters.pegawai_id));
     }
     const normalizedPeriode = normalizePeriode(filters.periode);
     if (normalizedPeriode) {
@@ -1738,6 +1899,7 @@ async function getLogbookDetail(idLogbook, idSupervisor = null) {
             END AS statusLabel,
             DATE_FORMAT(l.tgl_pengajuan, '%d %b %Y %H:%i') AS tglPengajuanFormatted,
             p.nama AS nama_pegawai,
+            p.id_atasan AS owner_atasan,
             p.username AS email_pegawai,
             ownerRole.nama_role AS role_pemilik,
             member.peran AS jabatan_kepanitiaan,
@@ -1777,36 +1939,23 @@ async function getLogbookDetail(idLogbook, idSupervisor = null) {
 
     const logbook = rows[0];
 
-    // Cek hak akses jika atasan mengakses logbook bawahan
+    // Cek hak akses terpusat (Refactor 7F-2 Single Source of Truth)
+    let supervisor = null;
     if (idSupervisor) {
         const supId = Number(idSupervisor);
         const ownerId = Number(logbook.id_pengguna);
-        const activeReviewerId = Number(logbook.id_peninjau_aktif) || null;
-        const supervisor = ownerId !== supId ? await getUserRole(db, supId) : null;
-        if (ownerId !== supId &&
-            (!supervisor || supervisor.status_akun !== 'aktif' ||
-             (logbook.id_kepanitiaan
-                ? (logbook.jabatan_kepanitiaan === 'Ketua'
-                    ? supervisor.nama_role !== 'Superadmin'
-                    : Number(logbook.id_ketua_kepanitiaan) !== supId)
-                : logbook.id_penugasan
-                    ? Number(logbook.id_pemberi_penugasan) !== supId
-                : reviewerRoleByOwnerRole[logbook.role_pemilik] !== supervisor.nama_role))) {
+        supervisor = await getUserRole(db, supId);
+
+        if (ownerId !== supId && !canViewLogbook(supervisor, logbook)) {
             const error = new Error("Akses ditolak: jabatan Anda tidak berwenang memeriksa logbook ini.");
-            error.statusCode = 403;
-            throw error;
-        }
-        if (ownerId !== supId && activeReviewerId !== supId &&
-            !Number(logbook.has_reviewed_by_supervisor)) {
-            const error = new Error("Akses ditolak: logbook ini tidak sedang ditugaskan kepada Anda untuk divalidasi.");
             error.statusCode = 403;
             throw error;
         }
     }
 
-    logbook.canReview = Boolean(idSupervisor) &&
-        ['diajukan', 'direview'].includes(logbook.status) &&
-        Number(logbook.id_peninjau_aktif) === Number(idSupervisor);
+    const canValidate = Boolean(supervisor && canValidateLogbook(supervisor, logbook));
+    logbook.can_validate = canValidate;
+    logbook.canReview = canValidate && ['diajukan', 'direview', 'perlu_revisi'].includes(logbook.status);
 
     // Ambil seluruh berkas bukti/lampiran dari tabel bukti_logbook
     const [buktiRows] = await db.execute(
@@ -2619,6 +2768,7 @@ module.exports = {
     resubmitRevision,
     seedSampleLogbooks,
     getSubordinates,
+    getUnifiedMonitoringLogbooks,
     getDekanAssignedLogbooks,
     getSubordinateLogbookData,
     reviewAndValidateLogbook,

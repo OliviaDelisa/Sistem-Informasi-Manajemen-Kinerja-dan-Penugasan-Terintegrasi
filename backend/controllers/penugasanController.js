@@ -678,6 +678,12 @@ async function createPenugasan(req, res) {
             message: "Prioritas harus bernilai mendesak, penting, atau normal."
         });
     }
+    const tenggatDateStr = String(tenggat).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(tenggatDateStr) || tenggatDateStr < getTodayWibDateStr()) {
+        return res.status(400).json({
+            message: "Tenggat waktu penugasan tidak boleh sebelum tanggal hari ini."
+        });
+    }
 
     const connection = await db.getConnection();
     try {
@@ -825,6 +831,10 @@ async function updatePenugasan(req, res) {
 
     if (!id_penugasan || !id_penerima || !deskripsi || !prioritas || !tenggat) {
         return res.status(400).json({ message: "Seluruh field perubahan penugasan wajib diisi." });
+    }
+    const tenggatUpdateStr = String(tenggat).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(tenggatUpdateStr) || tenggatUpdateStr < getTodayWibDateStr()) {
+        return res.status(400).json({ message: "Tenggat waktu penugasan tidak boleh sebelum tanggal hari ini." });
     }
 
     const connection = await db.getConnection();
@@ -1231,6 +1241,13 @@ async function delegatePenugasan(req, res) {
         if (!tenggat) {
             await connection.rollback();
             return res.status(400).json({ message: "Tenggat waktu wajib diisi." });
+        }
+        const tenggatDelegasiStr = String(tenggat).slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(tenggatDelegasiStr) || tenggatDelegasiStr < getTodayWibDateStr()) {
+            await connection.rollback();
+            return res.status(400).json({
+                message: "Tenggat waktu pendelegasian tidak boleh sebelum tanggal hari ini."
+            });
         }
 
         const actorId = id_pemberi_delegasi || targetTask.id_penerima;

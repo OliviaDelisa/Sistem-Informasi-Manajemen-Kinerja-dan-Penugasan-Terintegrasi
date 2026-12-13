@@ -2,6 +2,7 @@ const logbookModel = require("../models/logbookModel");
 const db = require("../config/database");
 const emailService = require("../services/emailService");
 const { getRoleDefinition } = require("../config/rbacConfig");
+const { canValidateLogbook, isDekanOnly } = require("../services/logbookAccessService");
 const fs = require("fs/promises");
 
 function getTodayWibStr() {
@@ -98,6 +99,14 @@ async function createLogbook(req, res) {
         }
 
         const ownerId = req.user?.id_pengguna || idPengguna;
+        // Patch 7F: Dekan dan Wakil Dekan I/II tidak membuat logbook pribadi
+        const creatorDef = getRoleDefinition(req.user);
+        if (creatorDef?.code === "LEVEL_1_DEKAN" || creatorDef?.code === "LEVEL_2_WAKIL_DEKAN") {
+            return res.status(403).json({
+                success: false,
+                message: "Dekan dan Wakil Dekan tidak membuat logbook pribadi.",
+            });
+        }
         if (req.user?.nama_role === "Dosen" && kategori !== "Kepanitiaan") {
             return res.status(403).json({ success: false, message: "Dosen hanya dapat mencatat logbook dengan kategori Kepanitiaan." });
         }
@@ -270,6 +279,36 @@ async function getSubordinates(req, res) {
     }
 }
 
+// Refactor 7F-2 (Single Source of Truth): GET /api/logbook/monitoring
+// Endpoint seragam untuk Dekan (read-only), Wakil Dekan I & II, Kepala Kantor, dan Kasi
+async function getMonitoringLogbooks(req, res) {
+    try {
+        const viewerId = req.user?.id_pengguna || req.query.supervisorId || req.query.userId;
+        if (!viewerId) {
+            return res.status(401).json({ success: false, message: "Autentikasi pengguna diperlukan." });
+        }
+        const filters = {
+            role: req.query.role,
+            status: req.query.status,
+            divisi: req.query.divisi || req.query.unit,
+            pegawai_id: req.query.pegawai_id || req.query.pegawaiId,
+            periode: req.query.periode,
+            tanggal: req.query.tanggal,
+            search: req.query.search,
+        };
+        const { mode, rows } = await logbookModel.getUnifiedMonitoringLogbooks(viewerId, filters);
+        return res.json({
+            success: true,
+            mode,
+            readOnly: isDekanOnly(req.user) || mode === "dekan_readonly" || mode === "superadmin_readonly",
+            data: rows,
+        });
+    } catch (error) {
+        console.error("Gagal mengambil logbook monitoring terpadu:", error);
+        return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+    }
+}
+
 async function getDekanAssignedLogbooks(req, res) {
     try {
         const supervisorId = req.query.supervisorId || req.query.idPengguna || req.query.userId;
@@ -278,6 +317,9 @@ async function getDekanAssignedLogbooks(req, res) {
         }
         const filters = {
             role: req.query.role,
+            status: req.query.status,
+            divisi: req.query.divisi || req.query.unit,
+            pegawai_id: req.query.pegawai_id || req.query.pegawaiId,
             periode: req.query.periode,
             tanggal: req.query.tanggal,
             search: req.query.search,
@@ -319,6 +361,13 @@ async function getSubordinateLogbooks(req, res) {
 
 async function reviewSubordinateLogbook(req, res) {
     try {
+        // Patch 7F: Dekan tidak boleh memvalidasi/mereview logbook (pure read-only monitoring)
+        if (getRoleDefinition(req.user)?.code === "LEVEL_1_DEKAN") {
+            return res.status(403).json({
+                success: false,
+                message: "Dekan hanya memiliki akses monitoring dan tidak dapat memvalidasi logbook.",
+            });
+        }
         const idLogbook = Number(req.params.id);
         const {
             idSupervisor,
@@ -337,6 +386,12 @@ async function reviewSubordinateLogbook(req, res) {
             return res.status(400).json({
                 success: false,
                 message: "ID Logbook, ID Supervisor, dan aksi review wajib disertakan."
+            });
+        }
+        if (tenggatRevisi && String(tenggatRevisi).slice(0, 10) < getTodayWibStr()) {
+            return res.status(400).json({
+                success: false,
+                message: "Tenggat revisi tidak boleh sebelum tanggal hari ini."
             });
         }
 
@@ -459,8 +514,21 @@ async function getDailyWorksheet(req, res) {
 
 async function reviewDailyWorksheet(req, res) {
     try {
+        // Patch 7F: Dekan tidak boleh memvalidasi worksheet harian (pure read-only monitoring)
+        if (getRoleDefinition(req.user)?.code === "LEVEL_1_DEKAN") {
+            return res.status(403).json({
+                success: false,
+                message: "Dekan hanya memiliki akses monitoring dan tidak dapat memvalidasi logbook.",
+            });
+        }
         const reviewerId = req.user?.id_pengguna || req.body.idSupervisor;
         const { idPengguna, tanggal, action, catatanRevisi, aspekRevisi, tenggatRevisi, komentar } = req.body;
+        if (tenggatRevisi && String(tenggatRevisi).slice(0, 10) < getTodayWibStr()) {
+            return res.status(400).json({
+                success: false,
+                message: "Tenggat revisi tidak boleh sebelum tanggal hari ini."
+            });
+        }
         const result = await logbookModel.reviewDailyWorksheet({
             idPengguna,
             tanggal,
@@ -652,37 +720,13 @@ async function validateLogbook(req, res) {
             return res.status(403).json({ success: false, message: "Anda tidak dapat memvalidasi logbook milik sendiri." });
         }
 
-        const validatorDef = getRoleDefinition(req.user);
-        let isAuthorized = false;
-
-        if (validatorDef?.code === "LEVEL_1_DEKAN") {
-            isAuthorized = true;
-        } else if (validatorDef?.code === "LEVEL_2_WAKIL_DEKAN") {
-            // Wakil Dekan I & II boleh memvalidasi Kepala Kantor, Kasi pada penugasan bypass/yang diberikannya, atau bawahan langsung
-            isAuthorized =
-                entry.owner_role === "Kepala Kantor" ||
-                Number(entry.owner_atasan) === validatorId ||
-                Number(entry.id_peninjau_aktif) === validatorId ||
-                Number(entry.task_giver) === validatorId;
-        } else if (validatorDef?.code === "LEVEL_3_KEPALA_KANTOR") {
-            isAuthorized =
-                entry.owner_role === "Kasi" ||
-                Number(entry.owner_atasan) === validatorId ||
-                Number(entry.id_peninjau_aktif) === validatorId ||
-                Number(entry.task_giver) === validatorId;
-        } else if (validatorDef?.code === "LEVEL_4_KASI") {
-            isAuthorized =
-                Number(entry.owner_atasan) === validatorId ||
-                Number(entry.id_peninjau_aktif) === validatorId ||
-                Number(entry.task_giver) === validatorId;
-        }
-
-        if (!isAuthorized) {
+        // Refactor 7F-2 (Single Source of Truth): Gunakan helper terpusat canValidateLogbook
+        if (!canValidateLogbook(req.user, entry)) {
             await connection.rollback();
-            return res.status(403).json({
-                success: false,
-                message: "Anda tidak memiliki wewenang untuk memvalidasi logbook pegawai ini.",
-            });
+            const msg = isDekanOnly(req.user)
+                ? "Dekan hanya memiliki akses monitoring dan tidak dapat memvalidasi logbook."
+                : "Anda tidak memiliki wewenang untuk memvalidasi logbook pegawai ini.";
+            return res.status(403).json({ success: false, message: msg });
         }
 
         const todayWib = getTodayWibStr();
@@ -833,6 +877,7 @@ module.exports = {
     getCommitteeReviewQueue,
     submitRevision,
     getSubordinates,
+    getMonitoringLogbooks,
     getDekanAssignedLogbooks,
     getSubordinateLogbooks,
     reviewSubordinateLogbook,

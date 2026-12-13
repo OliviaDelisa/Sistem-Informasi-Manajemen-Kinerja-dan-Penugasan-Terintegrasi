@@ -125,6 +125,7 @@ export default function RekomendasiSpkPage({ user, onSelectCandidateForAssignmen
               <label className="text-xs font-semibold text-slate-700">Tenggat</label>
               <input
                 type="date"
+                min={new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())}
                 value={tenggat}
                 onChange={(e) => setTenggat(e.target.value)}
                 className="h-10 px-3 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-medium focus:bg-white focus:border-[#0F5132] focus:outline-none"

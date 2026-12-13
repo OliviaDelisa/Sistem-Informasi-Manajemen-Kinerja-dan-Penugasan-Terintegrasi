@@ -118,6 +118,16 @@ export default function CreateAssignmentModal({
       setErrorMsg('Alasan eskalasi / bypass wajib diisi saat mengirim langsung ke Kasi.');
       return;
     }
+    const todayWib = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    if (String(tenggat).slice(0, 10) < todayWib) {
+      setErrorMsg('Tenggat waktu penugasan tidak boleh sebelum tanggal hari ini.');
+      return;
+    }
     setSubmitting(true);
     try {
       await onSubmit({
@@ -315,6 +325,7 @@ export default function CreateAssignmentModal({
               <input
                 type="date"
                 required
+                min={new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())}
                 value={tenggat}
                 onChange={(e) => setTenggat(e.target.value)}
                 className="w-full px-3.5 py-2 rounded-lg bg-[#F8FAFC] border border-gray-200 text-xs font-medium text-[#0B1C30] focus:outline-none focus:border-[#0F5132]"
@@ -337,25 +348,11 @@ export default function CreateAssignmentModal({
             />
           </div>
 
-          {/* FR-02 (Tahap 7B): Catatan Konsideran */}
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-bold text-[#0B1C30]">
-              Catatan Konsideran <span className="text-slate-400 font-normal">(Opsional — dasar pertimbangan / rujukan rapat / surat)</span>
-            </label>
-            <textarea
-              rows={2}
-              value={konsideran}
-              onChange={(e) => setKonsideran(e.target.value)}
-              placeholder="Contoh: Berdasarkan hasil rapat pimpinan FTI tanggal 10 Des 2026..."
-              className="w-full p-3 rounded-lg bg-[#F8FAFC] border border-gray-200 text-xs text-[#0B1C30] focus:outline-none focus:border-[#0F5132]"
-            />
-          </div>
-
-          {/* FR-02 (#82): Unggah File Lampiran Opsional khusus role Kasi saat buat penugasan baru */}
-          {!isEditMode && isKasi && (
+          {/* Unggah File Pendukung (Opsional) untuk seluruh role pemberi tugas */}
+          {!isEditMode && (
             <div className="flex flex-col gap-1.5">
               <label className="text-xs font-bold text-[#0B1C30]">
-                Lampiran File Pendukung <span className="text-slate-400 font-normal">(Opsional)</span>
+                Upload File Pendukung <span className="text-slate-400 font-normal">(Opsional)</span>
               </label>
               <div className="p-3 rounded-lg bg-[#F8FAFC] border border-dashed border-slate-300 flex flex-col gap-2">
                 <input
