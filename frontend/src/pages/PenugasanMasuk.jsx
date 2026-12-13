@@ -449,13 +449,22 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
 
                         {(t.status === 'Diterima' || t.status === 'Dikerjakan') && (
                           <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setProgressItem(t)}
-                              className="px-3 py-1.5 rounded-lg bg-[#0F5132] text-white text-[11px] font-bold hover:bg-[#146c43] cursor-pointer"
-                            >
-                              Progres
-                            </button>
+                            {t.can_update_progress !== false && !t.has_active_delegation ? (
+                              <button
+                                type="button"
+                                onClick={() => setProgressItem(t)}
+                                className="px-3 py-1.5 rounded-lg bg-[#0F5132] text-white text-[11px] font-bold hover:bg-[#146c43] cursor-pointer"
+                              >
+                                Progres
+                              </button>
+                            ) : (
+                              <span
+                                title="Tugas sudah didelegasikan — progres otomatis mengikuti pembaruan bawahan"
+                                className="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-600 text-[10.5px] font-semibold"
+                              >
+                                Progres dari bawahan
+                              </span>
+                            )}
                             {canDelegate && (
                               <DelegationActionButton
                                 task={t}

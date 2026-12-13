@@ -489,6 +489,8 @@ function attachActiveExecutorInfo(rows, viewer = null) {
             can_delegate: lockState.can_delegate,
             delegation_ui_state: lockState.delegation_ui_state,
             lock_reason: lockState.lock_reason,
+            has_active_delegation: Boolean(lockState.has_active_delegation),
+            can_update_progress: lockState.can_update_progress !== false,
             pelaksana_aktif_nama: deepest.nama_penerima,
             pelaksana_aktif_jabatan: deepest.jabatan_penerima,
             pelaksana_aktif_id: deepest.id_penerima,
@@ -1819,6 +1821,23 @@ async function updateProgresPenugasan(req, res) {
             await connection.rollback();
             return res.status(400).json({
                 message: "Hanya penugasan aktif yang dapat diperbarui progresnya."
+            });
+        }
+
+        // Guard: Jika tugas sudah didelegasikan ke bawahan dan delegasi masih aktif (menunggu/diterima/dikerjakan/selesai),
+        // atasan tidak perlu & tidak boleh mengisi progres manual karena progres otomatis tersinkronisasi dari bawahan.
+        const [[activeChildDelegation]] = await connection.execute(
+            `SELECT id_penugasan, status
+             FROM penugasan
+             WHERE id_penugasan_asal = ?
+               AND status NOT IN ('Ditolak', 'Dibatalkan')
+             LIMIT 1`,
+            [id_penugasan]
+        );
+        if (activeChildDelegation) {
+            await connection.rollback();
+            return res.status(400).json({
+                message: "Tugas ini sudah didelegasikan ke bawahan. Progres akan tersinkronisasi otomatis saat bawahan memperbarui progresnya."
             });
         }
 

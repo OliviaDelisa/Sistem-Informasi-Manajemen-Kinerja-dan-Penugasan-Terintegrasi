@@ -2,9 +2,13 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { fetchCalonRekomendasi, hitungRekomendasiSpk } from '../services/kinerjaApi';
 
 function defaultDueDate() {
-  const d = new Date();
-  d.setDate(d.getDate() + 7);
-  return d.toISOString().slice(0, 10);
+  const d = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
 }
 
 export default function RekomendasiSpkPage({ user, onSelectCandidateForAssignment }) {
@@ -13,7 +17,7 @@ export default function RekomendasiSpkPage({ user, onSelectCandidateForAssignmen
   const [calonError, setCalonError] = useState('');
 
   const [deskripsi, setDeskripsi] = useState('');
-  const [prioritas, setPrioritas] = useState('Sedang');
+  const [prioritas, setPrioritas] = useState('penting');
   const [tenggat, setTenggat] = useState(defaultDueDate);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
@@ -115,9 +119,9 @@ export default function RekomendasiSpkPage({ user, onSelectCandidateForAssignmen
                 onChange={(e) => setPrioritas(e.target.value)}
                 className="h-10 px-3 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-medium focus:bg-white focus:border-[#0F5132] focus:outline-none"
               >
-                <option value="Rendah">Rendah</option>
-                <option value="Sedang">Sedang</option>
-                <option value="Tinggi">Tinggi</option>
+                <option value="normal">Normal</option>
+                <option value="penting">Penting</option>
+                <option value="mendesak">Mendesak</option>
               </select>
             </div>
 

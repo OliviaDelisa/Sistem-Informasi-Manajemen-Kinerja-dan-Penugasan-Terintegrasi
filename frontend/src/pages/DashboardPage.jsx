@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Sidebar from '../components/Sidebar'
 import Topbar from '../components/Topbar'
-import MobileNavigation from '../components/MobileNavigation'
+import MobileBottomNav from '../components/MobileBottomNav'
 import MetricCard from '../components/MetricCard'
 import { getDashboardSummary } from '../services/managementApi'
 
@@ -34,23 +34,8 @@ export default function DashboardPage({ role, activeMenu, setActiveMenu, onLogou
       <div className="hidden md:block">
         <Sidebar role={role} collapsed={collapsed} setCollapsed={setCollapsed} activeMenu={activeMenu} setActiveMenu={setActiveMenu} onLogout={onLogout} />
       </div>
-      <MobileNavigation dialogRef={mobileMenu}>
-        <Sidebar
-          role={role}
-          activeMenu={activeMenu}
-          setActiveMenu={(menu) => {
-            setActiveMenu(menu)
-            closeMobileMenu()
-          }}
-          onLogout={() => {
-            closeMobileMenu()
-            onLogout()
-          }}
-          onClose={closeMobileMenu}
-        />
-      </MobileNavigation>
-      <div className="main-area">
-        <Topbar role={role} onOpenMenu={() => mobileMenu.current?.showModal()} activeMenu={activeMenu} onLogout={onLogout} />
+      <div className="main-area pb-20 md:pb-0">
+        <Topbar role={role} activeMenu={activeMenu} onLogout={onLogout} />
         <main className="dashboard-content">
           {page || (
             <section className="page-section">
@@ -84,6 +69,11 @@ export default function DashboardPage({ role, activeMenu, setActiveMenu, onLogou
           )}
         </main>
       </div>
+      <MobileBottomNav
+        superadminMenu={role.menu}
+        activeMenu={activeMenu}
+        onSelectMenu={setActiveMenu}
+      />
     </div>
   )
 }

@@ -14,7 +14,7 @@ import PenugasanMasuk from './pages/PenugasanMasuk'
 import RiwayatPenugasan from './pages/RiwayatPenugasan'
 import PenugasanSidebar from './components/PenugasanSidebar'
 import PenugasanHeader from './components/PenugasanHeader'
-import MobileNavigation from './components/MobileNavigation'
+import MobileBottomNav from './components/MobileBottomNav'
 import LogbookPage from './pages/LogbookPage'
 import KepanitiaanPage from './pages/KepanitiaanPage'
 import KepanitiaanSaya from './pages/KepanitiaanSaya'
@@ -225,10 +225,7 @@ function App() {
         <div className="hidden md:block">
           <PenugasanSidebar {...sidebarProps} />
         </div>
-        <MobileNavigation dialogRef={mobileMenu}>
-          <PenugasanSidebar {...sidebarProps} onClose={closeMobileMenu} />
-        </MobileNavigation>
-        <div className="flex-1 flex flex-col min-w-0 md:overflow-x-hidden">
+        <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-0 md:overflow-x-hidden">
           <PenugasanHeader
             user={user}
             userId={user.id}
@@ -239,7 +236,6 @@ function App() {
             userEmail={user.username}
             onOpenRiwayatDetail={handleOpenRiwayatDetail}
             onLogout={handleLogout}
-            onOpenMenu={() => mobileMenu.current?.showModal()}
           />
           {activeMenu === 'dashboard' && user.roleKey !== 'dosen' && (
             <DashboardKinerjaPage user={user} onNavigate={setActiveMenu} />
@@ -300,6 +296,14 @@ function App() {
             </div>
           )}
         </div>
+        <MobileBottomNav
+          roleKey={user.roleKey}
+          userPosition={user.position || role.label}
+          activeMenu={activeMenu}
+          SubordinateSummary={SubordinateSummary}
+          kepanitiaanPending={kepanitiaanPending}
+          onSelectMenu={sidebarProps.onSelectMenu}
+        />
       </div>
     )
   }
