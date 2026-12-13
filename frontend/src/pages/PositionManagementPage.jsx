@@ -82,8 +82,6 @@ export default function PositionManagementPage({ actorId }) {
   const [savingScanned, setSavingScanned] = useState(false)
   const [statusModal, setStatusModal] = useState(null)
   const [statusBusy, setStatusBusy] = useState(false)
-  const [positionSearch, setPositionSearch] = useState('')
-  const [tupoksiPositionSearch, setTupoksiPositionSearch] = useState('')
 
   const isDocumentScanFile = Boolean(
     importFile && /\.(pdf|jpe?g|png)$/i.test(importFile.name || '')
@@ -173,23 +171,6 @@ export default function PositionManagementPage({ actorId }) {
     () => positions.find((position) => position.untuk_jenis === 'tendik' && Number(position.id_jabatan) === Number(selectedPositionId)),
     [positions, selectedPositionId],
   )
-
-  const filteredPositions = useMemo(() => {
-    const query = positionSearch.trim().toLowerCase()
-    if (!query) return positions
-    return positions.filter((position) =>
-      position.nama_jabatan.toLowerCase().includes(query)
-    )
-  }, [positions, positionSearch])
-
-  const filteredTendikPositions = useMemo(() => {
-    const query = tupoksiPositionSearch.trim().toLowerCase()
-    return positions.filter((position) => {
-      if (position.untuk_jenis !== 'tendik') return false
-      if (!query) return true
-      return position.nama_jabatan.toLowerCase().includes(query)
-    })
-  }, [positions, tupoksiPositionSearch])
 
   function openUnitForm(unit = null) {
     setFormError('')
@@ -457,20 +438,11 @@ export default function PositionManagementPage({ actorId }) {
             <h2>Jabatan</h2>
             <button type="button" className="primary-button" onClick={() => openPositionForm()}>+ Tambah Jabatan</button>
           </div>
-          <div className="org-filter-bar">
-            <input
-              type="search"
-              value={positionSearch}
-              onChange={(event) => setPositionSearch(event.target.value)}
-              aria-label="Cari nama jabatan"
-              placeholder="Cari nama jabatan..."
-            />
-          </div>
           <div className="table-scroll" tabIndex={0} role="region" aria-label="Tabel jabatan">
             <table>
               <thead><tr><th>Nama jabatan</th><th>Jenis pegawai</th><th>Atasan langsung</th><th>Akun aktif</th><th>Aksi</th></tr></thead>
               <tbody>
-                {filteredPositions.map((position) => (
+                {positions.map((position) => (
                   <tr key={position.id_jabatan}>
                     <td><strong>{position.nama_jabatan}</strong></td>
                     <td><span className={`org-type ${position.untuk_jenis}`}>{position.untuk_jenis === 'dosen' ? 'Dosen' : 'Tendik'}</span></td>
@@ -496,15 +468,7 @@ export default function PositionManagementPage({ actorId }) {
                     </td>
                   </tr>
                 ))}
-                {!filteredPositions.length && (
-                  <tr>
-                    <td className="table-empty" colSpan="5">
-                      {!positions.length
-                        ? 'Belum ada jabatan. Tambahkan jabatan setelah memeriksa unit kerja.'
-                        : 'Tidak ada jabatan yang cocok dengan pencarian.'}
-                    </td>
-                  </tr>
-                )}
+                {!positions.length && <tr><td className="table-empty" colSpan="5">Belum ada jabatan. Tambahkan jabatan setelah memeriksa unit kerja.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -515,16 +479,7 @@ export default function PositionManagementPage({ actorId }) {
         <div className="data-panel org-tupoksi-layout">
           <aside className="org-position-list">
             <h2>Jabatan</h2>
-            <div className="org-position-search">
-              <input
-                type="search"
-                value={tupoksiPositionSearch}
-                onChange={(event) => setTupoksiPositionSearch(event.target.value)}
-                aria-label="Cari jabatan tendik"
-                placeholder="Cari jabatan..."
-              />
-            </div>
-            {filteredTendikPositions.map((position) => (
+            {positions.filter((position) => position.untuk_jenis === 'tendik').map((position) => (
               <button
                 type="button"
                 key={position.id_jabatan}
@@ -535,9 +490,6 @@ export default function PositionManagementPage({ actorId }) {
                 <b>{position.tupoksi.length}</b>
               </button>
             ))}
-            {!filteredTendikPositions.length && (
-              <p className="org-position-empty">Jabatan tidak ditemukan.</p>
-            )}
           </aside>
           <div className="org-tupoksi-list">
             <div className="org-panel-heading">
@@ -553,7 +505,7 @@ export default function PositionManagementPage({ actorId }) {
                   setImportModalOpen(true)
                 }}
               >
-                Import Tupoksi
+                📥 Import Tupoksi
               </button>
             </div>
             {selectedPosition?.tupoksi.length ? selectedPosition.tupoksi.map((item) => (
@@ -695,16 +647,7 @@ export default function PositionManagementPage({ actorId }) {
               )}
 
               <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="block font-bold text-slate-800">Pilih File Excel / Dokumen *</label>
-                  <button
-                    type="button"
-                    onClick={handleDownloadTemplate}
-                    className="text-[11px] font-semibold text-[#0F5132] hover:underline cursor-pointer"
-                  >
-                    Unduh Template Excel
-                  </button>
-                </div>
+                <label className="block font-bold text-slate-800">Pilih File Dokumen / Tabel *</label>
                 <input
                   type="file"
                   accept=".pdf,.jpg,.jpeg,.png,.xlsx,.csv"
@@ -716,9 +659,6 @@ export default function PositionManagementPage({ actorId }) {
                   }}
                   className="w-full p-2.5 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-xs text-slate-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-[#0F5132] hover:file:bg-emerald-100 cursor-pointer"
                 />
-                <p className="text-[11px] text-slate-500">
-                  Format file yang didukung: Excel (.xlsx) atau CSV (.csv) dengan kolom Nama Jabatan (opsional) dan Uraian Tupoksi, serta dokumen PDF/JPG/PNG (OCR).
-                </p>
               </div>
 
               {/* Pratinjau & Edit Butir Hasil Scan Dokumen PDF/Gambar */}
@@ -823,31 +763,45 @@ export default function PositionManagementPage({ actorId }) {
       {/* FR-03 (Patch 7G): Pop-up Peringatan Blokir Nonaktif (masih punya akun aktif) & Konfirmasi Status */}
       {statusModal && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[1px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-4"
           onClick={() => !statusBusy && setStatusModal(null)}
         >
           <div
             role="dialog"
             aria-modal="true"
-            className="bg-white rounded-2xl w-full max-w-sm p-6 shadow-xl border border-slate-200 space-y-4"
+            className="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-200 overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             {statusModal.mode === 'blocked' ? (
               <>
-                <div className="space-y-1.5">
-                  <h3 className="font-bold text-base text-slate-900">
-                    Tidak Dapat Menonaktifkan {statusModal.kind}
-                  </h3>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    {statusModal.kind} <strong className="text-slate-900">{statusModal.name}</strong> masih memiliki{' '}
-                    <strong className="text-rose-700">{statusModal.reasonsText}</strong>. Pindahkan atau nonaktifkan akun terkait terlebih dahulu.
-                  </p>
+                <div className="px-6 py-4 bg-amber-50 border-b border-amber-200 flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center text-lg font-extrabold shrink-0">
+                    ⚠️
+                  </div>
+                  <div>
+                    <h3 className="font-extrabold text-sm text-amber-950">
+                      Tidak Dapat Menonaktifkan {statusModal.kind}
+                    </h3>
+                    <p className="text-[11px] text-amber-800 mt-0.5">
+                      Masih terdapat akun aktif yang terhubung
+                    </p>
+                  </div>
                 </div>
-                <div className="flex justify-end pt-1">
+                <div className="p-6 space-y-3 text-xs text-slate-700 leading-relaxed">
+                  <p>
+                    {statusModal.kind} <strong className="text-slate-900">{statusModal.name}</strong> tidak dapat dinonaktifkan karena saat ini masih memiliki{' '}
+                    <strong className="text-rose-700">{statusModal.reasonsText}</strong> yang terdaftar.
+                  </p>
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11.5px] text-slate-600">
+                    <strong>Langkah yang perlu dilakukan:</strong> Pindahkan atau nonaktifkan seluruh akun terkait terlebih dahulu melalui menu{' '}
+                    <strong>Manajemen Akun &amp; Hak Akses</strong>, lalu coba nonaktifkan kembali.
+                  </div>
+                </div>
+                <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end">
                   <button
                     type="button"
                     onClick={() => setStatusModal(null)}
-                    className="px-4 py-2 rounded-xl bg-[#0F5132] hover:bg-[#14532D] text-white text-xs font-semibold cursor-pointer"
+                    className="px-5 py-2 rounded-xl bg-[#0F5132] hover:bg-[#14532D] text-white text-xs font-bold cursor-pointer"
                   >
                     Mengerti
                   </button>
@@ -855,17 +809,23 @@ export default function PositionManagementPage({ actorId }) {
               </>
             ) : (
               <>
-                <div className="space-y-1.5">
-                  <h3 className="font-bold text-base text-slate-900">
-                    {statusModal.nextActive ? `Aktifkan ${statusModal.kind}?` : `Nonaktifkan ${statusModal.kind}?`}
+                <div className={`px-6 py-4 border-b flex items-center gap-3 ${statusModal.nextActive ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200'}`}>
+                  <h3 className={`font-extrabold text-sm ${statusModal.nextActive ? 'text-emerald-950' : 'text-rose-950'}`}>
+                    {statusModal.nextActive ? `Aktifkan ${statusModal.kind}` : `Nonaktifkan ${statusModal.kind}`}
                   </h3>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    {statusModal.nextActive
-                      ? `${statusModal.kind} ${statusModal.name} akan diaktifkan kembali.`
-                      : statusModal.customNote || `${statusModal.kind} ${statusModal.name} tidak akan muncul pada pilihan baru.`}
-                  </p>
                 </div>
-                <div className="flex justify-end gap-2 pt-1">
+                <div className="p-6 text-xs text-slate-700 leading-relaxed space-y-2">
+                  <p>
+                    Apakah Anda yakin ingin {statusModal.nextActive ? 'mengaktifkan kembali' : 'menonaktifkan'}{' '}
+                    {statusModal.kind.toLowerCase()} <strong className="text-slate-900">{statusModal.name}</strong>?
+                  </p>
+                  {!statusModal.nextActive && (
+                    <p className="text-slate-500">
+                      {statusModal.customNote || `${statusModal.kind} yang dinonaktifkan tidak akan muncul pada pilihan pembuatan akun baru.`}
+                    </p>
+                  )}
+                </div>
+                <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end gap-2">
                   <button
                     type="button"
                     disabled={statusBusy}
@@ -878,11 +838,11 @@ export default function PositionManagementPage({ actorId }) {
                     type="button"
                     disabled={statusBusy}
                     onClick={executeStatusConfirm}
-                    className={`px-4 py-2 rounded-xl text-white text-xs font-semibold disabled:opacity-50 cursor-pointer ${
-                      statusModal.nextActive ? 'bg-[#0F5132] hover:bg-[#14532D]' : 'bg-rose-600 hover:bg-rose-700'
+                    className={`px-5 py-2 rounded-xl text-white text-xs font-bold disabled:opacity-50 cursor-pointer ${
+                      statusModal.nextActive ? 'bg-[#0F5132] hover:bg-[#14532D]' : 'bg-rose-700 hover:bg-rose-800'
                     }`}
                   >
-                    {statusBusy ? 'Memproses...' : statusModal.nextActive ? 'Aktifkan' : 'Nonaktifkan'}
+                    {statusBusy ? 'Memproses...' : statusModal.nextActive ? 'Ya, Aktifkan' : 'Ya, Nonaktifkan'}
                   </button>
                 </div>
               </>
