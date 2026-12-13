@@ -493,7 +493,7 @@ export default function ProsesSkSplitModal({
                   }
                   className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[#0F5132] hover:bg-emerald-100 text-[11px] font-bold disabled:opacity-60 cursor-pointer"
                 >
-                  {ocrLoading ? '⏳ Memindai SK...' : '🔄 Scan Ulang File'}
+                  {ocrLoading ? 'Memindai...' : 'Scan Ulang File'}
                 </button>
               </div>
             )}

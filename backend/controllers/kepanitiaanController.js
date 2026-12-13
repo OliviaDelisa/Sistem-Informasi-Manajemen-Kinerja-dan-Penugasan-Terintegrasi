@@ -871,10 +871,21 @@ async function ocrSk(req, res) {
         let mimeType = "application/pdf";
         let fileName = "dokumen-sk.pdf";
 
+        const inferMime = (rawMime, name) => {
+            const m = String(rawMime || "").toLowerCase().trim();
+            if (m && m !== "application/octet-stream") {
+                return m === "image/jpg" ? "image/jpeg" : m;
+            }
+            const ext = path.extname(String(name || "")).toLowerCase();
+            if (ext === ".jpg" || ext === ".jpeg") return "image/jpeg";
+            if (ext === ".png") return "image/png";
+            return "application/pdf";
+        };
+
         if (req.file) {
             fileBuffer = await fs.readFile(req.file.path);
-            mimeType = req.file.mimetype;
             fileName = req.file.originalname;
+            mimeType = inferMime(req.file.mimetype, fileName);
         } else {
             const subId = parseId(req.body?.submission_id ?? req.body?.submissionId, "ID pengajuan SK");
             const submission = await kepanitiaanModel.findPengajuanSkById(subId);
@@ -887,8 +898,8 @@ async function ocrSk(req, res) {
             } catch {
                 throw httpError(404, "File fisik SK tidak ditemukan di server.");
             }
-            mimeType = submission.skMimeType || "application/pdf";
             fileName = submission.skFileName || "dokumen-sk.pdf";
+            mimeType = inferMime(submission.skMimeType, fileName);
         }
 
         const candidates = await kepanitiaanModel.findCandidates();
@@ -901,8 +912,11 @@ async function ocrSk(req, res) {
                 fallback: false,
                 message: "Ekstraksi OCR SK berhasil.",
                 data: {
+                    jenis_dokumen: extracted.jenis_dokumen,
                     nama_kepanitiaan: extracted.nama_kepanitiaan,
+                    nomor_dokumen: extracted.nomor_dokumen,
                     nomor_sk: extracted.nomor_sk,
+                    konsideran: extracted.konsideran,
                     tanggal_mulai: extracted.tanggal_mulai,
                     tanggal_selesai: extracted.tanggal_selesai,
                     anggota: matchedMembers,

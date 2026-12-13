@@ -209,63 +209,95 @@ Kembalikan hasil hanya dalam format JSON sesuai skema.`;
             [
                 (process.env.GEMINI_OCR_MODEL || "").trim(),
                 "gemini-2.5-flash",
-                "gemini-3.5-flash-lite",
+                "gemini-2.5-flash-lite",
+                "gemini-2.0-flash",
             ].filter(Boolean)
         )
     );
 
-    let response = null;
+    const safeMime =
+        mimeType === "image/jpg"
+            ? "image/jpeg"
+            : mimeType && mimeType !== "application/octet-stream"
+              ? mimeType
+              : "application/pdf";
+    const base64Data = fileBuffer.toString("base64");
+
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const parseJsonSafe = (raw) => {
+        const cleaned = String(raw || "")
+            .trim()
+            .replace(/^```(?:json)?\s*/i, "")
+            .replace(/\s*```$/i, "")
+            .trim();
+        return JSON.parse(cleaned);
+    };
+
+    let parsed = null;
     let lastError = null;
-    for (const modelName of modelCandidates) {
-        try {
-            response = await ai.models.generateContent({
-                model: modelName,
-                contents: [
-                    {
-                        role: "user",
-                        parts: [
-                            { text: prompt },
-                            {
-                                inlineData: {
-                                    mimeType: mimeType || "application/pdf",
-                                    data: fileBuffer.toString("base64"),
+
+    outer: for (const modelName of modelCandidates) {
+        for (let attempt = 1; attempt <= 2; attempt += 1) {
+            try {
+                const response = await ai.models.generateContent({
+                    model: modelName,
+                    contents: [
+                        {
+                            role: "user",
+                            parts: [
+                                { text: prompt },
+                                {
+                                    inlineData: {
+                                        mimeType: safeMime,
+                                        data: base64Data,
+                                    },
                                 },
-                            },
-                        ],
+                            ],
+                        },
+                    ],
+                    config: {
+                        responseMimeType: "application/json",
+                        responseSchema: OCR_RESPONSE_SCHEMA,
+                        temperature: 0.1,
                     },
-                ],
-                config: {
-                    responseMimeType: "application/json",
-                    responseSchema: OCR_RESPONSE_SCHEMA,
-                    temperature: 0.1,
-                },
-            });
-            lastError = null;
-            break;
-        } catch (err) {
-            lastError = err;
-            const msg = String(err?.message || "");
-            const isModelIssue =
-                msg.includes("404") ||
-                msg.includes("NOT_FOUND") ||
-                msg.includes("INVALID_ARGUMENT") ||
-                msg.includes("400");
-            // Coba model cadangan bila model tidak tersedia / invalid
-            if (!isModelIssue) {
-                throw err;
+                });
+                const rawText = typeof response?.text === "function" ? response.text() : response?.text;
+                if (!rawText) {
+                    throw new Error("Respons kosong dari Gemini API.");
+                }
+                parsed = parseJsonSafe(rawText);
+                lastError = null;
+                break outer;
+            } catch (err) {
+                lastError = err;
+                const msg = String(err?.message || "");
+                const isFatalAuth =
+                    msg.includes("API_KEY_INVALID") ||
+                    msg.includes("401") ||
+                    msg.includes("403") ||
+                    msg.includes("PERMISSION_DENIED");
+                if (isFatalAuth) {
+                    throw err;
+                }
+                const isModelMissing =
+                    msg.includes("404") ||
+                    msg.includes("NOT_FOUND") ||
+                    msg.includes("INVALID_ARGUMENT") ||
+                    msg.includes("400");
+                if (isModelMissing) {
+                    // Langsung pindah ke model cadangan
+                    break;
+                }
+                // Transient error (cold-start, 503, 500, 429, network, JSON glitch): retry 1x sebelum pindah model
+                if (attempt < 2) {
+                    await sleep(900);
+                }
             }
         }
     }
-    if (lastError) {
-        throw lastError;
+    if (lastError || !parsed) {
+        throw lastError || new Error("Respons kosong dari Gemini API.");
     }
-
-    const rawText = typeof response?.text === "function" ? response.text() : response?.text;
-    if (!rawText) {
-        throw new Error("Respons kosong dari Gemini API.");
-    }
-
-    const parsed = JSON.parse(rawText);
     const normalizeDate = (val) => {
         const s = String(val || "").trim();
         return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : "";
