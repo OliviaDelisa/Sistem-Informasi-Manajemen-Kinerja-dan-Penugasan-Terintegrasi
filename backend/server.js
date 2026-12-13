@@ -1,6 +1,7 @@
 
 const express = require("express");
 const cors = require("cors");
+const compression = require("compression");
 const path = require("path");
 const db = require("./config/database");
 const authRoutes = require("./routes/authRoutes");
@@ -20,6 +21,7 @@ const hierarchyRoutes = require("./routes/hierarchyRoutes");
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+app.use(compression());
 app.use(cors());
 app.use(express.json({ limit: "10mb" }));
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));

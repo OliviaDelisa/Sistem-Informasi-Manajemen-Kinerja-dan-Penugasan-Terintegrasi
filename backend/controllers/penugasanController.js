@@ -567,53 +567,101 @@ async function listBawahan(req, res) {
 // GET /api/penugasan & GET /api/penugasan/keluar (FR-01 #68)
 async function listPenugasan(req, res) {
     const userId = Number(req.user?.id_pengguna || req.headers["x-user-id"] || req.query.userId);
-    const connection = await db.getConnection();
     try {
-        const user = await getUserInfo(connection, userId);
-        const [rows] = await connection.execute(
-            `SELECT pg.*, DATE_FORMAT(pg.tenggat, '%Y-%m-%d') AS tenggat_kalender,
-                    pemberi.nama AS nama_pemberi,
-                    jpemberi.nama_jabatan AS jabatan_pemberi,
-                    upemberi.nama_unit AS unit_pemberi,
-                    penerima.nama AS nama_penerima,
-                    jpenerima.nama_jabatan AS jabatan_penerima,
-                    upenerima.nama_unit AS unit_penerima,
-                    penerima.id_atasan AS id_atasan_penerima,
-                    asal.deskripsi AS deskripsi_asal,
-                    (SELECT COUNT(*) FROM delegasi_penugasan dp WHERE dp.id_penugasan = pg.id_penugasan) AS jumlah_delegasi,
-                    (SELECT pdel.nama FROM delegasi_penugasan dp
-                     INNER JOIN pengguna pdel ON pdel.id_pengguna = dp.id_penerima_delegasi
-                     WHERE dp.id_penugasan = pg.id_penugasan
-                     ORDER BY dp.id_delegasi DESC LIMIT 1) AS didelegasikan_ke_nama,
-                    (SELECT dp.status_delegasi FROM delegasi_penugasan dp
-                     WHERE dp.id_penugasan = pg.id_penugasan
-                     ORDER BY dp.id_delegasi DESC LIMIT 1) AS status_delegasi_terakhir,
-                    (SELECT child.id_penugasan FROM penugasan child
-                     WHERE child.id_penugasan_asal = pg.id_penugasan
-                     ORDER BY child.id_penugasan DESC LIMIT 1) AS id_penugasan_anak_terakhir,
-                    (SELECT child.alasan_penolakan FROM penugasan child
-                     WHERE child.id_penugasan_asal = pg.id_penugasan AND child.status = 'Ditolak'
-                     ORDER BY child.id_penugasan DESC LIMIT 1) AS alasan_penolakan_delegasi,
-                    (SELECT pchild.nama FROM penugasan child
-                     INNER JOIN pengguna pchild ON pchild.id_pengguna = child.id_penerima
-                     WHERE child.id_penugasan_asal = pg.id_penugasan AND child.status = 'Ditolak'
-                     ORDER BY child.id_penugasan DESC LIMIT 1) AS ditolak_oleh_delegasi_nama
-             FROM penugasan pg
-             INNER JOIN pengguna pemberi ON pemberi.id_pengguna = pg.id_pemberi
-             INNER JOIN jabatan jpemberi ON jpemberi.id_jabatan = pemberi.id_jabatan
-             INNER JOIN unit_kerja upemberi ON upemberi.id_unit = pemberi.id_unit
-             INNER JOIN pengguna penerima ON penerima.id_pengguna = pg.id_penerima
-             INNER JOIN jabatan jpenerima ON jpenerima.id_jabatan = penerima.id_jabatan
-             INNER JOIN unit_kerja upenerima ON upenerima.id_unit = penerima.id_unit
-             LEFT JOIN penugasan asal ON asal.id_penugasan = pg.id_penugasan_asal
-             ORDER BY pg.id_penugasan DESC`
-        );
+        const userPromise = req.user
+            ? Promise.resolve(req.user)
+            : getUserInfo(db, userId);
+
+        const [user, [rows], [delegasiRows]] = await Promise.all([
+            userPromise,
+            db.execute(
+                `SELECT pg.id_penugasan, pg.id_pemberi, pg.id_penerima, pg.id_penugasan_asal,
+                        pg.id_kepanitiaan, pg.deskripsi, pg.prioritas, pg.tenggat, pg.status,
+                        pg.persen_progres, pg.catatan_progres, pg.alasan_delegasi,
+                        pg.alasan_penolakan, pg.tgl_respons, pg.tgl_penugasan, pg.tgl_selesai,
+                        pg.alasan_pembatalan, pg.tgl_pembatalan, pg.attachment_url, pg.attachment_name,
+                        pg.is_bypass, pg.deadline_reminder_sent,
+                        DATE_FORMAT(pg.tenggat, '%Y-%m-%d') AS tenggat_kalender,
+                        pemberi.nama AS nama_pemberi,
+                        jpemberi.nama_jabatan AS jabatan_pemberi,
+                        upemberi.nama_unit AS unit_pemberi,
+                        penerima.nama AS nama_penerima,
+                        jpenerima.nama_jabatan AS jabatan_penerima,
+                        upenerima.nama_unit AS unit_penerima,
+                        penerima.id_atasan AS id_atasan_penerima,
+                        asal.deskripsi AS deskripsi_asal
+                 FROM penugasan pg
+                 INNER JOIN pengguna pemberi ON pemberi.id_pengguna = pg.id_pemberi
+                 INNER JOIN jabatan jpemberi ON jpemberi.id_jabatan = pemberi.id_jabatan
+                 INNER JOIN unit_kerja upemberi ON upemberi.id_unit = pemberi.id_unit
+                 INNER JOIN pengguna penerima ON penerima.id_pengguna = pg.id_penerima
+                 INNER JOIN jabatan jpenerima ON jpenerima.id_jabatan = penerima.id_jabatan
+                 INNER JOIN unit_kerja upenerima ON upenerima.id_unit = penerima.id_unit
+                 LEFT JOIN penugasan asal ON asal.id_penugasan = pg.id_penugasan_asal
+                 ORDER BY pg.id_penugasan DESC`
+            ),
+            db.execute(
+                `SELECT dp.id_delegasi, dp.id_penugasan, dp.status_delegasi, pdel.nama AS nama_penerima_delegasi
+                 FROM delegasi_penugasan dp
+                 INNER JOIN pengguna pdel ON pdel.id_pengguna = dp.id_penerima_delegasi
+                 ORDER BY dp.id_delegasi DESC`
+            ),
+        ]);
 
         if (!user) {
             return res.status(401).json({ message: "Sesi pengguna tidak valid." });
         }
 
-        const enrichedRows = attachActiveExecutorInfo(rows, user).map((r) => ({
+        // Bangun peta agregasi delegasi & anak penugasan di memori (O(N), menghilangkan 6 correlated subquery)
+        const delegasiMap = new Map();
+        for (const d of delegasiRows) {
+            const pid = Number(d.id_penugasan);
+            const cur = delegasiMap.get(pid);
+            if (!cur) {
+                delegasiMap.set(pid, {
+                    count: 1,
+                    latestNama: d.nama_penerima_delegasi,
+                    latestStatus: d.status_delegasi,
+                });
+            } else {
+                cur.count += 1;
+            }
+        }
+
+        const latestChildByParent = new Map();
+        const latestRejectedChildByParent = new Map();
+        for (const r of rows) {
+            // rows sudah terurut DESC berdasarkan id_penugasan
+            if (r.id_penugasan_asal) {
+                const parentId = Number(r.id_penugasan_asal);
+                if (!latestChildByParent.has(parentId)) {
+                    latestChildByParent.set(parentId, r.id_penugasan);
+                }
+                if (r.status === "Ditolak" && !latestRejectedChildByParent.has(parentId)) {
+                    latestRejectedChildByParent.set(parentId, {
+                        alasan: r.alasan_penolakan,
+                        nama: r.nama_penerima,
+                    });
+                }
+            }
+        }
+
+        const hydratedRows = rows.map((r) => {
+            const pid = Number(r.id_penugasan);
+            const delInfo = delegasiMap.get(pid);
+            const rejChild = latestRejectedChildByParent.get(pid);
+            return {
+                ...r,
+                jumlah_delegasi: delInfo ? delInfo.count : 0,
+                didelegasikan_ke_nama: delInfo ? delInfo.latestNama : null,
+                status_delegasi_terakhir: delInfo ? delInfo.latestStatus : null,
+                id_penugasan_anak_terakhir: latestChildByParent.get(pid) || null,
+                alasan_penolakan_delegasi: rejChild ? rejChild.alasan : null,
+                ditolak_oleh_delegasi_nama: rejChild ? rejChild.nama : null,
+            };
+        });
+
+        const enrichedRows = attachActiveExecutorInfo(hydratedRows, user).map((r) => ({
             ...r,
             priority: normalizePriority(r.prioritas) || "normal",
             is_bypass: Boolean(r.is_bypass),
@@ -637,35 +685,54 @@ async function listPenugasan(req, res) {
 
         // FR-01 (#68): Filter ketat berdasarkan creator_id = user.id_pengguna
         // Tugas buatan Wakil Dekan I/II untuk Kepala Kantor hanya tampil di akun Wakil Dekan pembuatnya dan tidak bocor ke Dekan.
-        const dikelola = applyFilterAndSort(
+        const dikelolaAll = applyFilterAndSort(
             enrichedRows.filter((r) => Number(r.id_pemberi) === Number(user.id_pengguna))
         );
 
         // Filter penugasan masuk (ditujukan kepada user ini)
         // FR-07 (#84): Pada sisi Staff/Tendik, tugas berstatus 'Dibatalkan' tidak boleh muncul
         const isStaffTendik = user.nama_role === "Tendik";
-        const masuk = applyFilterAndSort(
+        const masukAll = applyFilterAndSort(
             enrichedRows.filter(
                 (r) =>
                     Number(r.id_penerima) === Number(user.id_pengguna) &&
                     (!isStaffTendik || r.status !== "Dibatalkan")
             )
         );
+        const semuaAll = applyFilterAndSort(
+            isStaffTendik
+                ? enrichedRows.filter((r) => r.status !== "Dibatalkan")
+                : enrichedRows
+        );
+
+        // Paginasi opsional (?page=1&limit=20) agar payload dapat dibatasi tanpa mematahkan kompatibilitas frontend
+        const parsedLimit = Number(req.query.limit);
+        const parsedPage = Math.max(1, Number(req.query.page) || 1);
+        if (Number.isInteger(parsedLimit) && parsedLimit > 0) {
+            const safeLimit = Math.min(200, parsedLimit);
+            const offset = (parsedPage - 1) * safeLimit;
+            return res.json({
+                dikelola: dikelolaAll.slice(offset, offset + safeLimit),
+                masuk: masukAll.slice(offset, offset + safeLimit),
+                semua: semuaAll.slice(offset, offset + safeLimit),
+                pagination: {
+                    page: parsedPage,
+                    limit: safeLimit,
+                    totalDikelola: dikelolaAll.length,
+                    totalMasuk: masukAll.length,
+                    totalSemua: semuaAll.length,
+                },
+            });
+        }
 
         return res.json({
-            dikelola,
-            masuk,
-            semua: applyFilterAndSort(
-                isStaffTendik
-                    ? enrichedRows.filter((r) => r.status !== "Dibatalkan")
-                    : enrichedRows
-            )
+            dikelola: dikelolaAll,
+            masuk: masukAll,
+            semua: semuaAll,
         });
     } catch (error) {
         console.error("Gagal mengambil daftar penugasan:", error);
         return res.status(500).json({ message: "Gagal mengambil daftar penugasan." });
-    } finally {
-        connection.release();
     }
 }
 

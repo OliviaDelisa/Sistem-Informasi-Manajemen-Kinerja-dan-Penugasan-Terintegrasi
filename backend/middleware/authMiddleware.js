@@ -1,5 +1,32 @@
 const db = require("../config/database");
 
+const AUTH_CACHE_TTL_MS = 15 * 1000;
+const AUTH_CACHE_MAX_SIZE = 500;
+const authUserCache = new Map();
+
+function getCachedUser(userId) {
+    const entry = authUserCache.get(userId);
+    if (!entry) return null;
+    if (Date.now() > entry.expiresAt) {
+        authUserCache.delete(userId);
+        return null;
+    }
+    return entry.user;
+}
+
+function setCachedUser(userId, userObj) {
+    if (authUserCache.size >= AUTH_CACHE_MAX_SIZE) {
+        const firstKey = authUserCache.keys().next().value;
+        if (firstKey !== undefined) authUserCache.delete(firstKey);
+    }
+    authUserCache.set(userId, { user: userObj, expiresAt: Date.now() + AUTH_CACHE_TTL_MS });
+}
+
+function invalidateAuthCache(userId) {
+    if (userId) authUserCache.delete(Number(userId));
+    else authUserCache.clear();
+}
+
 const ROLE_SLUG_MAP = {
     "Superadmin": "superadmin",
     "Dekan / Wakil Dekan": "dekan",
@@ -26,6 +53,12 @@ async function authenticate(req, res, next) {
         return res.status(401).json({
             message: "Autentikasi diperlukan. Header x-user-id tidak valid atau tidak ditemukan.",
         });
+    }
+
+    const cached = getCachedUser(userId);
+    if (cached) {
+        req.user = cached;
+        return next();
     }
 
     try {
@@ -70,6 +103,7 @@ async function authenticate(req, res, next) {
             nama_unit: user.nama_unit,
             id_atasan: user.id_atasan ? Number(user.id_atasan) : null,
         };
+        setCachedUser(userId, req.user);
 
         return next();
     } catch (error) {
@@ -99,4 +133,5 @@ module.exports = {
     authenticate,
     authorizeRoles,
     toRoleKey,
+    invalidateAuthCache,
 };

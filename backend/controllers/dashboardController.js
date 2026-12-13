@@ -1,6 +1,28 @@
 const db = require("../config/database");
 const { getScopedEmployees, parseAndValidatePeriod, calculateWorkloadMetrics } = require("../services/rbacScopeService");
 
+const DASHBOARD_CACHE_TTL_MS = 15 * 1000;
+const DASHBOARD_CACHE_MAX_SIZE = 300;
+const dashboardCache = new Map();
+
+function getDashboardCache(key) {
+    const entry = dashboardCache.get(key);
+    if (!entry) return null;
+    if (Date.now() > entry.expiresAt) {
+        dashboardCache.delete(key);
+        return null;
+    }
+    return entry.payload;
+}
+
+function setDashboardCache(key, payload) {
+    if (dashboardCache.size >= DASHBOARD_CACHE_MAX_SIZE) {
+        const oldestKey = dashboardCache.keys().next().value;
+        if (oldestKey !== undefined) dashboardCache.delete(oldestKey);
+    }
+    dashboardCache.set(key, { payload, expiresAt: Date.now() + DASHBOARD_CACHE_TTL_MS });
+}
+
 function normalizeLogbookStatus(status) {
     const s = String(status || "").toLowerCase();
     if (s === "draf" || s === "draft") return "Draft";
@@ -35,75 +57,16 @@ async function getDashboard(req, res) {
 
     try {
         const actor = req.user;
+        const cacheKey = `${actor.id_pengguna}:${actor.roleKey}:${period.periodeLabel || ""}:${period.startDate || ""}:${period.endDate || ""}`;
+        const cachedPayload = getDashboardCache(cacheKey);
+        if (cachedPayload) {
+            return res.json(cachedPayload);
+        }
 
         // ============================================================
         // 1. SUPERADMIN: Ringkasan sistem + kepanitiaan + impor presensi + audit trail
         // ============================================================
         if (actor.roleKey === "superadmin") {
-            const [[akunStats]] = await db.execute(
-                `SELECT COUNT(*) AS total_akun,
-                        SUM(CASE WHEN status_akun = 'aktif' THEN 1 ELSE 0 END) AS akun_aktif,
-                        SUM(CASE WHEN status_akun = 'nonaktif' THEN 1 ELSE 0 END) AS akun_nonaktif,
-                        SUM(CASE WHEN terkunci_sampai IS NOT NULL AND terkunci_sampai > NOW() THEN 1 ELSE 0 END) AS akun_terkunci
-                 FROM pengguna`,
-            );
-
-            const [roleRows] = await db.execute(
-                `SELECT r.id_role, r.nama_role, COUNT(p.id_pengguna) AS total
-                 FROM \`role\` r
-                 LEFT JOIN pengguna p ON p.id_role = r.id_role
-                 GROUP BY r.id_role, r.nama_role
-                 ORDER BY r.id_role ASC`,
-            );
-
-            const [[unitStats]] = await db.execute("SELECT COUNT(*) AS total FROM unit_kerja WHERE aktif = TRUE");
-            const [[jabatanStats]] = await db.execute("SELECT COUNT(*) AS total FROM jabatan WHERE aktif = TRUE");
-
-            const [[kepanitiaanStats]] = await db.execute(
-                `SELECT COUNT(*) AS total,
-                        SUM(CASE WHEN status_kepanitiaan = 'aktif' THEN 1 ELSE 0 END) AS aktif,
-                        SUM(CASE WHEN status_kepanitiaan = 'selesai' THEN 1 ELSE 0 END) AS selesai
-                 FROM kepanitiaan`,
-            );
-
-            const [recentKepanitiaan] = await db.execute(
-                `SELECT k.id_kepanitiaan, k.nama_kegiatan, k.periode_mulai, k.periode_selesai,
-                        k.status_kepanitiaan, p.nama AS nama_pembuat,
-                        (SELECT COUNT(*) FROM anggota_kepanitiaan ak WHERE ak.id_kepanitiaan = k.id_kepanitiaan) AS jumlah_anggota
-                 FROM kepanitiaan k
-                 LEFT JOIN pengguna p ON p.id_pengguna = k.id_pembuat
-                 ORDER BY k.id_kepanitiaan DESC
-                 LIMIT 10`,
-            );
-
-            // Ringkasan penugasan kepanitiaan masuk (#2)
-            const [[anggotaKepStats]] = await db.execute(
-                `SELECT COUNT(*) AS total_undangan,
-                        SUM(CASE WHEN status_respons = 'menunggu' THEN 1 ELSE 0 END) AS menunggu,
-                        SUM(CASE WHEN status_respons = 'diterima' THEN 1 ELSE 0 END) AS diterima,
-                        SUM(CASE WHEN status_respons = 'ditolak' THEN 1 ELSE 0 END) AS ditolak
-                 FROM anggota_kepanitiaan`,
-            );
-
-            const [[tugasKepStats]] = await db.execute(
-                `SELECT COUNT(*) AS total_tugas,
-                        SUM(CASE WHEN status IN ('Ditugaskan','Diterima','Dikerjakan') THEN 1 ELSE 0 END) AS tugas_aktif,
-                        SUM(CASE WHEN status IN ('Selesai','Diverifikasi') THEN 1 ELSE 0 END) AS tugas_selesai
-                 FROM penugasan
-                 WHERE id_kepanitiaan IS NOT NULL`,
-            );
-
-            const [penugasanKepList] = await db.execute(
-                `SELECT ak.id_anggota, ak.id_kepanitiaan, k.nama_kegiatan, k.status_kepanitiaan,
-                        p.nama AS nama_anggota, ak.peran, ak.status_respons, ak.tgl_respons,
-                        k.periode_mulai, k.periode_selesai
-                 FROM anggota_kepanitiaan ak
-                 INNER JOIN kepanitiaan k ON k.id_kepanitiaan = ak.id_kepanitiaan
-                 INNER JOIN pengguna p ON p.id_pengguna = ak.id_pengguna
-                 ORDER BY (ak.status_respons = 'menunggu') DESC, ak.id_anggota DESC
-                 LIMIT 30`,
-            );
-
             const auditWhere = [];
             const auditParams = [];
             if (period.startDate && period.endDate) {
@@ -112,33 +75,101 @@ async function getDashboard(req, res) {
             }
             const auditWhereSql = auditWhere.length ? `WHERE ${auditWhere.join(" AND ")}` : "";
 
-            const [recentAudit] = await db.execute(
-                `SELECT a.id_aktivitas, a.id_pengguna, a.jenis_aktivitas, a.objek_diubah, a.id_objek,
-                        a.keterangan, a.waktu, p.nama AS nama_pengguna, r.nama_role
-                 FROM audit_trail a
-                 LEFT JOIN pengguna p ON p.id_pengguna = a.id_pengguna
-                 LEFT JOIN \`role\` r ON r.id_role = p.id_role
-                 ${auditWhereSql}
-                 ORDER BY a.waktu DESC, a.id_aktivitas DESC
-                 LIMIT 12`,
-                auditParams,
-            );
-
-            const [akunList] = await db.execute(
-                `SELECT p.id_pengguna, p.nama, p.username, p.status_akun, r.nama_role, j.nama_jabatan, u.nama_unit
-                 FROM pengguna p
-                 INNER JOIN \`role\` r ON r.id_role = p.id_role
-                 INNER JOIN jabatan j ON j.id_jabatan = p.id_jabatan
-                 INNER JOIN unit_kerja u ON u.id_unit = p.id_unit
-                 ORDER BY p.status_akun ASC, p.nama ASC`,
-            );
+            const [
+                [[akunStats]],
+                [roleRows],
+                [[unitStats]],
+                [[jabatanStats]],
+                [[kepanitiaanStats]],
+                [recentKepanitiaan],
+                [[anggotaKepStats]],
+                [[tugasKepStats]],
+                [penugasanKepList],
+                [recentAudit],
+                [akunList],
+            ] = await Promise.all([
+                db.execute(
+                    `SELECT COUNT(*) AS total_akun,
+                            SUM(CASE WHEN status_akun = 'aktif' THEN 1 ELSE 0 END) AS akun_aktif,
+                            SUM(CASE WHEN status_akun = 'nonaktif' THEN 1 ELSE 0 END) AS akun_nonaktif,
+                            SUM(CASE WHEN terkunci_sampai IS NOT NULL AND terkunci_sampai > NOW() THEN 1 ELSE 0 END) AS akun_terkunci
+                     FROM pengguna`,
+                ),
+                db.execute(
+                    `SELECT r.id_role, r.nama_role, COUNT(p.id_pengguna) AS total
+                     FROM \`role\` r
+                     LEFT JOIN pengguna p ON p.id_role = r.id_role
+                     GROUP BY r.id_role, r.nama_role
+                     ORDER BY r.id_role ASC`,
+                ),
+                db.execute("SELECT COUNT(*) AS total FROM unit_kerja WHERE aktif = TRUE"),
+                db.execute("SELECT COUNT(*) AS total FROM jabatan WHERE aktif = TRUE"),
+                db.execute(
+                    `SELECT COUNT(*) AS total,
+                            SUM(CASE WHEN status_kepanitiaan = 'aktif' THEN 1 ELSE 0 END) AS aktif,
+                            SUM(CASE WHEN status_kepanitiaan = 'selesai' THEN 1 ELSE 0 END) AS selesai
+                     FROM kepanitiaan`,
+                ),
+                db.execute(
+                    `SELECT k.id_kepanitiaan, k.nama_kegiatan, k.periode_mulai, k.periode_selesai,
+                            k.status_kepanitiaan, p.nama AS nama_pembuat,
+                            (SELECT COUNT(*) FROM anggota_kepanitiaan ak WHERE ak.id_kepanitiaan = k.id_kepanitiaan) AS jumlah_anggota
+                     FROM kepanitiaan k
+                     LEFT JOIN pengguna p ON p.id_pengguna = k.id_pembuat
+                     ORDER BY k.id_kepanitiaan DESC
+                     LIMIT 10`,
+                ),
+                db.execute(
+                    `SELECT COUNT(*) AS total_undangan,
+                            SUM(CASE WHEN status_respons = 'menunggu' THEN 1 ELSE 0 END) AS menunggu,
+                            SUM(CASE WHEN status_respons = 'diterima' THEN 1 ELSE 0 END) AS diterima,
+                            SUM(CASE WHEN status_respons = 'ditolak' THEN 1 ELSE 0 END) AS ditolak
+                     FROM anggota_kepanitiaan`,
+                ),
+                db.execute(
+                    `SELECT COUNT(*) AS total_tugas,
+                            SUM(CASE WHEN status IN ('Ditugaskan','Diterima','Dikerjakan') THEN 1 ELSE 0 END) AS tugas_aktif,
+                            SUM(CASE WHEN status IN ('Selesai','Diverifikasi') THEN 1 ELSE 0 END) AS tugas_selesai
+                     FROM penugasan
+                     WHERE id_kepanitiaan IS NOT NULL`,
+                ),
+                db.execute(
+                    `SELECT ak.id_anggota, ak.id_kepanitiaan, k.nama_kegiatan, k.status_kepanitiaan,
+                            p.nama AS nama_anggota, ak.peran, ak.status_respons, ak.tgl_respons,
+                            k.periode_mulai, k.periode_selesai
+                     FROM anggota_kepanitiaan ak
+                     INNER JOIN kepanitiaan k ON k.id_kepanitiaan = ak.id_kepanitiaan
+                     INNER JOIN pengguna p ON p.id_pengguna = ak.id_pengguna
+                     ORDER BY (ak.status_respons = 'menunggu') DESC, ak.id_anggota DESC
+                     LIMIT 30`,
+                ),
+                db.execute(
+                    `SELECT a.id_aktivitas, a.id_pengguna, a.jenis_aktivitas, a.objek_diubah, a.id_objek,
+                            a.keterangan, a.waktu, p.nama AS nama_pengguna, r.nama_role
+                     FROM audit_trail a
+                     LEFT JOIN pengguna p ON p.id_pengguna = a.id_pengguna
+                     LEFT JOIN \`role\` r ON r.id_role = p.id_role
+                     ${auditWhereSql}
+                     ORDER BY a.waktu DESC, a.id_aktivitas DESC
+                     LIMIT 12`,
+                    auditParams,
+                ),
+                db.execute(
+                    `SELECT p.id_pengguna, p.nama, p.username, p.status_akun, r.nama_role, j.nama_jabatan, u.nama_unit
+                     FROM pengguna p
+                     INNER JOIN \`role\` r ON r.id_role = p.id_role
+                     INNER JOIN jabatan j ON j.id_jabatan = p.id_jabatan
+                     INNER JOIN unit_kerja u ON u.id_unit = p.id_unit
+                     ORDER BY p.status_akun ASC, p.nama ASC`,
+                ),
+            ]);
 
             const isEmpty =
                 Number(akunStats.total_akun || 0) === 0 &&
                 Number(kepanitiaanStats.total || 0) === 0 &&
                 recentAudit.length === 0;
 
-            return res.json({
+            const superadminPayload = {
                 roleKey: "superadmin",
                 scopeLabel: "Seluruh Sistem SIM-KP FTI UNAND",
                 periode: period.periodeLabel,
@@ -176,7 +207,9 @@ async function getDashboard(req, res) {
                     penugasanKepanitiaan: penugasanKepList,
                     auditTrail: recentAudit,
                 },
-            });
+            };
+            setDashboardCache(cacheKey, superadminPayload);
+            return res.json(superadminPayload);
         }
 
         // ============================================================
@@ -216,7 +249,7 @@ async function getDashboard(req, res) {
 
         const inEmployees = buildInClause(employeeIds);
 
-        // --- Query Penugasan ---
+        // --- Query Penugasan, Logbook, Presensi (& Kepanitiaan khusus Dekan) secara paralel ---
         const taskWhere = [`pg.id_penerima IN ${inEmployees.clause}`];
         const taskParams = [...inEmployees.params];
         if (period.startDate && period.endDate) {
@@ -224,24 +257,6 @@ async function getDashboard(req, res) {
             taskParams.push(period.startDate, period.endDate, period.startDate, period.endDate);
         }
 
-        const [tasks] = await db.execute(
-            `SELECT pg.id_penugasan, pg.id_pemberi, pg.id_penerima, pg.deskripsi, pg.prioritas,
-                    pg.tenggat, pg.status, pg.persen_progres, pg.catatan_progres,
-                    pg.tgl_penugasan, pg.tgl_selesai,
-                    p_terima.nama AS nama_penerima, j_terima.nama_jabatan AS jabatan_penerima,
-                    u_terima.nama_unit AS unit_penerima,
-                    p_beri.nama AS nama_pemberi
-             FROM penugasan pg
-             INNER JOIN pengguna p_terima ON p_terima.id_pengguna = pg.id_penerima
-             INNER JOIN jabatan j_terima ON j_terima.id_jabatan = p_terima.id_jabatan
-             INNER JOIN unit_kerja u_terima ON u_terima.id_unit = p_terima.id_unit
-             INNER JOIN pengguna p_beri ON p_beri.id_pengguna = pg.id_pemberi
-             WHERE ${taskWhere.join(" AND ")}
-             ORDER BY pg.tgl_penugasan DESC, pg.id_penugasan DESC`,
-            taskParams,
-        );
-
-        // --- Query Logbook ---
         const lbWhere = [`l.id_pengguna IN ${inEmployees.clause}`];
         const lbParams = [...inEmployees.params];
         if (period.startDate && period.endDate) {
@@ -249,20 +264,6 @@ async function getDashboard(req, res) {
             lbParams.push(period.startDate, period.endDate);
         }
 
-        const [logbooks] = await db.execute(
-            `SELECT l.id_logbook, l.id_pengguna, l.tgl_kegiatan, l.kategori, l.judul, l.uraian,
-                    l.target, l.hasil, l.periode, l.status, l.tgl_pengajuan,
-                    p.nama AS nama_pegawai, u.nama_unit, j.nama_jabatan
-             FROM logbook l
-             INNER JOIN pengguna p ON p.id_pengguna = l.id_pengguna
-             INNER JOIN unit_kerja u ON u.id_unit = p.id_unit
-             INNER JOIN jabatan j ON j.id_jabatan = p.id_jabatan
-             WHERE ${lbWhere.join(" AND ")}
-             ORDER BY l.tgl_kegiatan DESC, l.id_logbook DESC`,
-            lbParams,
-        );
-
-        // --- Query Presensi ---
         const emails = scopedEmployees.map((e) => String(e.username || "").toLowerCase()).filter(Boolean);
         const inEmails = buildInClause(emails);
         const presWhere = [
@@ -274,15 +275,86 @@ async function getDashboard(req, res) {
             presParams.push(period.startDate, period.endDate);
         }
 
-        const [presensiRows] = await db.execute(
-            `SELECT pr.id_presensi, pr.id_pengguna, pr.tgl_sesi, pr.nomor_pegawai, pr.nama_pegawai,
-                    pr.email, pr.unit, pr.mode_kerja, pr.status_sesi, pr.event_wajib,
-                    pr.event_selesai, pr.jam_mulai, pr.jam_akhir
-             FROM presensi pr
-             WHERE ${presWhere.join(" AND ")}
-             ORDER BY pr.tgl_sesi DESC, pr.id_presensi DESC`,
-            presParams,
-        );
+        const basePromises = [
+            db.execute(
+                `SELECT pg.id_penugasan, pg.id_pemberi, pg.id_penerima, pg.deskripsi, pg.prioritas,
+                        pg.tenggat, pg.status, pg.persen_progres, pg.catatan_progres,
+                        pg.tgl_penugasan, pg.tgl_selesai,
+                        p_terima.nama AS nama_penerima, j_terima.nama_jabatan AS jabatan_penerima,
+                        u_terima.nama_unit AS unit_penerima,
+                        p_beri.nama AS nama_pemberi
+                 FROM penugasan pg
+                 INNER JOIN pengguna p_terima ON p_terima.id_pengguna = pg.id_penerima
+                 INNER JOIN jabatan j_terima ON j_terima.id_jabatan = p_terima.id_jabatan
+                 INNER JOIN unit_kerja u_terima ON u_terima.id_unit = p_terima.id_unit
+                 INNER JOIN pengguna p_beri ON p_beri.id_pengguna = pg.id_pemberi
+                 WHERE ${taskWhere.join(" AND ")}
+                 ORDER BY pg.tgl_penugasan DESC, pg.id_penugasan DESC`,
+                taskParams,
+            ),
+            db.execute(
+                `SELECT l.id_logbook, l.id_pengguna, l.tgl_kegiatan, l.kategori, l.judul, l.uraian,
+                        l.target, l.hasil, l.periode, l.status, l.tgl_pengajuan,
+                        p.nama AS nama_pegawai, u.nama_unit, j.nama_jabatan
+                 FROM logbook l
+                 INNER JOIN pengguna p ON p.id_pengguna = l.id_pengguna
+                 INNER JOIN unit_kerja u ON u.id_unit = p.id_unit
+                 INNER JOIN jabatan j ON j.id_jabatan = p.id_jabatan
+                 WHERE ${lbWhere.join(" AND ")}
+                 ORDER BY l.tgl_kegiatan DESC, l.id_logbook DESC`,
+                lbParams,
+            ),
+            db.execute(
+                `SELECT pr.id_presensi, pr.id_pengguna, pr.tgl_sesi, pr.nomor_pegawai, pr.nama_pegawai,
+                        pr.email, pr.unit, pr.mode_kerja, pr.status_sesi, pr.event_wajib,
+                        pr.event_selesai, pr.jam_mulai, pr.jam_akhir
+                 FROM presensi pr
+                 WHERE ${presWhere.join(" AND ")}
+                 ORDER BY pr.tgl_sesi DESC, pr.id_presensi DESC`,
+                presParams,
+            ),
+        ];
+
+        const dekanKepPromises =
+            actor.roleKey === "dekan"
+                ? [
+                      db.execute(
+                          `SELECT COUNT(*) AS total,
+                                  SUM(CASE WHEN status_kepanitiaan = 'aktif' THEN 1 ELSE 0 END) AS aktif,
+                                  SUM(CASE WHEN status_kepanitiaan = 'selesai' THEN 1 ELSE 0 END) AS selesai
+                           FROM kepanitiaan`,
+                      ),
+                      db.execute(
+                          `SELECT SUM(CASE WHEN p.jenis_pengguna = 'dosen' THEN 1 ELSE 0 END) AS anggota_dosen,
+                                  SUM(CASE WHEN p.jenis_pengguna = 'tendik' THEN 1 ELSE 0 END) AS anggota_tendik,
+                                  SUM(CASE WHEN ak.status_respons = 'menunggu' THEN 1 ELSE 0 END) AS anggota_menunggu,
+                                  SUM(CASE WHEN ak.status_respons = 'diterima' THEN 1 ELSE 0 END) AS anggota_diterima
+                           FROM anggota_kepanitiaan ak
+                           INNER JOIN pengguna p ON p.id_pengguna = ak.id_pengguna`,
+                      ),
+                      db.execute(
+                          `SELECT COUNT(*) AS tugas_total,
+                                  SUM(CASE WHEN status IN ('Selesai','Diverifikasi') THEN 1 ELSE 0 END) AS tugas_selesai,
+                                  SUM(CASE WHEN status IN ('Ditugaskan','Diterima','Dikerjakan') THEN 1 ELSE 0 END) AS tugas_aktif
+                           FROM penugasan
+                           WHERE id_kepanitiaan IS NOT NULL`,
+                      ),
+                      db.execute(
+                          `SELECT k.id_kepanitiaan, k.nama_kegiatan, k.periode_mulai, k.periode_selesai, k.status_kepanitiaan,
+                                  (SELECT COUNT(*) FROM anggota_kepanitiaan ak WHERE ak.id_kepanitiaan = k.id_kepanitiaan) AS jumlah_anggota,
+                                  (SELECT COUNT(*) FROM penugasan pg WHERE pg.id_kepanitiaan = k.id_kepanitiaan) AS tugas_total,
+                                  (SELECT COUNT(*) FROM penugasan pg WHERE pg.id_kepanitiaan = k.id_kepanitiaan AND pg.status IN ('Selesai','Diverifikasi')) AS tugas_selesai
+                           FROM kepanitiaan k
+                           ORDER BY (k.status_kepanitiaan = 'aktif') DESC, k.id_kepanitiaan DESC
+                           LIMIT 8`,
+                      ),
+                  ]
+                : [];
+
+        const parallelResults = await Promise.all([...basePromises, ...dekanKepPromises]);
+        const [tasks] = parallelResults[0];
+        const [logbooks] = parallelResults[1];
+        const [presensiRows] = parallelResults[2];
 
         // --- Hitung Ringkasan Penugasan ---
         const statusKeys = ["Ditugaskan", "Diterima", "Ditolak", "Dikerjakan", "Selesai", "Diverifikasi", "Dibatalkan"];
@@ -393,36 +465,10 @@ async function getDashboard(req, res) {
         let kepanitiaanSummary = null;
         let kepanitiaanDrilldown = [];
         if (actor.roleKey === "dekan") {
-            const [[kepStats]] = await db.execute(
-                `SELECT COUNT(*) AS total,
-                        SUM(CASE WHEN status_kepanitiaan = 'aktif' THEN 1 ELSE 0 END) AS aktif,
-                        SUM(CASE WHEN status_kepanitiaan = 'selesai' THEN 1 ELSE 0 END) AS selesai
-                 FROM kepanitiaan`,
-            );
-            const [[memberDist]] = await db.execute(
-                `SELECT SUM(CASE WHEN p.jenis_pengguna = 'dosen' THEN 1 ELSE 0 END) AS anggota_dosen,
-                        SUM(CASE WHEN p.jenis_pengguna = 'tendik' THEN 1 ELSE 0 END) AS anggota_tendik,
-                        SUM(CASE WHEN ak.status_respons = 'menunggu' THEN 1 ELSE 0 END) AS anggota_menunggu,
-                        SUM(CASE WHEN ak.status_respons = 'diterima' THEN 1 ELSE 0 END) AS anggota_diterima
-                 FROM anggota_kepanitiaan ak
-                 INNER JOIN pengguna p ON p.id_pengguna = ak.id_pengguna`,
-            );
-            const [[kepTugas]] = await db.execute(
-                `SELECT COUNT(*) AS tugas_total,
-                        SUM(CASE WHEN status IN ('Selesai','Diverifikasi') THEN 1 ELSE 0 END) AS tugas_selesai,
-                        SUM(CASE WHEN status IN ('Ditugaskan','Diterima','Dikerjakan') THEN 1 ELSE 0 END) AS tugas_aktif
-                 FROM penugasan
-                 WHERE id_kepanitiaan IS NOT NULL`,
-            );
-            const [kepRows] = await db.execute(
-                `SELECT k.id_kepanitiaan, k.nama_kegiatan, k.periode_mulai, k.periode_selesai, k.status_kepanitiaan,
-                        (SELECT COUNT(*) FROM anggota_kepanitiaan ak WHERE ak.id_kepanitiaan = k.id_kepanitiaan) AS jumlah_anggota,
-                        (SELECT COUNT(*) FROM penugasan pg WHERE pg.id_kepanitiaan = k.id_kepanitiaan) AS tugas_total,
-                        (SELECT COUNT(*) FROM penugasan pg WHERE pg.id_kepanitiaan = k.id_kepanitiaan AND pg.status IN ('Selesai','Diverifikasi')) AS tugas_selesai
-                 FROM kepanitiaan k
-                 ORDER BY (k.status_kepanitiaan = 'aktif') DESC, k.id_kepanitiaan DESC
-                 LIMIT 8`,
-            );
+            const [[kepStats]] = parallelResults[3];
+            const [[memberDist]] = parallelResults[4];
+            const [[kepTugas]] = parallelResults[5];
+            const [kepRows] = parallelResults[6];
 
             const tugasTotal = Number(kepTugas.tugas_total || 0);
             const tugasSelesai = Number(kepTugas.tugas_selesai || 0);
@@ -481,7 +527,7 @@ async function getDashboard(req, res) {
             presensiRows.length === 0 &&
             (!kepanitiaanSummary || kepanitiaanSummary.total === 0);
 
-        return res.json({
+        const payload = {
             roleKey: actor.roleKey,
             scopeLabel: scopeLabelMap[actor.roleKey] || actor.nama_unit,
             periode: period.periodeLabel,
@@ -518,7 +564,9 @@ async function getDashboard(req, res) {
                 presensi: presensiRows.slice(0, 100),
                 kepanitiaan: kepanitiaanDrilldown,
             },
-        });
+        };
+        setDashboardCache(cacheKey, payload);
+        return res.json(payload);
     } catch (error) {
         console.error("[dashboardController] Gagal memuat data dashboard:", error);
         return res.status(500).json({ message: "Data dashboard gagal dimuat." });

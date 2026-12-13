@@ -504,7 +504,9 @@ async function getDailyWorksheet(req, res) {
         if (!userId) {
             return res.status(400).json({ success: false, message: "ID Pengguna wajib disertakan." });
         }
-        const data = await logbookModel.getDailyWorksheet(userId, tanggal);
+        const prefetchedUser =
+            req.user && Number(req.user.id_pengguna) === Number(userId) ? req.user : null;
+        const data = await logbookModel.getDailyWorksheet(userId, tanggal, prefetchedUser);
         return res.json({ success: true, data });
     } catch (error) {
         console.error("Gagal memuat worksheet harian:", error);

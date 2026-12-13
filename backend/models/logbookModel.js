@@ -2197,96 +2197,153 @@ async function syncCompletedAssignmentToLogbook(
  * Modul 5 (#65, #66, #70): Ambil Worksheet Harian untuk (idPengguna, tanggal YYYY-MM-DD).
  * Memuat Tupoksi Wajib jabatan pengguna + Penugasan Tambahan + entri logbook & bukti + status approval.
  */
-async function getDailyWorksheet(idPengguna, tanggal) {
+async function getDailyWorksheet(idPengguna, tanggal, prefetchedUser = null) {
     const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(String(tanggal || ""))
         ? String(tanggal)
         : new Date().toISOString().slice(0, 10);
+    const uid = Number(idPengguna);
 
-    const [[user]] = await db.execute(
-        `SELECT p.id_pengguna, p.nama, p.id_jabatan, j.nama_jabatan, u.nama_unit, r.nama_role
-         FROM pengguna p
-         INNER JOIN jabatan j ON j.id_jabatan = p.id_jabatan
-         INNER JOIN unit_kerja u ON u.id_unit = p.id_unit
-         INNER JOIN \`role\` r ON r.id_role = p.id_role
-         WHERE p.id_pengguna = ? LIMIT 1`,
-        [Number(idPengguna)]
-    );
+    let user = prefetchedUser
+        ? {
+              id_pengguna: Number(prefetchedUser.id_pengguna),
+              nama: prefetchedUser.nama,
+              id_jabatan: Number(prefetchedUser.id_jabatan),
+              nama_jabatan: prefetchedUser.nama_jabatan,
+              nama_unit: prefetchedUser.nama_unit,
+              nama_role: prefetchedUser.nama_role,
+          }
+        : null;
+
+    if (!user) {
+        const [[dbUser]] = await db.execute(
+            `SELECT p.id_pengguna, p.nama, p.id_jabatan, j.nama_jabatan, u.nama_unit, r.nama_role
+             FROM pengguna p
+             INNER JOIN jabatan j ON j.id_jabatan = p.id_jabatan
+             INNER JOIN unit_kerja u ON u.id_unit = p.id_unit
+             INNER JOIN \`role\` r ON r.id_role = p.id_role
+             WHERE p.id_pengguna = ? LIMIT 1`,
+            [uid]
+        );
+        user = dbUser || null;
+    }
     if (!user) {
         const err = new Error("Pengguna tidak ditemukan.");
         err.statusCode = 404;
         throw err;
     }
 
-    // 1. Daftar Tupoksi wajib jabatan pengguna
-    const [tupoksiList] = await db.execute(
-        `SELECT id_tupoksi, uraian_tupoksi AS nama_tupoksi, uraian_tupoksi AS deskripsi
-         FROM tupoksi
-         WHERE id_jabatan = ? AND aktif = TRUE
-         ORDER BY id_tupoksi ASC`,
-        [user.id_jabatan]
-    );
+    // 1, 2, 3: Jalankan query Tupoksi, Penugasan Tambahan, dan Entri Logbook harian secara paralel
+    const [[tupoksiList], [penugasanList], [baseEntries]] = await Promise.all([
+        db.execute(
+            `SELECT id_tupoksi, uraian_tupoksi AS nama_tupoksi, uraian_tupoksi AS deskripsi
+             FROM tupoksi
+             WHERE id_jabatan = ? AND aktif = TRUE
+             ORDER BY id_tupoksi ASC`,
+            [user.id_jabatan]
+        ),
+        db.execute(
+            `SELECT pg.id_penugasan, pg.deskripsi, pg.prioritas, pg.status, pg.persen_progres,
+                    DATE_FORMAT(pg.tenggat, '%Y-%m-%d') AS tenggat,
+                    DATE_FORMAT(pg.tgl_selesai, '%Y-%m-%d') AS tgl_selesai,
+                    pemberi.nama AS nama_pemberi
+             FROM penugasan pg
+             INNER JOIN pengguna pemberi ON pemberi.id_pengguna = pg.id_pemberi
+             WHERE pg.id_penerima = ?
+               AND pg.id_kepanitiaan IS NULL
+               AND (
+                   pg.status IN ('Diterima', 'Dikerjakan')
+                   OR (pg.status IN ('Selesai', 'Diverifikasi') AND (pg.tgl_selesai = ? OR EXISTS (
+                       SELECT 1 FROM logbook lb WHERE lb.id_penugasan = pg.id_penugasan AND lb.id_pengguna = ? AND lb.tgl_kegiatan = ?
+                   )))
+               )
+             ORDER BY pg.id_penugasan DESC`,
+            [uid, safeDate, uid, safeDate]
+        ),
+        db.execute(
+            `SELECT l.id_logbook AS id, l.id_tupoksi, l.id_penugasan, l.kategori, l.judul, l.uraian,
+                    l.waktu, l.hasil, l.kuantitas, l.satuan_kuantitas AS satuan, l.status,
+                    DATE_FORMAT(l.tgl_kegiatan, '%Y-%m-%d') AS tglRaw
+             FROM logbook l
+             WHERE l.id_pengguna = ?
+               AND l.tgl_kegiatan = ?
+               AND l.id_kepanitiaan IS NULL
+               AND LOWER(l.kategori) <> 'kepanitiaan'
+             ORDER BY l.id_logbook ASC`,
+            [uid, safeDate]
+        ),
+    ]);
 
-    // 2. Daftar Penugasan Tambahan (non-kepanitiaan) milik pengguna yang aktif/selesai
-    const [penugasanList] = await db.execute(
-        `SELECT pg.id_penugasan, pg.deskripsi, pg.prioritas, pg.status, pg.persen_progres,
-                DATE_FORMAT(pg.tenggat, '%Y-%m-%d') AS tenggat,
-                DATE_FORMAT(pg.tgl_selesai, '%Y-%m-%d') AS tgl_selesai,
-                pemberi.nama AS nama_pemberi
-         FROM penugasan pg
-         INNER JOIN pengguna pemberi ON pemberi.id_pengguna = pg.id_pemberi
-         WHERE pg.id_penerima = ?
-           AND pg.id_kepanitiaan IS NULL
-           AND (
-               pg.status IN ('Diterima', 'Dikerjakan')
-               OR (pg.status IN ('Selesai', 'Diverifikasi') AND (pg.tgl_selesai = ? OR EXISTS (
-                   SELECT 1 FROM logbook lb WHERE lb.id_penugasan = pg.id_penugasan AND lb.id_pengguna = ? AND lb.tgl_kegiatan = ?
-               )))
-           )
-         ORDER BY pg.id_penugasan DESC`,
-        [Number(idPengguna), safeDate, Number(idPengguna), safeDate]
-    );
+    let entries = [];
+    if (baseEntries.length > 0) {
+        const entryIds = baseEntries.map((e) => Number(e.id));
+        const placeholders = entryIds.map(() => "?").join(",");
 
-    // 3. Entri logbook non-kepanitiaan yang sudah ada pada tanggal ini
-    const [entries] = await db.execute(
-        `SELECT l.id_logbook AS id, l.id_tupoksi, l.id_penugasan, l.kategori, l.judul, l.uraian,
-                l.waktu, l.hasil, l.kuantitas, l.satuan_kuantitas AS satuan, l.status,
-                DATE_FORMAT(l.tgl_kegiatan, '%Y-%m-%d') AS tglRaw,
-                b.id_bukti AS berkasId, b.nama_berkas AS berkasNama, b.jenis_berkas AS berkasJenis,
-                b.ukuran_berkas AS berkasUkuran,
-                v.keputusan AS validasiKeputusan,
-                DATE_FORMAT(v.waktu_validasi, '%d %b %Y %H:%i') AS waktuValidasi,
-                v.status_tanda_tangan AS statusTte,
-                validator.nama AS namaValidator,
-                jval.nama_jabatan AS jabatanValidator,
-                rev.catatan_revisi AS catatanRevisi,
-                rev.aspek_revisi AS aspekRevisi,
-                DATE_FORMAT(rev.tenggat_revisi, '%Y-%m-%d') AS tenggatRevisi
-         FROM logbook l
-         LEFT JOIN (
-             SELECT id_logbook, id_bukti, nama_berkas, jenis_berkas, ukuran_berkas,
-                    ROW_NUMBER() OVER (PARTITION BY id_logbook ORDER BY id_bukti DESC) AS rn
-             FROM bukti_logbook
-         ) b ON b.id_logbook = l.id_logbook AND b.rn = 1
-         LEFT JOIN (
-             SELECT id_logbook, id_validator, keputusan, waktu_validasi, status_tanda_tangan,
-                    ROW_NUMBER() OVER (PARTITION BY id_logbook ORDER BY id_validasi DESC) AS rn
-             FROM validasi_logbook
-         ) v ON v.id_logbook = l.id_logbook AND v.rn = 1
-         LEFT JOIN (
-             SELECT id_logbook, catatan_revisi, aspek_revisi, tenggat_revisi,
-                    ROW_NUMBER() OVER (PARTITION BY id_logbook ORDER BY id_review DESC) AS rn
-             FROM review_logbook
-             WHERE status_review = 'revisi'
-         ) rev ON rev.id_logbook = l.id_logbook AND rev.rn = 1
-         LEFT JOIN pengguna validator ON validator.id_pengguna = v.id_validator
-         LEFT JOIN jabatan jval ON jval.id_jabatan = validator.id_jabatan
-         WHERE l.id_pengguna = ?
-           AND l.tgl_kegiatan = ?
-           AND l.id_kepanitiaan IS NULL
-           AND LOWER(l.kategori) <> 'kepanitiaan'
-         ORDER BY l.id_logbook ASC`,
-        [Number(idPengguna), safeDate]
-    );
+        // Ambil bukti, validasi, dan review terbaru khusus id_logbook hari ini secara paralel (hindari full scan window function)
+        const [[buktiRows], [validasiRows], [reviewRows]] = await Promise.all([
+            db.execute(
+                `SELECT id_logbook, id_bukti, nama_berkas, jenis_berkas, ukuran_berkas
+                 FROM bukti_logbook
+                 WHERE id_logbook IN (${placeholders})
+                 ORDER BY id_bukti DESC`,
+                entryIds
+            ),
+            db.execute(
+                `SELECT v.id_logbook, v.keputusan,
+                        DATE_FORMAT(v.waktu_validasi, '%d %b %Y %H:%i') AS waktuValidasi,
+                        v.status_tanda_tangan AS statusTte,
+                        validator.nama AS namaValidator,
+                        jval.nama_jabatan AS jabatanValidator
+                 FROM validasi_logbook v
+                 LEFT JOIN pengguna validator ON validator.id_pengguna = v.id_validator
+                 LEFT JOIN jabatan jval ON jval.id_jabatan = validator.id_jabatan
+                 WHERE v.id_logbook IN (${placeholders})
+                 ORDER BY v.id_validasi DESC`,
+                entryIds
+            ),
+            db.execute(
+                `SELECT id_logbook, catatan_revisi AS catatanRevisi, aspek_revisi AS aspekRevisi,
+                        DATE_FORMAT(tenggat_revisi, '%Y-%m-%d') AS tenggatRevisi
+                 FROM review_logbook
+                 WHERE id_logbook IN (${placeholders}) AND status_review = 'revisi'
+                 ORDER BY id_review DESC`,
+                entryIds
+            ),
+        ]);
+
+        const latestBukti = new Map();
+        for (const b of buktiRows) {
+            if (!latestBukti.has(b.id_logbook)) latestBukti.set(b.id_logbook, b);
+        }
+        const latestVal = new Map();
+        for (const v of validasiRows) {
+            if (!latestVal.has(v.id_logbook)) latestVal.set(v.id_logbook, v);
+        }
+        const latestRev = new Map();
+        for (const r of reviewRows) {
+            if (!latestRev.has(r.id_logbook)) latestRev.set(r.id_logbook, r);
+        }
+
+        entries = baseEntries.map((e) => {
+            const b = latestBukti.get(e.id);
+            const v = latestVal.get(e.id);
+            const rev = latestRev.get(e.id);
+            return {
+                ...e,
+                berkasId: b ? b.id_bukti : null,
+                berkasNama: b ? b.nama_berkas : null,
+                berkasJenis: b ? b.jenis_berkas : null,
+                berkasUkuran: b ? b.ukuran_berkas : null,
+                validasiKeputusan: v ? v.keputusan : null,
+                waktuValidasi: v ? v.waktuValidasi : null,
+                statusTte: v ? v.statusTte : null,
+                namaValidator: v ? v.namaValidator : null,
+                jabatanValidator: v ? v.jabatanValidator : null,
+                catatanRevisi: rev ? rev.catatanRevisi : null,
+                aspekRevisi: rev ? rev.aspekRevisi : null,
+                tenggatRevisi: rev ? rev.tenggatRevisi : null,
+            };
+        });
+    }
 
     // Ringkasan approval harian untuk cap di bagian bawah worksheet (#70)
     const validatedEntries = entries.filter((e) => e.status === "divalidasi");

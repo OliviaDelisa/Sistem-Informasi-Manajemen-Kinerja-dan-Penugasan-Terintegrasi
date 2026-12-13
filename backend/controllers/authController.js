@@ -69,8 +69,14 @@ async function login(req, res) {
             });
         }
 
-        await penggunaModel.clearLoginFailures(user.id_pengguna);
-        await catatAudit({
+        // Jalankan pembersihan gagal_login (hanya jika perlu) dan audit login secara non-blocking
+        // agar tidak memicu row/table lock saat banyak pengguna login bersamaan.
+        if (Number(user.gagal_login || 0) > 0 || user.terkunci_sampai) {
+            penggunaModel.clearLoginFailures(user.id_pengguna).catch((err) => {
+                console.warn("[authController] Gagal reset gagal_login:", err.message);
+            });
+        }
+        catatAudit({
             id_pengguna: user.id_pengguna,
             jenis_aktivitas: "LOGIN",
             objek_diubah: "pengguna",
@@ -78,6 +84,8 @@ async function login(req, res) {
             data_sebelum: null,
             data_sesudah: { username: user.username, role: user.nama_role },
             keterangan: `${user.nama} (${user.nama_role}) berhasil masuk ke sistem.`,
+        }).catch((err) => {
+            console.warn("[authController] Gagal mencatat audit login:", err.message);
         });
         const roleDef = getRoleDefinition(user);
         return res.json({
