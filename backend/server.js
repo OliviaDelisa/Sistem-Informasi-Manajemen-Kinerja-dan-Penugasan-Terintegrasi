@@ -38,7 +38,7 @@ app.use("/api", auditRoutes);
 app.use("/api", hierarchyRoutes);
 app.use("/", penugasanRoutes);
 
-const frontendDist = path.join(__dirname, "../frontend/dist");
+const frontendDist = path.join(__dirname, "public");
 app.use(express.static(frontendDist));
 app.get(/^\/(?!api|uploads).*/, (req, res) => {
     res.sendFile(path.join(frontendDist, "index.html"));

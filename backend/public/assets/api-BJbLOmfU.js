@@ -1,0 +1,1 @@
+var e=window.location.origin.replace(/\/$/,``),t=e.endsWith(`/api`)?e:`${e}/api`;export{t};
