@@ -6,6 +6,7 @@ const { catatAudit, catatAuditBuffered } = require("../services/auditService");
 const emailService = require("../services/emailService");
 const { ROLE_SLUG_MAP, getRoleDefinition } = require("../config/rbacConfig");
 const { MemoryCache } = require("../utils/memoryCache");
+const { signJwt } = require("../utils/jwtUtil");
 
 const LOGIN_PROFILE_TTL_MS = 10 * 1000;
 const userProfileCache = new MemoryCache(500);
@@ -123,15 +124,23 @@ async function login(req, res) {
             keterangan: `${user.nama} (${user.nama_role}) berhasil masuk ke sistem.`,
         });
         const roleDef = getRoleDefinition(user);
+        const resolvedRoleKey = roleDef ? roleDef.roleKey : roleSlug(user.nama_role);
+        const token = signJwt({
+            id: Number(user.id_pengguna),
+            username: user.username,
+            role: user.nama_role,
+            roleKey: resolvedRoleKey,
+        });
         return res.json({
             message: "Login berhasil.",
+            token,
             user: {
                 id: user.id_pengguna,
                 name: user.nama,
                 username: user.username,
                 roleId: user.id_role,
                 roleName: user.nama_role,
-                roleKey: roleDef ? roleDef.roleKey : roleSlug(user.nama_role),
+                roleKey: resolvedRoleKey,
                 hierarchyLevel: roleDef ? roleDef.level : null,
                 canDelegate: roleDef ? roleDef.canDelegate : false,
                 allowedTargetLevel: roleDef ? roleDef.allowedTargetLevel : null,

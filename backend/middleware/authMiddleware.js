@@ -1,4 +1,5 @@
 const db = require("../config/database");
+const { verifyJwt } = require("../utils/jwtUtil");
 
 const AUTH_CACHE_TTL_MS = 15 * 1000;
 const AUTH_CACHE_MAX_SIZE = 500;
@@ -46,12 +47,31 @@ function toRoleKey(roleName) {
  * Memverifikasi keberadaan akun aktif di database dan menempelkan profil lengkap pada req.user.
  */
 async function authenticate(req, res, next) {
-    const rawUserId = req.headers["x-user-id"] || req.query.userId;
-    const userId = Number(rawUserId);
+    let userId = null;
+
+    const authHeader = req.headers.authorization;
+    if (typeof authHeader === "string" && authHeader.trim() !== "") {
+        if (!authHeader.startsWith("Bearer ")) {
+            return res.status(401).json({
+                message: "Format header Authorization tidak valid. Gunakan skema 'Bearer <token>'.",
+            });
+        }
+        const token = authHeader.slice(7).trim();
+        const verified = verifyJwt(token);
+        if (!verified.valid) {
+            return res.status(401).json({
+                message: verified.error || "Token autentikasi tidak valid atau telah kedaluwarsa.",
+            });
+        }
+        userId = Number(verified.payload?.id);
+    } else {
+        const rawUserId = req.headers["x-user-id"] || req.query.userId;
+        userId = Number(rawUserId);
+    }
 
     if (!Number.isInteger(userId) || userId <= 0) {
         return res.status(401).json({
-            message: "Autentikasi diperlukan. Header x-user-id tidak valid atau tidak ditemukan.",
+            message: "Autentikasi diperlukan. Token Bearer atau header x-user-id tidak valid.",
         });
     }
 
