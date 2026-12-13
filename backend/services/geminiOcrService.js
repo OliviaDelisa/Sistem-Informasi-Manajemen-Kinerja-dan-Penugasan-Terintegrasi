@@ -293,9 +293,122 @@ Kembalikan hasil hanya dalam format JSON sesuai skema.`;
     };
 }
 
+/**
+ * Mengekstrak daftar butir Uraian Tugas Pokok dan Fungsi (Tupoksi) dari dokumen PDF / gambar (JPG/PNG)
+ * menggunakan Gemini API (multimodal structured JSON output).
+ */
+async function extractTupoksiWithGemini(fileBuffer, mimeType, targetJabatanName = "") {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey || !apiKey.trim()) {
+        throw new Error("GEMINI_API_KEY belum dikonfigurasi pada server backend (.env).");
+    }
+
+    const ai = new GoogleGenAI({ apiKey: apiKey.trim() });
+    const base64Data = fileBuffer.toString("base64");
+    const safeMime = mimeType === "image/jpg" ? "image/jpeg" : (mimeType || "application/pdf");
+
+    const focusInstruction = targetJabatanName
+        ? `Jika dokumen memuat tupoksi untuk beberapa jabatan, utamakan mengekstrak butir tugas/fungsi untuk jabatan "${targetJabatanName}". Jika dokumen hanya memuat satu daftar tugas/fungsi umum, ekstrak seluruh butir tugas yang ada.`
+        : "Ekstrak seluruh butir uraian tugas pokok dan fungsi (tupoksi) yang tercantum dalam dokumen.";
+
+    const prompt = `Anda adalah asisten administrasi kepegawaian Fakultas Teknologi Informasi (FTI) Universitas Andalas.
+Baca dokumen terlampir (PDF / foto dokumen SK / OTK / Uraian Tugas) secara teliti dan ekstrak seluruh butir Uraian Tugas Pokok dan Fungsi (Tupoksi).
+Aturan:
+1. ${focusInstruction}
+2. Setiap elemen dalam array "items" berisi 1 kalimat/butir uraian tugas yang utuh dan jelas dalam Bahasa Indonesia.
+3. Hapus awalan penomoran seperti "1.", "2.", "a.", "b.", "-", atau "•" di awal setiap butir.
+4. Jangan masukkan kop surat, nomor SK, tanda tangan, atau judul bab sebagai butir tupoksi.
+5. Kembalikan HANYA JSON valid sesuai skema.`;
+
+    const responseSchema = {
+        type: Type.OBJECT,
+        properties: {
+            items: {
+                type: Type.ARRAY,
+                items: {
+                    type: Type.STRING,
+                },
+            },
+        },
+        required: ["items"],
+    };
+
+    const candidateModels = [
+        process.env.GEMINI_MODEL || "gemini-2.5-flash",
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+    ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
+
+    let response = null;
+    let lastError = null;
+    for (const modelName of candidateModels) {
+        try {
+            response = await ai.models.generateContent({
+                model: modelName,
+                contents: [
+                    {
+                        role: "user",
+                        parts: [
+                            { text: prompt },
+                            {
+                                inlineData: {
+                                    mimeType: safeMime,
+                                    data: base64Data,
+                                },
+                            },
+                        ],
+                    },
+                ],
+                config: {
+                    responseMimeType: "application/json",
+                    responseSchema,
+                    temperature: 0.1,
+                },
+            });
+            lastError = null;
+            break;
+        } catch (err) {
+            lastError = err;
+            const msg = String(err?.message || "");
+            const isModelIssue =
+                msg.includes("404") ||
+                msg.includes("not found") ||
+                msg.includes("NOT_FOUND") ||
+                msg.includes("INVALID_ARGUMENT") ||
+                msg.includes("400");
+            if (!isModelIssue) throw err;
+        }
+    }
+    if (lastError) throw lastError;
+
+    const rawText = typeof response?.text === "function" ? response.text() : response?.text;
+    if (!rawText) {
+        throw new Error("Respons kosong dari layanan pembacaan dokumen.");
+    }
+
+    const parsed = JSON.parse(rawText);
+    const cleaned = (Array.isArray(parsed.items) ? parsed.items : [])
+        .map((s) => String(s || "").replace(/^\s*(?:\d+[.)]|[a-zA-Z][.)]|[-•*])\s*/, "").trim())
+        .filter((s) => s.length >= 3);
+
+    // Deduplikasi case-insensitive sambil mempertahankan urutan asli
+    const seen = new Set();
+    const uniqueItems = [];
+    for (const item of cleaned) {
+        const key = item.toLowerCase();
+        if (!seen.has(key)) {
+            seen.add(key);
+            uniqueItems.push(item);
+        }
+    }
+
+    return uniqueItems;
+}
+
 module.exports = {
     stripAcademicTitles,
     normalizeJabatanKepanitiaan,
     matchMembersToCandidates,
     extractSkWithGemini,
+    extractTupoksiWithGemini,
 };
