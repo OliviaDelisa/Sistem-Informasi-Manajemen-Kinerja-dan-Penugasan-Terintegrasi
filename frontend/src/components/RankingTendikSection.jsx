@@ -2,193 +2,41 @@ import React, { useState, useEffect, useCallback } from 'react'
 import { fetchKasiUnits, fetchRankingTendik } from '../services/hierarchyApi'
 
 const SORT_OPTIONS = [
-  { value: 'skor_tertinggi', label: 'Skor Kinerja Tertinggi → Terendah' },
-  { value: 'skor_terendah', label: 'Skor Kinerja Terendah → Tertinggi' },
   { value: 'tugas_terbanyak', label: 'Tugas Selesai Terbanyak → Tersedikit' },
   { value: 'tugas_tersedikit', label: 'Tugas Selesai Tersedikit → Terbanyak' },
+  { value: 'total_tugas_terbanyak', label: 'Total Tugas Terbanyak → Tersedikit' },
+  { value: 'total_tugas_tersedikit', label: 'Total Tugas Tersedikit → Terbanyak' },
+  { value: 'logbook_terbanyak', label: 'Logbook Disetujui Terbanyak → Tersedikit' },
 ]
 
-function RankBadge({ originalRank, currentRank, isScoreDesc }) {
-  const rankNum = originalRank || currentRank
+function RankBadge({ currentRank, isTop3 }) {
   let badgeClass = 'bg-slate-100 text-slate-700 border-slate-200'
   let icon = ''
 
-  if (rankNum === 1) {
+  if (isTop3 && currentRank === 1) {
     badgeClass = 'bg-amber-100 text-amber-900 border-amber-300 shadow-2xs'
     icon = '🥇 '
-  } else if (rankNum === 2) {
+  } else if (isTop3 && currentRank === 2) {
     badgeClass = 'bg-slate-200 text-slate-800 border-slate-300'
     icon = '🥈 '
-  } else if (rankNum === 3) {
+  } else if (isTop3 && currentRank === 3) {
     badgeClass = 'bg-orange-100 text-orange-900 border-orange-300'
     icon = '🥉 '
   }
 
   return (
-    <div className="flex flex-col items-start gap-0.5">
-      <span
-        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-extrabold border ${badgeClass}`}
-        title={`Peringkat Kinerja #${rankNum}`}
-      >
-        {icon}#{rankNum}
-      </span>
-      {!isScoreDesc && (
-        <span className="text-[10px] text-slate-400 font-medium pl-1">
-          Baris {currentRank}
-        </span>
-      )}
-    </div>
-  )
-}
-
-function ScoreDetailModal({ item, onClose }) {
-  if (!item) return null
-  const b = item.skor_breakdown || {}
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4"
-      onClick={onClose}
+    <span
+      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-extrabold border ${badgeClass}`}
     >
-      <div
-        className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="px-5 py-4 bg-gradient-to-r from-[#0F5132] to-[#157347] text-white flex items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider bg-white/20 px-2 py-0.5 rounded-full">
-                Peringkat #{item.original_rank}
-              </span>
-              {item.is_top_performer && (
-                <span className="text-[11px] font-bold bg-amber-300 text-amber-950 px-2 py-0.5 rounded-full">
-                  ★ Tendik Terbaik
-                </span>
-              )}
-            </div>
-            <h3 className="text-base font-extrabold mt-1.5">{item.nama}</h3>
-            <p className="text-xs text-emerald-100 mt-0.5">
-              {item.nama_jabatan} · {item.nama_unit}
-            </p>
-            <p className="text-[11px] text-emerald-100/90 mt-0.5">
-              Atasan / Kasi: {item.nama_kasi}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-white/80 hover:text-white text-lg font-bold leading-none px-1.5 py-0.5 rounded-lg hover:bg-white/10 cursor-pointer"
-            aria-label="Tutup rincian"
-          >
-            ✕
-          </button>
-        </div>
-
-        <div className="p-5 space-y-4">
-          <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3.5 flex items-center justify-between">
-            <div>
-              <p className="text-[11px] font-bold text-emerald-800 uppercase tracking-wide">
-                Skor Kinerja Otomatis
-              </p>
-              <p className="text-xs text-emerald-700 mt-0.5">
-                Dihitung otomatis dari penugasan, logbook disetujui, dan catatan disiplin.
-              </p>
-            </div>
-            <div className="text-3xl font-extrabold text-[#0F5132] tabular-nums">
-              {item.skor_kinerja}
-            </div>
-          </div>
-
-          <div className="space-y-2 text-xs">
-            <h4 className="font-bold text-slate-800">Rincian Komponen Perhitungan (Read-Only)</h4>
-
-            <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
-              <div className="px-3.5 py-2.5 flex items-center justify-between bg-emerald-50/30">
-                <div>
-                  <span className="font-semibold text-slate-800">Tugas Selesai Tepat Waktu</span>
-                  <span className="text-slate-500 ml-1.5">({item.tugas_tepat_waktu} × 10 poin)</span>
-                </div>
-                <span className="font-bold text-emerald-700 tabular-nums">
-                  +{b.poin_tepat_waktu ?? item.tugas_tepat_waktu * 10}
-                </span>
-              </div>
-
-              <div className="px-3.5 py-2.5 flex items-center justify-between bg-emerald-50/20">
-                <div>
-                  <span className="font-semibold text-slate-800">Tugas Selesai Terlambat</span>
-                  <span className="text-slate-500 ml-1.5">({item.tugas_selesai_terlambat} × 5 poin)</span>
-                </div>
-                <span className="font-bold text-emerald-700 tabular-nums">
-                  +{b.poin_selesai_terlambat ?? item.tugas_selesai_terlambat * 5}
-                </span>
-              </div>
-
-              <div className="px-3.5 py-2.5 flex items-center justify-between bg-emerald-50/10">
-                <div>
-                  <span className="font-semibold text-slate-800">Logbook Disetujui</span>
-                  <span className="text-slate-500 ml-1.5">({item.logbook_disetujui} × 2 poin)</span>
-                </div>
-                <span className="font-bold text-emerald-700 tabular-nums">
-                  +{b.poin_logbook ?? item.logbook_disetujui * 2}
-                </span>
-              </div>
-
-              <div className="px-3.5 py-2.5 flex items-center justify-between bg-rose-50/20">
-                <div>
-                  <span className="font-semibold text-slate-800">Penalti Tugas Overdue Aktif</span>
-                  <span className="text-slate-500 ml-1.5">({item.tugas_overdue} × -5 poin)</span>
-                </div>
-                <span className="font-bold text-rose-700 tabular-nums">
-                  -{b.penalti_overdue ?? item.tugas_overdue * 5}
-                </span>
-              </div>
-
-              <div className="px-3.5 py-2.5 flex items-center justify-between bg-rose-50/40">
-                <div>
-                  <span className="font-semibold text-slate-800">Penalti Pelanggaran Logbook Fatal</span>
-                  <span className="text-slate-500 ml-1.5">({item.pelanggaran_fatal} × -15 poin)</span>
-                </div>
-                <span className="font-bold text-rose-700 tabular-nums">
-                  -{b.penalti_fatal ?? item.pelanggaran_fatal * 15}
-                </span>
-              </div>
-
-              <div className="px-3.5 py-2.5 flex items-center justify-between bg-amber-50/30">
-                <div>
-                  <span className="font-semibold text-slate-800">Penalti Keterlambatan Presensi</span>
-                  <span className="text-slate-500 ml-1.5">({item.presensi_terlambat} × -2 poin)</span>
-                </div>
-                <span className="font-bold text-amber-700 tabular-nums">
-                  -{b.penalti_presensi ?? item.presensi_terlambat * 2}
-                </span>
-              </div>
-
-              <div className="px-3.5 py-2.5 flex items-center justify-between bg-slate-50 font-extrabold text-slate-900">
-                <span>Total Skor Akhir (Minimal 0)</span>
-                <span className="text-[#0F5132] text-sm tabular-nums">{item.skor_kinerja}</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex justify-end pt-1">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer transition-colors"
-            >
-              Tutup
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+      {icon}#{currentRank}
+    </span>
   )
 }
 
 export default function RankingTendikSection({ user }) {
   const isKasi = user?.roleKey === 'kasi'
 
-  const [sortBy, setSortBy] = useState('skor_tertinggi')
+  const [sortBy, setSortBy] = useState('tugas_terbanyak')
   const [kasiId, setKasiId] = useState('')
   const [search, setSearch] = useState('')
   const [startDate, setStartDate] = useState('')
@@ -199,7 +47,6 @@ export default function RankingTendikSection({ user }) {
   const [summary, setSummary] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [selectedItem, setSelectedItem] = useState(null)
 
   useEffect(() => {
     if (isKasi || !user?.id) return
@@ -239,7 +86,7 @@ export default function RankingTendikSection({ user }) {
   }, [loadRanking])
 
   const handleReset = () => {
-    setSortBy('skor_tertinggi')
+    setSortBy('tugas_terbanyak')
     setKasiId('')
     setSearch('')
     setStartDate('')
@@ -247,19 +94,20 @@ export default function RankingTendikSection({ user }) {
   }
 
   const topPerformer = summary?.top_performer
+  const showMedal = sortBy === 'tugas_terbanyak' || sortBy === 'total_tugas_terbanyak' || sortBy === 'logbook_terbanyak'
 
   return (
     <div className="space-y-5">
-      {/* 4 Kartu Ringkasan Highlight */}
+      {/* 4 Kartu Ringkasan */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="bg-gradient-to-br from-amber-50 to-white rounded-2xl border border-amber-200/80 p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wide text-amber-800">
-              🥇 Tendik Terbaik (#1)
+              🥇 Tugas Selesai Terbanyak
             </span>
             {topPerformer && (
-              <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-amber-200/70 text-amber-950">
-                Skor {topPerformer.skor_kinerja}
+              <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-amber-200/70 text-amber-950 whitespace-nowrap">
+                {topPerformer.tugas_selesai} tugas
               </span>
             )}
           </div>
@@ -268,14 +116,14 @@ export default function RankingTendikSection({ user }) {
           </p>
           <p className="text-[11px] text-slate-500 mt-0.5 truncate">
             {topPerformer
-              ? `${topPerformer.tugas_selesai} tugas selesai · ${topPerformer.nama_kasi}`
+              ? `${topPerformer.nama_jabatan} · ${topPerformer.nama_kasi}`
               : 'Belum ada data Tendik'}
           </p>
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs">
           <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-            Total Tendik Dinilai
+            Total Tendik
           </span>
           <p className="text-2xl font-extrabold text-slate-900 mt-1.5 tabular-nums">
             {summary?.total_tendik ?? 0}
@@ -308,10 +156,10 @@ export default function RankingTendikSection({ user }) {
         </div>
       </div>
 
-      {/* Filter & Sort Bar */}
+      {/* Filter & Urutkan Bar */}
       <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs flex flex-wrap items-end gap-3">
-        <div className="flex flex-col gap-1 min-w-[230px]">
-          <label className="text-[11px] font-semibold text-slate-500">Urutkan Peringkat</label>
+        <div className="flex flex-col gap-1 min-w-[240px]">
+          <label className="text-[11px] font-semibold text-slate-500">Urutkan Berdasarkan</label>
           <select
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
@@ -396,15 +244,15 @@ export default function RankingTendikSection({ user }) {
         </div>
       )}
 
-      {/* Tabel Pemeringkatan Tendik */}
+      {/* Tabel Daftar & Urutan Tendik */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-extrabold text-slate-900">
-              Papan Pemeringkatan Tenaga Kependidikan (Otomatis)
+              Pemeringkatan Tenaga Kependidikan
             </h2>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Skor dihitung otomatis dari ketepatan penugasan, logbook disetujui, serta pengurangan keterlambatan &amp; pelanggaran disiplin.
+              Urutan berdasarkan jumlah penugasan selesai, total beban tugas, dan keaktifan logbook pada periode terpilih.
             </p>
           </div>
           <span className="text-[11px] font-semibold text-slate-500">
@@ -416,26 +264,25 @@ export default function RankingTendikSection({ user }) {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50/90 border-b border-slate-200/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                <th className="py-3 px-4">Peringkat</th>
+                <th className="py-3 px-4">Urutan</th>
                 <th className="py-3 px-4">Nama Tendik &amp; Jabatan</th>
                 <th className="py-3 px-4">Unit / Kasi</th>
                 <th className="py-3 px-4 text-center">Tugas Selesai</th>
+                <th className="py-3 px-4 text-center">Tugas Aktif</th>
                 <th className="py-3 px-4 text-center">Logbook Disetujui</th>
-                <th className="py-3 px-4 text-center">Pelanggaran / Disiplin</th>
-                <th className="py-3 px-4 text-center">Skor Kinerja</th>
-                <th className="py-3 px-4 text-right">Aksi</th>
+                <th className="py-3 px-4 text-center">Catatan Disiplin</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-slate-400 font-medium">
-                    Menghitung pemeringkatan Tendik...
+                  <td colSpan={7} className="py-10 text-center text-slate-400 font-medium">
+                    Memuat data Tendik...
                   </td>
                 </tr>
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-slate-400 font-medium">
+                  <td colSpan={7} className="py-10 text-center text-slate-400 font-medium">
                     Tidak ada data Tendik yang sesuai dengan filter saat ini.
                   </td>
                 </tr>
@@ -449,9 +296,8 @@ export default function RankingTendikSection({ user }) {
                   >
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <RankBadge
-                        originalRank={item.original_rank}
                         currentRank={item.rank}
-                        isScoreDesc={sortBy === 'skor_tertinggi'}
+                        isTop3={showMedal && item.rank <= 3 && (item.tugas_selesai > 0 || item.total_tugas > 0 || item.logbook_disetujui > 0)}
                       />
                     </td>
 
@@ -460,7 +306,7 @@ export default function RankingTendikSection({ user }) {
                         <span className="font-bold text-slate-900">{item.nama}</span>
                         {item.is_top_performer && (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300">
-                            ★ Tendik Terbaik
+                            ★ Paling Produktif
                           </span>
                         )}
                       </div>
@@ -473,12 +319,18 @@ export default function RankingTendikSection({ user }) {
                     </td>
 
                     <td className="py-3.5 px-4 text-center">
-                      <span className="text-sm font-extrabold text-slate-900 tabular-nums">
+                      <span className="text-sm font-extrabold text-[#0F5132] tabular-nums">
                         {item.tugas_selesai}
                       </span>
                       <p className="text-[10.5px] text-slate-500 mt-0.5">
                         {item.tugas_tepat_waktu} tepat · {item.tugas_selesai_terlambat} telat
                       </p>
+                    </td>
+
+                    <td className="py-3.5 px-4 text-center">
+                      <span className="inline-flex items-center justify-center min-w-[28px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-bold tabular-nums">
+                        {item.tugas_total_aktif}
+                      </span>
                     </td>
 
                     <td className="py-3.5 px-4 text-center">
@@ -509,22 +361,6 @@ export default function RankingTendikSection({ user }) {
                         </span>
                       )}
                     </td>
-
-                    <td className="py-3.5 px-4 text-center">
-                      <span className="inline-flex items-center justify-center min-w-[44px] px-2.5 py-1 rounded-xl bg-[#0F5132]/10 text-[#0F5132] font-extrabold text-sm tabular-nums">
-                        {item.skor_kinerja}
-                      </span>
-                    </td>
-
-                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedItem(item)}
-                        className="px-3 py-1.5 rounded-xl border border-slate-200 hover:border-[#0F5132] hover:text-[#0F5132] text-slate-700 text-[11px] font-bold cursor-pointer transition-colors"
-                      >
-                        Detail Rincian
-                      </button>
-                    </td>
                   </tr>
                 ))
               )}
@@ -532,8 +368,6 @@ export default function RankingTendikSection({ user }) {
           </table>
         </div>
       </div>
-
-      <ScoreDetailModal item={selectedItem} onClose={() => setSelectedItem(null)} />
     </div>
   )
 }

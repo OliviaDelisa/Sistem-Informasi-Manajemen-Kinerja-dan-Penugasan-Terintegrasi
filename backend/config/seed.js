@@ -22,11 +22,11 @@ const positions = [
     { name: "Kasi Administrasi dan Umum", type: "tendik" },
     { name: "Staf Keuangan dan Aset", type: "tendik" },
     { name: "Staf Administrasi dan Umum", type: "tendik" },
-    { name: "Staf SDM", type: "tendik" },
+    { name: "Staf Kepegawaian", type: "tendik" },
     ...OFFICIAL_TENDIK_POSITIONS,
 ];
 const positionAliases = [
-    ["Superadmin", "Staf SDM"],
+    ["Superadmin", "Staf Kepegawaian"],
     ["Kasi", "Kasi Keuangan dan Aset"],
     ["Kasi Umum", "Kasi Administrasi dan Umum"],
     ["Tendik", "Staf Keuangan dan Aset"],
@@ -171,7 +171,7 @@ async function assignLegacyUsers(connection, unitIds) {
     const facultyJobs = ["Dekan", "Wakil Dekan I", "Wakil Dekan II"];
     const officeJobs = [
         "Kepala Kantor", "Kasi Keuangan dan Aset", "Kasi Administrasi dan Umum",
-        "Staf Keuangan dan Aset", "Staf Administrasi dan Umum", "Staf SDM",
+        "Staf Keuangan dan Aset", "Staf Administrasi dan Umum", "Staf Kepegawaian",
     ];
     const facultyMarks = facultyJobs.map(() => "?").join(", ");
     const officeMarks = officeJobs.map(() => "?").join(", ");
@@ -299,7 +299,7 @@ async function seedDatabase(connection) {
     // Data Resmi Fakultas Teknologi Informasi (FTI) Universitas Andalas
     const defaultAccounts = [
         // Akun Administrator Sistem (Superadmin)
-        ["Superadmin FTI", "tendik", null, "superadmin@fti.unand.ac.id", "Kantor FTI", "Staf SDM", "Superadmin", null],
+        ["Superadmin FTI", "tendik", null, "superadmin@fti.unand.ac.id", "Kantor FTI", "Staf Kepegawaian", "Superadmin", null],
 
         // Pimpinan (Dekanat - disatukan di Kantor FTI)
         ["Dr. Eng. Lusi Susanti, S.T., M.Eng", "dosen", "0015087604", "lusi.susanti@fti.unand.ac.id", "Kantor FTI", "Dekan", "Dekan / Wakil Dekan", null],

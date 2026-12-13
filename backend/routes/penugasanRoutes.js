@@ -72,6 +72,7 @@ router.get("/penugasan/penerima", authenticate, penugasanController.listBawahan)
 
 // UC-09 & FR-05 (#46, #48): Alias Riwayat Penugasan (harus sebelum /penugasan/:id)
 router.get("/penugasan/riwayat", authenticate, penugasanController.listRiwayatPenugasan);
+router.get("/penugasan/riwayat/:idRiwayat/bukti", authenticate, penugasanController.getRiwayatBukti);
 
 // UC-04: Mengelola Penugasan (Daftar, Keluar, Masuk, Buat + Upload Opsional #82, Ubah, Batalkan)
 router.get("/penugasan", authenticate, penugasanController.listPenugasan);

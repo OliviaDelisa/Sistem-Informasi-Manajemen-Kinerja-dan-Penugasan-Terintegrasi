@@ -242,7 +242,7 @@ async function create(req, res) {
         if (anggota.filter((member) => member.peran === "Ketua").length !== 1) {
             throw httpError(400, "Kepanitiaan harus memiliki tepat satu Ketua.");
         }
-        // FR-02 (#26): Wakil Ketua, Sekretaris, dan Bendahara bersifat opsional (0 atau maksimal 1)
+        // Ketua, Wakil Ketua, Sekretaris, dan Bendahara masing-masing maksimal 1 orang
         for (const peran of ["Wakil Ketua", "Sekretaris", "Bendahara"]) {
             if (anggota.filter((member) => member.peran === peran).length > 1) {
                 throw httpError(400, `Kepanitiaan maksimal memiliki satu ${peran}.`);

@@ -41,7 +41,7 @@ function App() {
   const role = {
     ...(roleConfig[user?.roleKey] || roleConfig.superadmin),
     name: user?.name,
-    position: user?.roleKey === 'superadmin' ? 'SDM' : user?.position
+    position: user?.roleKey === 'superadmin' ? 'Staf Kepegawaian' : user?.position
   }
 
   const handleQueueCountChange = useCallback((count) => {

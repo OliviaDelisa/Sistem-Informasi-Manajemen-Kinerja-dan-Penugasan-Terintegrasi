@@ -1,5 +1,6 @@
 import { useNotification } from '../context/NotificationContext'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import AssignmentDetailModal from './AssignmentDetailModal'
 import {
   buatTugasKepanitiaan,
   fetchTugasKepanitiaan,
@@ -198,26 +199,34 @@ function BeriTugasModal({ anggota, saving, error, onClose, onSubmit }) {
 }
 
 function TugasAnggotaCard({ tugas, onSimpan }) {
-  const [persen, setPersen] = useState(tugas.persenProgres)
+  const minPersen = Number(tugas.persenProgres ?? tugas.persen_progres ?? 0)
+  const [persen, setPersen] = useState(minPersen)
   const [catatan, setCatatan] = useState(tugas.catatanProgres || '')
   const [proofFile, setProofFile] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
-    setPersen(tugas.persenProgres)
+    setPersen(Number(tugas.persenProgres ?? tugas.persen_progres ?? 0))
     setCatatan(tugas.catatanProgres || '')
     setProofFile(null)
-  }, [tugas.persenProgres, tugas.catatanProgres, tugas.status])
+  }, [tugas.persenProgres, tugas.persen_progres, tugas.catatanProgres, tugas.status])
 
   const bisaUbah = ['Diterima', 'Dikerjakan'].includes(tugas.status)
-  const berubah = persen !== tugas.persenProgres || catatan.trim() !== (tugas.catatanProgres || '') || Boolean(proofFile)
+  const berubah = persen !== minPersen || catatan.trim() !== (tugas.catatanProgres || '') || Boolean(proofFile)
 
   function handleProofSelect(event) {
     const file = event.target.files?.[0]
     if (!file) return
-    if (!['image/jpeg', 'image/jpg', 'image/png', 'application/pdf'].includes(file.type)) {
-      setError('Bukti harus berupa JPG, PNG, atau PDF.')
+    if (![
+      'image/jpeg',
+      'image/jpg',
+      'image/png',
+      'application/pdf',
+      'application/msword',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    ].includes(file.type)) {
+      setError('Bukti harus berupa PDF, DOC, DOCX, JPG, atau PNG.')
       return
     }
     if (file.size > 5 * 1024 * 1024) {
@@ -239,10 +248,15 @@ function TugasAnggotaCard({ tugas, onSimpan }) {
   }
 
   async function simpan() {
+    if (Number(persen) < minPersen) {
+      setError(`Progres tidak dapat diturunkan dari ${minPersen}%.`)
+      setPersen(minPersen)
+      return
+    }
     setSaving(true)
     setError('')
     try {
-      await onSimpan(tugas, persen, catatan.trim(), persen === 100 ? proofFile : null)
+      await onSimpan(tugas, Math.max(minPersen, Number(persen)), catatan.trim(), proofFile)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -277,26 +291,51 @@ function TugasAnggotaCard({ tugas, onSimpan }) {
               min="0"
               max="100"
               step="5"
-              value={persen}
-              onChange={(e) => setPersen(Number(e.target.value))}
+              value={Math.max(minPersen, Number(persen || 0))}
+              onInput={(e) => {
+                const v = Math.max(minPersen, Number(e.target.value))
+                e.target.value = String(v)
+                setPersen(v)
+              }}
+              onChange={(e) => {
+                const v = Math.max(minPersen, Number(e.target.value))
+                e.target.value = String(v)
+                setPersen(v)
+              }}
               className="w-full accent-[#0F5132]"
             />
-            {persen === 100 && (
-              <div className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50/55 p-3 space-y-2">
-                <p className="text-[11px] font-semibold text-[#0F5132]">
-                  Progres 100% akan otomatis tercatat ke Logbook Kepanitiaan. Anda dapat melampirkan bukti sekarang (opsional) atau menyusul di halaman Logbook Kepanitiaan.
-                </p>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] text-slate-600 truncate">
-                    {proofFile ? `✓ ${proofFile.berkasNama}` : 'Belum ada bukti (JPG, PNG, PDF maks. 5 MB)'}
-                  </span>
+            <div className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50/55 p-3 space-y-2">
+              <p className="text-[11px] font-semibold text-[#0F5132]">
+                {persen === 100
+                  ? 'Bukti Progres — Surat / Foto (Opsional). Progres 100% akan otomatis tercatat ke Logbook Kepanitiaan.'
+                  : 'Bukti Progres — Surat / Foto (Opsional)'}
+              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-600 truncate">
+                  {proofFile ? `✓ ${proofFile.berkasNama}` : 'Belum ada bukti (PDF, DOC, DOCX, JPG, PNG maks. 5 MB)'}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {proofFile && (
+                    <button
+                      type="button"
+                      onClick={() => setProofFile(null)}
+                      className="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-white text-rose-600 text-[11px] font-semibold cursor-pointer"
+                    >
+                      Hapus
+                    </button>
+                  )}
                   <label className="px-3 py-1.5 rounded-lg bg-[#0F5132] hover:bg-[#146c43] text-white text-[11px] font-semibold cursor-pointer">
                     <span>{proofFile ? 'Ganti Bukti' : 'Unggah Bukti'}</span>
-                    <input type="file" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" onChange={handleProofSelect} className="hidden" />
+                    <input
+                      type="file"
+                      accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png"
+                      onChange={handleProofSelect}
+                      className="hidden"
+                    />
                   </label>
                 </div>
               </div>
-            )}
+            </div>
           </div>
           <textarea
             rows={2}
@@ -329,6 +368,7 @@ function TugasAnggotaCard({ tugas, onSimpan }) {
 
 export default function TugasKepanitiaan({ idKepanitiaan, userId, onChanged }) {
   const [data, setData] = useState(null)
+  const [detailTugasId, setDetailTugasId] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [showForm, setShowForm] = useState(false)
@@ -403,7 +443,7 @@ export default function TugasKepanitiaan({ idKepanitiaan, userId, onChanged }) {
       persenProgres: persen,
       catatan,
     }
-    if (persen === 100 && proofFile) {
+    if (proofFile) {
       payload.berkasNama = proofFile.berkasNama
       payload.jenisBerkas = proofFile.jenisBerkas
       payload.berkasDataBase64 = proofFile.berkasDataBase64
@@ -525,11 +565,12 @@ export default function TugasKepanitiaan({ idKepanitiaan, userId, onChanged }) {
                     <th className="px-4 py-3.5">Prioritas / Tenggat</th>
                     <th className="px-4 py-3.5">Status</th>
                     <th className="px-4 py-3.5 w-48">Progres</th>
+                    <th className="px-4 py-3.5 text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 text-gray-700">
                   {data.tugas.length === 0 ? (
-                    <tr><td colSpan="5" className="px-3 py-8 text-center text-gray-400">Belum ada tugas yang diberikan.</td></tr>
+                    <tr><td colSpan="6" className="px-3 py-8 text-center text-gray-400">Belum ada tugas yang diberikan.</td></tr>
                   ) : data.tugas.map((t) => (
                     <tr key={t.id} className="align-top">
                       <td className="px-3 py-3 font-semibold text-gray-900">{t.namaPenerima}</td>
@@ -545,6 +586,15 @@ export default function TugasKepanitiaan({ idKepanitiaan, userId, onChanged }) {
                       <td className="px-3 py-3">
                         <div className="text-[11px] font-bold text-gray-700 mb-1">{t.persenProgres}%</div>
                         <ProgressBar value={t.persenProgres} />
+                      </td>
+                      <td className="px-3 py-3 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => setDetailTugasId(t.id)}
+                          className="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-[#0F5132] hover:bg-emerald-100 text-[11px] font-bold cursor-pointer"
+                        >
+                          Lihat Detail
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -596,6 +646,12 @@ export default function TugasKepanitiaan({ idKepanitiaan, userId, onChanged }) {
           </div>
         </div>
       )}
+      <AssignmentDetailModal
+        isOpen={Boolean(detailTugasId)}
+        onClose={() => setDetailTugasId(null)}
+        assignmentId={detailTugasId}
+        userId={userId}
+      />
     </section>
   )
 }

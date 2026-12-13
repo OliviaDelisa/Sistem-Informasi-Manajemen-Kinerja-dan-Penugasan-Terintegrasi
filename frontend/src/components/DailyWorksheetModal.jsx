@@ -330,7 +330,8 @@ export default function DailyWorksheetModal({
             </thead>
             <tbody role="rowgroup" className="divide-y divide-slate-100 bg-white text-xs">
               {items.map(([key, row]) => {
-                const locked = isViewerMode || row.status === 'divalidasi';
+                const isRejected = row.status === 'dikembalikan';
+                const locked = isViewerMode || row.status === 'divalidasi' || isRejected;
                 const isSaving = savingKey === key;
                 const evidenceUrl =
                   row.idLogbook && row.berkasId
@@ -446,6 +447,10 @@ export default function DailyWorksheetModal({
                     <td role="cell" className="p-3 text-right">
                       {isViewerMode ? (
                         <StatusPill status={row.status} />
+                      ) : isRejected ? (
+                        <span className="inline-flex px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-700">
+                          Ditolak
+                        </span>
                       ) : locked ? (
                         <span className="text-[11px] font-bold text-[#0F5132]">Terkunci</span>
                       ) : (
@@ -455,7 +460,13 @@ export default function DailyWorksheetModal({
                           onClick={() => handleSaveRow(key)}
                           className="px-3 py-1.5 rounded-lg bg-[#0F5132] hover:bg-[#146c43] text-white text-[11px] font-bold shadow-xs cursor-pointer disabled:opacity-60"
                         >
-                          {isSaving ? '...' : row.idLogbook ? 'Perbarui' : 'Simpan'}
+                          {isSaving
+                            ? '...'
+                            : row.status === 'perlu_revisi'
+                              ? 'Kirim Ulang'
+                              : row.idLogbook
+                                ? 'Perbarui'
+                                : 'Simpan'}
                         </button>
                       )}
                     </td>

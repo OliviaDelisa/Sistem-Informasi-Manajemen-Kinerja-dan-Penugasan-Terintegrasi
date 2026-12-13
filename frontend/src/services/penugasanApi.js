@@ -127,6 +127,48 @@ export async function downloadPenugasanAttachment(idPenugasan, userId, attachmen
   setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
 }
 
+export async function fetchRiwayatBuktiBlob(idRiwayat, userId) {
+  const res = await fetch(`${API_BASE_URL}/penugasan/riwayat/${idRiwayat}/bukti`, {
+    method: 'GET',
+    headers: buildHeaders(userId, false),
+  });
+
+  if (!res.ok) {
+    let errMsg = 'Gagal membuka bukti progres.';
+    try {
+      const json = await res.json();
+      if (json?.message) errMsg = json.message;
+    } catch {
+      if (res.status === 404) errMsg = 'File bukti progres tidak ditemukan di server.';
+      else if (res.status === 403) errMsg = 'Anda tidak memiliki izin untuk membuka bukti progres ini.';
+    }
+    throw new Error(errMsg);
+  }
+
+  const contentType = res.headers.get('content-type') || 'application/octet-stream';
+  const rawBlob = await res.blob();
+  const blob = new Blob([rawBlob], { type: contentType });
+  const blobUrl = URL.createObjectURL(blob);
+  const isPdf = contentType.includes('application/pdf');
+  const isImage = contentType.startsWith('image/');
+
+  return {
+    blob,
+    blobUrl,
+    contentType,
+    size: blob.size,
+    isPdf,
+    isImage,
+    isPreviewable: isPdf || isImage,
+  };
+}
+
+export async function downloadRiwayatBukti(idRiwayat, userId, filename = '') {
+  const { blobUrl } = await fetchRiwayatBuktiBlob(idRiwayat, userId);
+  triggerBlobDownload(blobUrl, filename || `bukti-progres-${idRiwayat}`);
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+}
+
 export async function openPenugasanAttachment(idPenugasan, userId, attachmentName = '') {
   const { blobUrl, isPreviewable } = await fetchPenugasanAttachmentBlob(idPenugasan, userId);
   if (isPreviewable) {

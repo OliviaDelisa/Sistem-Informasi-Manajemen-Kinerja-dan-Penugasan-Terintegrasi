@@ -438,17 +438,20 @@ async function addMember({ idKepanitiaan, idPengguna, peran, idPengundang }) {
             throw statusError(409, "Pengguna ini sudah menjadi anggota atau sedang menunggu respons.");
         }
 
-        if (peran === "Ketua") {
-            const [[ketuaAktif]] = await connection.execute(
+        if (["Ketua", "Wakil Ketua", "Sekretaris", "Bendahara"].includes(peran)) {
+            const [[peranAktif]] = await connection.execute(
                 `SELECT id_anggota
                  FROM anggota_kepanitiaan
-                 WHERE id_kepanitiaan = ? AND peran = 'Ketua' AND status_respons <> 'ditolak'
+                 WHERE id_kepanitiaan = ? AND peran = ? AND status_respons <> 'ditolak'
                  LIMIT 1
                  FOR UPDATE`,
-                [idKepanitiaan],
+                [idKepanitiaan, peran],
             );
-            if (ketuaAktif) {
-                throw statusError(409, "Ketua baru hanya dapat ditambahkan jika Ketua sebelumnya sudah menolak.");
+            if (peranAktif) {
+                throw statusError(
+                    409,
+                    `Peran ${peran} sudah terisi (diterima atau masih menunggu respons) dan hanya boleh diisi oleh satu orang.`,
+                );
             }
         }
 
@@ -626,7 +629,45 @@ async function updateProgresTugas({ idPenugasan, idKepanitiaan, idPengguna, pers
         if (!task || !["Diterima", "Dikerjakan"].includes(task.status)) {
             throw statusError(409, "Hanya tugas berstatus 'Diterima' atau 'Dikerjakan' yang dapat diperbarui progresnya.");
         }
+        const currentProgres = Number(task.persen_progres || 0);
+        if (persen < currentProgres) {
+            throw statusError(400, `Progres tidak dapat diturunkan dari ${currentProgres}% menjadi ${persen}%.`);
+        }
         const statusBaru = persen === 100 ? "Selesai" : "Dikerjakan";
+
+        let savedProof = null;
+        if (bukti?.berkasDataBase64 && bukti?.jenisBerkas) {
+            const mimeMap = {
+                "application/pdf": ".pdf",
+                "image/jpeg": ".jpg",
+                "image/jpg": ".jpg",
+                "image/png": ".png",
+                "application/msword": ".doc",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+            };
+            const ext = mimeMap[String(bukti.jenisBerkas).toLowerCase().trim()];
+            if (!ext) {
+                throw statusError(400, "Format bukti progres harus berupa PDF, DOC, DOCX, JPG, atau PNG.");
+            }
+            const rawBase64 = String(bukti.berkasDataBase64).replace(/^data:[^;]+;base64,/i, "");
+            const buf = Buffer.from(rawBase64, "base64");
+            if (!buf.length || buf.length > 5 * 1024 * 1024) {
+                throw statusError(400, "Ukuran bukti progres maksimal 5 MB.");
+            }
+            const originalName = String(bukti.berkasNama || `bukti-progres-${idPenugasan}${ext}`)
+                .replace(/[\r\n"]/g, "_")
+                .slice(0, 200);
+            const safeBase = path
+                .basename(originalName, path.extname(originalName))
+                .replace(/[^a-zA-Z0-9_-]/g, "_")
+                .slice(0, 40) || `progres-${idPenugasan}`;
+            const filename = `${Date.now()}-${idPenugasan}-${safeBase}${ext}`;
+            const dir = path.join(__dirname, "..", "uploads", "progres");
+            await fs.mkdir(dir, { recursive: true });
+            const diskPath = path.join(dir, filename);
+            await fs.writeFile(diskPath, buf);
+            savedProof = { buktiUrl: `/uploads/progres/${filename}`, buktiNama: originalName, diskPath };
+        }
 
         if (statusBaru === "Selesai") {
             await connection.execute(
@@ -646,9 +687,18 @@ async function updateProgresTugas({ idPenugasan, idKepanitiaan, idPengguna, pers
 
         await connection.execute(
             `INSERT INTO riwayat_penugasan
-                (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
-             VALUES (?, ?, ?, ?, ?, ?, NOW())`,
-            [idPenugasan, idPengguna, task.status, statusBaru, persen, catatan || `Pembaruan progres ke ${persen}%`],
+                (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, bukti_url, bukti_nama, waktu_perubahan)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+            [
+                idPenugasan,
+                idPengguna,
+                task.status,
+                statusBaru,
+                persen,
+                catatan || `Pembaruan progres ke ${persen}%`,
+                savedProof?.buktiUrl || null,
+                savedProof?.buktiNama || null,
+            ],
         );
 
         await connection.execute(
@@ -659,14 +709,21 @@ async function updateProgresTugas({ idPenugasan, idKepanitiaan, idPengguna, pers
                 idPengguna,
                 idPenugasan,
                 JSON.stringify({ status: task.status, persen_progres: task.persen_progres }),
-                JSON.stringify({ status: statusBaru, persen_progres: persen, catatan }),
+                JSON.stringify({ status: statusBaru, persen_progres: persen, catatan, bukti_nama: savedProof?.buktiNama || null }),
                 `Memperbarui progres tugas kepanitiaan #${idPenugasan} menjadi ${persen}% (${statusBaru})`,
             ],
         );
 
         if (statusBaru === "Selesai") {
+            const logbookBukti =
+                bukti &&
+                ["image/jpeg", "image/jpg", "image/png", "application/pdf"].includes(
+                    String(bukti.jenisBerkas || "").toLowerCase()
+                )
+                    ? bukti
+                    : null;
             syncedLogbook = await syncCompletedCommitteeTaskToLogbook(connection, {
-                idKepanitiaan, idTugas: idPenugasan, idPengguna, catatanProgres: catatan, bukti,
+                idKepanitiaan, idTugas: idPenugasan, idPengguna, catatanProgres: catatan, bukti: logbookBukti,
             });
             if (!syncedLogbook.synced) throw statusError(409, "Tugas tidak dapat dicatat ke Logbook Kepanitiaan.");
         }

@@ -683,11 +683,14 @@ async function validateLogbook(req, res) {
     if (!idLogbook || !validatorId) {
         return res.status(400).json({ success: false, message: "ID logbook atau sesi validator tidak valid." });
     }
-    if (!["approve", "reject"].includes(action)) {
-        return res.status(400).json({ success: false, message: "Aksi validasi harus 'approve' atau 'reject'." });
+    if (!["approve", "revise", "reject"].includes(action)) {
+        return res.status(400).json({ success: false, message: "Aksi validasi harus 'approve', 'revise', atau 'reject'." });
     }
-    if (action === "reject" && !reason) {
-        return res.status(400).json({ success: false, message: "Alasan penolakan logbook wajib diisi." });
+    if ((action === "reject" || action === "revise") && !reason) {
+        return res.status(400).json({
+            success: false,
+            message: action === "revise" ? "Catatan revisi logbook wajib diisi." : "Alasan penolakan logbook wajib diisi.",
+        });
     }
 
     const connection = await db.getConnection();
@@ -781,9 +784,66 @@ async function validateLogbook(req, res) {
             });
         }
 
-        // action === "reject"
+        if (action === "revise") {
+            await connection.execute(
+                `UPDATE logbook
+                 SET status = 'perlu_revisi',
+                     validation_status = 'perlu_revisi',
+                     validated_by = ?,
+                     validated_at = NOW(),
+                     rejection_reason = ?,
+                     is_fatal_error = FALSE,
+                     id_peninjau_aktif = ?
+                 WHERE id_logbook = ?`,
+                [validatorId, reason, validatorId, idLogbook]
+            );
+
+            await connection.execute(
+                `INSERT INTO review_logbook (id_logbook, id_peninjau, komentar, catatan_revisi, status_review, waktu)
+                 VALUES (?, ?, ?, ?, 'perlu_revisi', NOW())`,
+                [idLogbook, validatorId, reason, reason]
+            ).catch(() => {});
+
+            if (entry.id_penugasan) {
+                await connection.execute(
+                    `INSERT INTO riwayat_penugasan (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
+                     VALUES (?, ?, ?, ?, ?, ?, NOW())`,
+                    [
+                        entry.id_penugasan,
+                        validatorId,
+                        entry.task_status || "Dikerjakan",
+                        entry.task_status || "Dikerjakan",
+                        Number(entry.task_progres || entry.persen_progres || 0),
+                        `[VALIDASI LOGBOOK: PERLU REVISI] Logbook "${judulLabel}" diminta revisi oleh ${req.user.nama}. Catatan: ${reason}`,
+                    ]
+                );
+            }
+
+            await connection.execute(
+                `INSERT INTO notifikasi (id_penerima, id_pengirim, id_penugasan, jenis, judul, pesan, alasan_penolakan)
+                 VALUES (?, ?, ?, 'LOGBOOK_REVISI', ?, ?, ?)`,
+                [
+                    entry.id_pengguna,
+                    validatorId,
+                    entry.id_penugasan || null,
+                    `Permintaan Revisi Logbook dari ${req.user.nama}`,
+                    `Logbook "${judulLabel}" diminta untuk diperbaiki oleh ${req.user.nama} (${req.user.nama_jabatan}). Catatan: ${reason}`,
+                    reason,
+                ]
+            );
+
+            await connection.commit();
+            return res.json({
+                success: true,
+                validation_status: "perlu_revisi",
+                is_fatal_error: false,
+                message: `Permintaan revisi logbook milik ${entry.owner_nama} telah dikirim.`,
+            });
+        }
+
+        // action === "reject" (Final — tidak dapat diperbarui lagi)
         const nextValidationStatus = isFatalError ? "ditolak_fatal" : "ditolak";
-        const nextLogbookStatus = isFatalError ? "dikembalikan" : "perlu_revisi";
+        const nextLogbookStatus = "dikembalikan";
 
         await connection.execute(
             `UPDATE logbook

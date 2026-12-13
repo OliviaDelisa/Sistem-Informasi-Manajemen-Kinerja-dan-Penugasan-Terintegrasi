@@ -1,6 +1,5 @@
 import { useNotification } from '../context/NotificationContext';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import CreateAssignmentModal from '../components/CreateAssignmentModal';
 import DelegateModal from '../components/DelegateModal';
 import DelegationActionButton from '../components/DelegationActionButton';
 import AttachmentButton from '../components/AttachmentButton';
@@ -14,7 +13,6 @@ import {
 import {
   fetchDaftarPenugasan,
   fetchBawahan,
-  createPenugasanApi,
   respondPenugasanApi,
   delegatePenugasanApi,
   updateProgresPenugasanApi,
@@ -60,7 +58,6 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('Semua');
 
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [delegateItem, setDelegateItem] = useState(null);
   const [rejectItem, setRejectItem] = useState(null);
   const [progressItem, setProgressItem] = useState(null);
@@ -123,13 +120,6 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
       (t.nama_pemberi || '').toLowerCase().includes(q);
     return matchStatus && matchSearch;
   });
-
-  const handleCreateAssignment = async (payload) => {
-    const uid = user?.id;
-    await createPenugasanApi({ ...payload, id_pemberi: uid });
-    setBanner('Penugasan baru untuk bawahan (1 level di bawah) berhasil dibuat dan dikirimkan.');
-    await loadData();
-  };
 
   const handleAccept = async (task) => {
     try {
@@ -199,15 +189,6 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
             Penugasan Masuk
           </h1>
         </div>
-        {canDelegate && (
-          <button
-            type="button"
-            onClick={() => setIsCreateOpen(true)}
-            className="h-8.5 px-3.5 rounded-xl bg-gradient-to-b from-[#115e36] to-[#0b4627] text-white text-[11.5px] font-semibold hover:from-[#157041] hover:to-[#0e5430] transition-all shadow-xs flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
-          >
-            <span>+ Buat Penugasan Baru</span>
-          </button>
-        )}
       </div>
 
       {/* Panel Peringatan Notifikasi Penolakan Tugas dari Bawahan (1-Level Up) */}
@@ -500,15 +481,6 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
         </div>
       </div>
 
-      {/* Modal Buat Penugasan Baru (UC-04) untuk Kepala Kantor -> Kasi & Kasi -> Staff */}
-      <CreateAssignmentModal
-        isOpen={isCreateOpen}
-        onClose={() => setIsCreateOpen(false)}
-        subordinates={allowedSubordinates}
-        currentUser={user}
-        editData={null}
-        onSubmit={handleCreateAssignment}
-      />
       <DelegateModal
         isOpen={Boolean(delegateItem)}
         onClose={() => setDelegateItem(null)}

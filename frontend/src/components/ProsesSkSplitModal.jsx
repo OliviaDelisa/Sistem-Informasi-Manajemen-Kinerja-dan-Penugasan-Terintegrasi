@@ -209,8 +209,18 @@ export default function ProsesSkSplitModal({
   }
 
   function updateMemberRow(rowKey, patch) {
-    setMemberRows((prev) =>
-      prev.map((row) =>
+    setMemberRows((prev) => {
+      if (patch.idPengguna) {
+        const duplicate = prev.some(
+          (r) => r.rowKey !== rowKey && String(r.idPengguna) === String(patch.idPengguna)
+        )
+        if (duplicate) {
+          setError('Pegawai tersebut sudah dipilih pada baris anggota lain.')
+          return prev
+        }
+        setError('')
+      }
+      return prev.map((row) =>
         row.rowKey === rowKey
           ? {
               ...row,
@@ -219,7 +229,7 @@ export default function ProsesSkSplitModal({
             }
           : row
       )
-    )
+    })
   }
 
   function removeMemberRow(rowKey) {
@@ -266,7 +276,7 @@ export default function ProsesSkSplitModal({
       return
     }
 
-    // FR-02 (#26): Struktur fleksibel — wajib tepat 1 Ketua & minimal 1 Anggota; Wakil Ketua/Sekretaris/Bendahara opsional (maks 1)
+    // Struktur fleksibel — wajib tepat 1 Ketua & minimal 1 Anggota; Wakil Ketua/Sekretaris/Bendahara opsional (maksimal 1 masing-masing)
     if (memberRows.filter((r) => r.peran === 'Ketua').length !== 1) {
       setError('Kepanitiaan harus memiliki tepat satu Ketua.')
       return
@@ -651,33 +661,54 @@ export default function ProsesSkSplitModal({
                           )}
 
                           <div className="grid grid-cols-12 gap-2 items-center">
-                            <select
-                              value={row.idPengguna}
-                              disabled={loadingCandidates}
-                              onChange={(e) => updateMemberRow(row.rowKey, { idPengguna: e.target.value })}
-                              className={`${inputClass} col-span-7`}
-                            >
-                              <option value="">
-                                {loadingCandidates ? 'Memuat pegawai...' : '-- Pilih Pegawai / Dosen --'}
-                              </option>
-                              {candidates.map((c) => (
-                                <option key={c.id} value={c.id}>
-                                  {c.nama} — {c.jabatan}
-                                </option>
-                              ))}
-                            </select>
+                            {(() => {
+                              const usedByOtherRows = new Set(
+                                memberRows
+                                  .filter((r) => r.rowKey !== row.rowKey && r.idPengguna)
+                                  .map((r) => String(r.idPengguna))
+                              )
+                              const rowCandidates = candidates.filter(
+                                (c) => String(c.id) === String(row.idPengguna) || !usedByOtherRows.has(String(c.id))
+                              )
+                              const usedUniqueRolesElsewhere = new Set(
+                                memberRows
+                                  .filter((r) => r.rowKey !== row.rowKey && r.peran !== 'Anggota')
+                                  .map((r) => r.peran)
+                              )
+                              return (
+                                <>
+                                  <select
+                                    value={row.idPengguna}
+                                    disabled={loadingCandidates}
+                                    onChange={(e) => updateMemberRow(row.rowKey, { idPengguna: e.target.value })}
+                                    className={`${inputClass} col-span-7`}
+                                  >
+                                    <option value="">
+                                      {loadingCandidates ? 'Memuat pegawai...' : '-- Pilih Pegawai / Dosen --'}
+                                    </option>
+                                    {rowCandidates.map((c) => (
+                                      <option key={c.id} value={c.id}>
+                                        {c.nama} — {c.jabatan}
+                                      </option>
+                                    ))}
+                                  </select>
 
-                            <select
-                              value={row.peran}
-                              onChange={(e) => updateMemberRow(row.rowKey, { peran: e.target.value })}
-                              className={`${inputClass} col-span-4`}
-                            >
-                              {PERAN_LIST.map((p) => (
-                                <option key={p} value={p}>
-                                  {p}
-                                </option>
-                              ))}
-                            </select>
+                                  <select
+                                    value={row.peran}
+                                    onChange={(e) => updateMemberRow(row.rowKey, { peran: e.target.value })}
+                                    className={`${inputClass} col-span-4`}
+                                  >
+                                    {PERAN_LIST.filter(
+                                      (p) => p === 'Anggota' || p === row.peran || !usedUniqueRolesElsewhere.has(p)
+                                    ).map((p) => (
+                                      <option key={p} value={p}>
+                                        {p}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </>
+                              )
+                            })()}
 
                             <button
                               type="button"

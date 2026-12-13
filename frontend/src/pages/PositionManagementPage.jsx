@@ -31,7 +31,7 @@ const positionParents = {
   'Kasi Administrasi dan Umum': ['Kepala Kantor'],
   'Staf Keuangan dan Aset': ['Kasi Keuangan dan Aset'],
   'Staf Administrasi dan Umum': ['Kasi Administrasi dan Umum'],
-  'Staf SDM': [],
+  'Staf Kepegawaian': [],
 }
 const positionNameSuggestions = [
   ...Object.keys(positionParents),
@@ -339,7 +339,19 @@ export default function PositionManagementPage({ actorId }) {
 
   async function toggleTupoksi(item) {
     if (item.aktif && item.jumlah_logbook) {
-      if (!window.confirm(`Butir ini dipakai di ${item.jumlah_logbook} logbook. Logbook lama tetap utuh, dan tupoksi tidak muncul untuk logbook baru. Nonaktifkan?`)) return
+      setStatusModal({
+        mode: 'confirm',
+        kind: 'Tupoksi',
+        name: item.uraian_tupoksi,
+        nextActive: false,
+        customNote: `Butir ini dipakai di ${item.jumlah_logbook} logbook. Logbook lama tetap utuh, dan tupoksi tidak akan muncul untuk logbook baru.`,
+        onConfirm: async () => {
+          await setTupoksiActive(item.id_tupoksi, false, actorId)
+          await loadData()
+          showSuccess('Butir tupoksi berhasil dinonaktifkan.')
+        },
+      })
+      return
     }
     try {
       await setTupoksiActive(item.id_tupoksi, !item.aktif, actorId)
@@ -602,20 +614,6 @@ export default function PositionManagementPage({ actorId }) {
             </div>
 
             <form onSubmit={handleSubmitImport} className="p-6 space-y-4 text-xs max-h-[80vh] overflow-y-auto">
-              <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
-                <p className="text-slate-700 leading-relaxed">
-                  Mendukung file <strong>PDF, JPG, PNG</strong> (dipindai otomatis menjadi daftar butir yang dapat diedit sebelum disimpan)
-                  serta file <strong>Excel (.xlsx) / CSV</strong> (maks. 10 MB). Butir duplikat akan dilewati otomatis.
-                </p>
-                <button
-                  type="button"
-                  onClick={handleDownloadTemplate}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-[#0F5132] hover:bg-emerald-50 font-bold text-[11.5px] cursor-pointer"
-                >
-                  ⬇ Unduh Template Excel (.xlsx)
-                </button>
-              </div>
-
               {importError && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-semibold">
                   {importError}
@@ -823,7 +821,7 @@ export default function PositionManagementPage({ actorId }) {
                   </p>
                   {!statusModal.nextActive && (
                     <p className="text-slate-500">
-                      {statusModal.kind} yang dinonaktifkan tidak akan muncul pada pilihan pembuatan akun baru.
+                      {statusModal.customNote || `${statusModal.kind} yang dinonaktifkan tidak akan muncul pada pilihan pembuatan akun baru.`}
                     </p>
                   )}
                 </div>

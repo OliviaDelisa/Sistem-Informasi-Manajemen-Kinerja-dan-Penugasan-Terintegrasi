@@ -2530,6 +2530,10 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                               >
                                 Revisi
                               </button>
+                            ) : item.statusKey === 'dikembalikan' ? (
+                              <span className="mt-1.5 inline-flex rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[10.5px] font-bold text-rose-700">
+                                Ditolak
+                              </span>
                             ) : (
                               <span
                                 className={`mt-1.5 inline-flex rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${
