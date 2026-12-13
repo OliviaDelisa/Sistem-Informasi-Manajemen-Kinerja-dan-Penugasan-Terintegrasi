@@ -39,6 +39,59 @@ export const setPositionActive = (id, aktif, userId) => mutate(`/management/posi
 export const createTupoksi = (idJabatan, uraianTupoksi, userId) => mutate(`/management/positions/${idJabatan}/tupoksi`, 'POST', userId, { uraianTupoksi })
 export const updateTupoksi = (id, uraianTupoksi, userId) => mutate(`/management/tupoksi/${id}`, 'PUT', userId, { uraianTupoksi })
 export const setTupoksiActive = (id, aktif, userId) => mutate(`/management/tupoksi/${id}/status`, 'PATCH', userId, { aktif })
+
+export async function downloadTupoksiImportTemplate(userId) {
+  const res = await fetch(`${API_BASE_URL}/management/tupoksi/import-template`, {
+    headers: { 'x-user-id': String(userId || '') },
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.message || 'Gagal mengunduh template import Tupoksi.')
+  }
+  const blob = await res.blob()
+  const blobUrl = URL.createObjectURL(blob)
+  try {
+    const a = document.createElement('a')
+    a.href = blobUrl
+    a.download = 'Template_Import_Tupoksi_FTI.xlsx'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 10000)
+  }
+}
+
+export async function importTupoksiFile(file, idJabatan, userId) {
+  const formData = new FormData()
+  formData.append('file', file)
+  if (idJabatan) formData.append('idJabatan', String(idJabatan))
+  const res = await fetch(`${API_BASE_URL}/management/tupoksi/import`, {
+    method: 'POST',
+    headers: { 'x-user-id': String(userId || '') },
+    body: formData,
+  })
+  const payload = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(payload.message || 'Gagal mengimpor file Tupoksi.')
+  return payload
+}
+
+export async function extractTupoksiFromDocument(file, namaJabatan, userId) {
+  const formData = new FormData()
+  formData.append('file', file)
+  if (namaJabatan) formData.append('namaJabatan', String(namaJabatan))
+  const res = await fetch(`${API_BASE_URL}/management/tupoksi/ocr-extract`, {
+    method: 'POST',
+    headers: { 'x-user-id': String(userId || '') },
+    body: formData,
+  })
+  const payload = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(payload.message || 'Gagal memindai dokumen Tupoksi.')
+  return payload
+}
+
+export const bulkCreateTupoksi = (idJabatan, items, userId) =>
+  mutate('/management/tupoksi/bulk', 'POST', userId, { idJabatan, items })
 export const getPresensi = (params = {}) => {
   const clean = Object.fromEntries(Object.entries(params).filter(([, value]) => value))
   const query = new URLSearchParams(clean).toString()

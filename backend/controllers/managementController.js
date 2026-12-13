@@ -662,6 +662,334 @@ async function importPresensi(req, res) {
     }
 }
 
+function parseCsvLine(line, delimiter = ",") {
+    const result = [];
+    let current = "";
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i += 1) {
+        const ch = line[i];
+        if (ch === '"') {
+            if (inQuotes && line[i + 1] === '"') {
+                current += '"';
+                i += 1;
+            } else {
+                inQuotes = !inQuotes;
+            }
+        } else if (ch === delimiter && !inQuotes) {
+            result.push(current.trim());
+            current = "";
+        } else {
+            current += ch;
+        }
+    }
+    result.push(current.trim());
+    return result;
+}
+
+function cellText(val) {
+    if (val === null || val === undefined) return "";
+    if (typeof val === "object") {
+        if (Array.isArray(val.richText)) return val.richText.map((r) => r.text || "").join("").trim();
+        if (val.text !== undefined) return String(val.text).trim();
+        if (val.result !== undefined) return String(val.result).trim();
+    }
+    return String(val).trim();
+}
+
+async function downloadTupoksiImportTemplate(_req, res) {
+    try {
+        const ExcelJS = require("exceljs");
+        const workbook = new ExcelJS.Workbook();
+        const sheet = workbook.addWorksheet("Template Import Tupoksi");
+
+        sheet.columns = [
+            { header: "Nama Jabatan (Opsional)", key: "jabatan", width: 34 },
+            { header: "Uraian Tupoksi", key: "uraian", width: 68 },
+        ];
+
+        const headerRow = sheet.getRow(1);
+        headerRow.font = { bold: true, color: { argb: "FFFFFFFF" } };
+        headerRow.fill = {
+            type: "pattern",
+            pattern: "solid",
+            fgColor: { argb: "FF0F5132" },
+        };
+        headerRow.alignment = { vertical: "middle", horizontal: "left" };
+        headerRow.height = 24;
+
+        sheet.addRow({
+            jabatan: "",
+            uraian: "Menyusun dan mengarsipkan surat masuk serta surat keluar unit kerja.",
+        });
+        sheet.addRow({
+            jabatan: "",
+            uraian: "Melaksanakan pemutakhiran data administrasi berkala sesuai jadwal.",
+        });
+
+        const buffer = await workbook.xlsx.writeBuffer();
+        res.setHeader(
+            "Content-Type",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        );
+        res.setHeader("Content-Disposition", 'attachment; filename="Template_Import_Tupoksi_FTI.xlsx"');
+        return res.send(Buffer.from(buffer));
+    } catch (error) {
+        console.error("Gagal membuat template import tupoksi:", error);
+        return res.status(500).json({ message: "Gagal membuat file template import Tupoksi." });
+    }
+}
+
+async function importTupoksi(req, res) {
+    try {
+        if (!req.file || !req.file.buffer) {
+            return res.status(400).json({ message: "File import (.xlsx atau .csv) wajib diunggah." });
+        }
+
+        const fallbackJabatanId = req.body?.idJabatan ? Number(req.body.idJabatan) : null;
+        const ext = (req.file.originalname || "").toLowerCase();
+        const rawRows = [];
+
+        if (ext.endsWith(".csv")) {
+            const text = req.file.buffer.toString("utf8").replace(/^\uFEFF/, "");
+            const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+            const firstLine = lines[0] || "";
+            const delimiter = firstLine.includes(";") && !firstLine.includes(",") ? ";" : ",";
+            lines.forEach((line, idx) => {
+                rawRows.push({ rowNumber: idx + 1, cols: parseCsvLine(line, delimiter) });
+            });
+        } else {
+            const ExcelJS = require("exceljs");
+            const workbook = new ExcelJS.Workbook();
+            await workbook.xlsx.load(req.file.buffer);
+            const sheet = workbook.worksheets[0];
+            if (!sheet) {
+                return res.status(400).json({ message: "File Excel tidak memiliki worksheet." });
+            }
+            sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+                const cols = [];
+                const maxCol = Math.max(2, row.cellCount || 2);
+                for (let c = 1; c <= maxCol; c += 1) {
+                    cols.push(cellText(row.getCell(c).value));
+                }
+                rawRows.push({ rowNumber, cols });
+            });
+        }
+
+        if (rawRows.length === 0) {
+            return res.status(400).json({ message: "File import kosong. Tidak ada baris yang dapat diproses." });
+        }
+
+        // Deteksi header otomatis
+        let startIndex = 0;
+        let jabatanColIdx = -1;
+        let uraianColIdx = 0;
+        const firstColsLower = rawRows[0].cols.map((c) => c.toLowerCase());
+        const hasHeader = firstColsLower.some((c) => c.includes("uraian") || c.includes("tupoksi") || c.includes("jabatan"));
+        if (hasHeader) {
+            startIndex = 1;
+            const foundJab = firstColsLower.findIndex((c) => c.includes("jabatan"));
+            const foundUraian = firstColsLower.findIndex((c) => c.includes("uraian") || c.includes("tupoksi"));
+            jabatanColIdx = foundJab;
+            uraianColIdx = foundUraian >= 0 ? foundUraian : (foundJab === 0 ? 1 : 0);
+        } else if (rawRows[0].cols.length >= 2 && rawRows[0].cols[1]) {
+            jabatanColIdx = 0;
+            uraianColIdx = 1;
+        }
+
+        const summary = await withManagementTransaction(async (connection) => {
+            const allPositions = await jabatanModel.findAll({ includeInactive: true }, connection);
+            const tendikPositions = allPositions.filter((p) => p.untuk_jenis === "tendik");
+            const byId = new Map(tendikPositions.map((p) => [Number(p.id_jabatan), p]));
+            const byName = new Map(tendikPositions.map((p) => [String(p.nama_jabatan).trim().toLowerCase(), p]));
+
+            const existingByJabatan = new Map();
+            async function getExistingSet(idJab) {
+                if (!existingByJabatan.has(idJab)) {
+                    const list = await tupoksiModel.findByJabatanId(idJab, connection);
+                    existingByJabatan.set(
+                        idJab,
+                        new Set(list.map((t) => String(t.uraian_tupoksi || "").trim().toLowerCase()))
+                    );
+                }
+                return existingByJabatan.get(idJab);
+            }
+
+            let inserted = 0;
+            let skipped = 0;
+            const errors = [];
+
+            for (let i = startIndex; i < rawRows.length; i += 1) {
+                const { rowNumber, cols } = rawRows[i];
+                const rawJabatan = jabatanColIdx >= 0 ? (cols[jabatanColIdx] || "").trim() : "";
+                const uraian = (cols[uraianColIdx] || "").trim();
+
+                if (!uraian && !rawJabatan) {
+                    skipped += 1;
+                    continue;
+                }
+                if (!uraian) {
+                    errors.push(`Baris ${rowNumber}: kolom Uraian Tupoksi kosong.`);
+                    continue;
+                }
+
+                let targetPos = null;
+                if (rawJabatan) {
+                    targetPos = byName.get(rawJabatan.toLowerCase()) || null;
+                    if (!targetPos) {
+                        errors.push(`Baris ${rowNumber}: jabatan Tendik "${rawJabatan}" tidak ditemukan.`);
+                        continue;
+                    }
+                } else if (fallbackJabatanId && byId.has(fallbackJabatanId)) {
+                    targetPos = byId.get(fallbackJabatanId);
+                } else {
+                    errors.push(`Baris ${rowNumber}: jabatan tujuan belum dipilih dan kolom Nama Jabatan kosong.`);
+                    continue;
+                }
+
+                if (!targetPos.aktif) {
+                    errors.push(`Baris ${rowNumber}: jabatan "${targetPos.nama_jabatan}" berstatus nonaktif.`);
+                    continue;
+                }
+
+                const existingSet = await getExistingSet(Number(targetPos.id_jabatan));
+                const normalizedUraian = uraian.toLowerCase();
+                if (existingSet.has(normalizedUraian)) {
+                    skipped += 1;
+                    continue;
+                }
+
+                await tupoksiModel.create(
+                    {
+                        idJabatan: Number(targetPos.id_jabatan),
+                        uraianTupoksi: uraian,
+                    },
+                    connection
+                );
+                existingSet.add(normalizedUraian);
+                inserted += 1;
+            }
+
+            if (inserted > 0) {
+                await auditManagement(req, connection, {
+                    type: "IMPORT_TUPOKSI",
+                    object: "tupoksi",
+                    id: fallbackJabatanId || 0,
+                    description: `Mengimpor ${inserted} butir tupoksi (${skipped} duplikat/kosong dilewati, ${errors.length} gagal).`,
+                    after: { inserted, skipped, errorCount: errors.length },
+                });
+            }
+
+            return { inserted, skipped, errors };
+        });
+
+        const parts = [];
+        if (summary.inserted > 0) parts.push(`${summary.inserted} butir Tupoksi berhasil diimpor`);
+        if (summary.skipped > 0) parts.push(`${summary.skipped} duplikat/kosong dilewati`);
+        if (summary.errors.length > 0) parts.push(`${summary.errors.length} baris gagal`);
+        const message = parts.length ? `Import selesai: ${parts.join(", ")}.` : "Tidak ada data Tupoksi baru yang diimpor.";
+
+        return res.status(201).json({ success: true, message, summary });
+    } catch (error) {
+        console.error("Gagal mengimpor tupoksi:", error);
+        return res.status(400).json({ message: friendlyDatabaseError(error) || "Gagal memproses file import Tupoksi." });
+    }
+}
+
+async function extractTupoksiFromFile(req, res) {
+    try {
+        if (!req.file || !req.file.buffer) {
+            return res.status(400).json({ message: "File dokumen (PDF, JPG, atau PNG) wajib diunggah." });
+        }
+        const ext = (req.file.originalname || "").toLowerCase();
+        if (![".pdf", ".jpg", ".jpeg", ".png"].some((suffix) => ext.endsWith(suffix))) {
+            return res.status(400).json({ message: "Pemindaian otomatis hanya mendukung file PDF, JPG, atau PNG." });
+        }
+        const targetJabatanName = String(req.body?.namaJabatan || "").trim();
+        const { extractTupoksiWithGemini } = require("../services/geminiOcrService");
+        const items = await extractTupoksiWithGemini(req.file.buffer, req.file.mimetype, targetJabatanName);
+
+        return res.json({
+            success: true,
+            sourceFileName: req.file.originalname,
+            items,
+            message: items.length
+                ? `Berhasil membaca ${items.length} butir Tupoksi dari file. Silakan periksa sebelum menyimpan.`
+                : "Tidak ditemukan butir Tupoksi yang terbaca dari file. Anda dapat menambahkannya secara manual.",
+        });
+    } catch (error) {
+        console.error("Gagal memindai file tupoksi:", error);
+        return res.status(400).json({
+            message: error.message || "Gagal memindai file dokumen Tupoksi.",
+        });
+    }
+}
+
+async function bulkCreateTupoksi(req, res) {
+    try {
+        const idJabatan = Number(req.body?.idJabatan);
+        const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+        if (!Number.isInteger(idJabatan) || idJabatan <= 0) {
+            return res.status(400).json({ message: "Jabatan Tendik tujuan wajib dipilih." });
+        }
+        const cleanedItems = rawItems
+            .map((item) => String(item || "").trim())
+            .filter(Boolean);
+        if (cleanedItems.length === 0) {
+            return res.status(400).json({ message: "Minimal satu butir uraian Tupoksi wajib diisi." });
+        }
+
+        const summary = await withManagementTransaction(async (connection) => {
+            const position = await jabatanModel.findById(idJabatan, connection, true);
+            if (!position || position.untuk_jenis !== "tendik") {
+                throw new Error("Tupoksi hanya tersedia untuk jabatan Tendik.");
+            }
+            if (!position.aktif) {
+                throw new Error(`Jabatan "${position.nama_jabatan}" berstatus nonaktif.`);
+            }
+
+            const existingList = await tupoksiModel.findByJabatanId(idJabatan, connection);
+            const existingSet = new Set(
+                existingList.map((t) => String(t.uraian_tupoksi || "").trim().toLowerCase())
+            );
+
+            let inserted = 0;
+            let skipped = 0;
+            for (const uraian of cleanedItems) {
+                const key = uraian.toLowerCase();
+                if (existingSet.has(key)) {
+                    skipped += 1;
+                    continue;
+                }
+                await tupoksiModel.create({ idJabatan, uraianTupoksi: uraian }, connection);
+                existingSet.add(key);
+                inserted += 1;
+            }
+
+            if (inserted > 0) {
+                await auditManagement(req, connection, {
+                    type: "IMPORT_TUPOKSI",
+                    object: "tupoksi",
+                    id: idJabatan,
+                    description: `Menyimpan ${inserted} butir tupoksi hasil scan/import untuk ${position.nama_jabatan} (${skipped} duplikat dilewati).`,
+                    after: { idJabatan, inserted, skipped },
+                });
+            }
+
+            return { inserted, skipped, errors: [] };
+        });
+
+        const parts = [];
+        if (summary.inserted > 0) parts.push(`${summary.inserted} butir Tupoksi berhasil disimpan`);
+        if (summary.skipped > 0) parts.push(`${summary.skipped} duplikat dilewati`);
+        const message = parts.length ? `${parts.join(", ")}.` : "Seluruh butir Tupoksi sudah terdaftar sebelumnya.";
+
+        return res.status(201).json({ success: true, message, summary });
+    } catch (error) {
+        console.error("Gagal menyimpan bulk tupoksi:", error);
+        return res.status(400).json({ message: friendlyDatabaseError(error) || "Gagal menyimpan daftar Tupoksi." });
+    }
+}
+
 module.exports = {
     listUsers,
     createUser,
@@ -676,6 +1004,10 @@ module.exports = {
     updatePosition,
     setPositionActive,
     createTupoksi,
+    downloadTupoksiImportTemplate,
+    importTupoksi,
+    extractTupoksiFromFile,
+    bulkCreateTupoksi,
     updateTupoksi,
     setTupoksiActive,
     eligibleSupervisors,
