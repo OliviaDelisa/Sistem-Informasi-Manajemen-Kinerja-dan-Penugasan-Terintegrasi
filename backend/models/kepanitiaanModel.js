@@ -1,4 +1,5 @@
 const db = require("../config/database");
+const { appCache } = require("../utils/memoryCache");
 const { catatAudit } = require("../services/auditService");
 const { syncCompletedCommitteeTaskToLogbook } = require("./logbookModel");
 const fs = require("fs/promises");
@@ -732,6 +733,7 @@ async function updateProgresTugas({ idPenugasan, idKepanitiaan, idPengguna, pers
         }
 
         await connection.commit();
+        appCache.invalidatePrefix("penugasan:user:");
         return { status: statusBaru, persenProgres: persen, syncedLogbookId: syncedLogbook?.idLogbook ?? null };
     } catch (error) {
         await connection.rollback();

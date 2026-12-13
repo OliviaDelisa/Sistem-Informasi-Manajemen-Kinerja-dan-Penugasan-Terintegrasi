@@ -173,6 +173,7 @@ module.exports = [
         UNIQUE KEY uq_penugasan_penerima (id_penugasan, id_penerima),
         KEY idx_penugasan_penerima_status (id_penerima, status),
         KEY idx_penugasan_pemberi_tgl (id_pemberi, tgl_penugasan),
+        KEY idx_penugasan_pemberi_status_tgl (id_pemberi, status, tgl_penugasan),
         KEY idx_penugasan_penerima_status_tgl (id_penerima, status, tgl_penugasan),
         KEY idx_penugasan_asal_status (id_penugasan_asal, status),
         CONSTRAINT fk_penugasan_pemberi FOREIGN KEY (id_pemberi) REFERENCES pengguna (id_pengguna),
@@ -218,6 +219,7 @@ module.exports = [
         bukti_data MEDIUMBLOB NULL,
         waktu_perubahan DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (id_riwayat),
+        KEY idx_riwayat_penugasan_waktu (id_penugasan, waktu_perubahan),
         CONSTRAINT fk_riwayat_penugasan FOREIGN KEY (id_penugasan) REFERENCES penugasan (id_penugasan) ON DELETE CASCADE,
         CONSTRAINT fk_riwayat_pengguna FOREIGN KEY (id_pengguna) REFERENCES pengguna (id_pengguna)
     ) ENGINE=InnoDB`,
@@ -394,6 +396,9 @@ module.exports = [
         waktu DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (id_aktivitas),
         KEY idx_audit_objek (objek_diubah, id_objek),
+        KEY idx_audit_waktu_id (waktu, id_aktivitas),
+        KEY idx_audit_pengguna_waktu (id_pengguna, waktu),
+        KEY idx_audit_jenis_waktu (jenis_aktivitas, waktu),
         CONSTRAINT fk_audit_pengguna FOREIGN KEY (id_pengguna) REFERENCES pengguna (id_pengguna)
     ) ENGINE=InnoDB`,
     `CREATE TABLE IF NOT EXISTS notifikasi (

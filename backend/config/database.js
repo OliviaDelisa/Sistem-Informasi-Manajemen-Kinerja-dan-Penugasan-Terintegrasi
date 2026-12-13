@@ -13,7 +13,7 @@ const db = mysql.createPool({
     ...config,
     database: process.env.DB_NAME,
     waitForConnections: true,
-    connectionLimit: Number(process.env.DB_CONNECTION_LIMIT || 35),
+    connectionLimit: Number(process.env.DB_CONNECTION_LIMIT || 45),
     queueLimit: 0,
     enableKeepAlive: true,
     keepAliveInitialDelay: 10000,
@@ -490,13 +490,18 @@ async function migrateLegacySchema(connection) {
         }
     }
 
-    // Optimasi Performa: Pastikan index komposit untuk penugasan, delegasi, dan logbook terpasang
+    // Optimasi Performa: Pastikan index komposit untuk penugasan, delegasi, riwayat, logbook, dan audit_trail terpasang
     const performanceIndexes = [
         { table: "penugasan", name: "idx_penugasan_pemberi_tgl", sql: "CREATE INDEX idx_penugasan_pemberi_tgl ON penugasan (id_pemberi, tgl_penugasan)" },
+        { table: "penugasan", name: "idx_penugasan_pemberi_status_tgl", sql: "CREATE INDEX idx_penugasan_pemberi_status_tgl ON penugasan (id_pemberi, status, tgl_penugasan)" },
         { table: "penugasan", name: "idx_penugasan_penerima_status_tgl", sql: "CREATE INDEX idx_penugasan_penerima_status_tgl ON penugasan (id_penerima, status, tgl_penugasan)" },
         { table: "penugasan", name: "idx_penugasan_asal_status", sql: "CREATE INDEX idx_penugasan_asal_status ON penugasan (id_penugasan_asal, status)" },
         { table: "delegasi_penugasan", name: "idx_delegasi_penugasan_id", sql: "CREATE INDEX idx_delegasi_penugasan_id ON delegasi_penugasan (id_penugasan, id_delegasi)" },
+        { table: "riwayat_penugasan", name: "idx_riwayat_penugasan_waktu", sql: "CREATE INDEX idx_riwayat_penugasan_waktu ON riwayat_penugasan (id_penugasan, waktu_perubahan)" },
         { table: "logbook", name: "idx_logbook_user_tgl", sql: "CREATE INDEX idx_logbook_user_tgl ON logbook (id_pengguna, tgl_kegiatan)" },
+        { table: "audit_trail", name: "idx_audit_waktu_id", sql: "CREATE INDEX idx_audit_waktu_id ON audit_trail (waktu, id_aktivitas)" },
+        { table: "audit_trail", name: "idx_audit_pengguna_waktu", sql: "CREATE INDEX idx_audit_pengguna_waktu ON audit_trail (id_pengguna, waktu)" },
+        { table: "audit_trail", name: "idx_audit_jenis_waktu", sql: "CREATE INDEX idx_audit_jenis_waktu ON audit_trail (jenis_aktivitas, waktu)" },
     ];
     for (const idx of performanceIndexes) {
         if ((await tableExists(connection, idx.table)) && !(await indexExists(connection, idx.table, idx.name))) {

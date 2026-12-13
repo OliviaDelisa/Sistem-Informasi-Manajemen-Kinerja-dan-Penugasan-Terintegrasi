@@ -11,6 +11,15 @@ const {
     validateStrictOneLevelDown,
 } = require("../config/rbacConfig");
 
+const { appCache } = require("../utils/memoryCache");
+
+const PENUGASAN_CACHE_PREFIX = "penugasan:user:";
+const PENUGASAN_CACHE_TTL_MS = 10 * 1000;
+
+function invalidatePenugasanCache() {
+    appCache.invalidatePrefix(PENUGASAN_CACHE_PREFIX);
+}
+
 const VALID_PRIORITIES = Object.freeze({
     mendesak: "mendesak",
     tinggi: "mendesak",
@@ -567,6 +576,11 @@ async function listBawahan(req, res) {
 // GET /api/penugasan & GET /api/penugasan/keluar (FR-01 #68)
 async function listPenugasan(req, res) {
     const userId = Number(req.user?.id_pengguna || req.headers["x-user-id"] || req.query.userId);
+    const cacheKey = `${PENUGASAN_CACHE_PREFIX}${userId}|${req.user?.roleKey || ""}|${req.query.priority || ""}|${req.query.sort || ""}|${req.query.page || ""}|${req.query.limit || ""}`;
+    const cached = appCache.get(cacheKey);
+    if (cached) {
+        return res.json(cached);
+    }
     try {
         const userPromise = req.user
             ? Promise.resolve(req.user)
@@ -711,7 +725,7 @@ async function listPenugasan(req, res) {
         if (Number.isInteger(parsedLimit) && parsedLimit > 0) {
             const safeLimit = Math.min(200, parsedLimit);
             const offset = (parsedPage - 1) * safeLimit;
-            return res.json({
+            const pagedPayload = {
                 dikelola: dikelolaAll.slice(offset, offset + safeLimit),
                 masuk: masukAll.slice(offset, offset + safeLimit),
                 semua: semuaAll.slice(offset, offset + safeLimit),
@@ -722,14 +736,18 @@ async function listPenugasan(req, res) {
                     totalMasuk: masukAll.length,
                     totalSemua: semuaAll.length,
                 },
-            });
+            };
+            appCache.set(cacheKey, pagedPayload, PENUGASAN_CACHE_TTL_MS);
+            return res.json(pagedPayload);
         }
 
-        return res.json({
+        const fullPayload = {
             dikelola: dikelolaAll,
             masuk: masukAll,
             semua: semuaAll,
-        });
+        };
+        appCache.set(cacheKey, fullPayload, PENUGASAN_CACHE_TTL_MS);
+        return res.json(fullPayload);
     } catch (error) {
         console.error("Gagal mengambil daftar penugasan:", error);
         return res.status(500).json({ message: "Gagal mengambil daftar penugasan." });
@@ -875,6 +893,7 @@ async function createPenugasan(req, res) {
         // Jejak bypass tetap tercatat pada riwayat_penugasan (Lini Masa) dan audit_trail.
 
         await connection.commit();
+        invalidatePenugasanCache();
 
         // Notifikasi email (non-blocking, fail-safe)
         emailService.sendTaskAssignmentEmail({
@@ -1118,6 +1137,7 @@ async function updatePenugasan(req, res) {
         }
 
         await connection.commit();
+        invalidatePenugasanCache();
 
         if (isAssigneeChanged) {
             if (oldAssignee?.username) {
@@ -1322,6 +1342,7 @@ async function reassignPenugasan(req, res) {
         }
 
         await connection.commit();
+        invalidatePenugasanCache();
 
         if (oldAssignee?.username) {
             emailService.sendTaskReassignedEmail({
@@ -1426,6 +1447,7 @@ async function cancelPenugasan(req, res) {
         );
 
         await connection.commit();
+        invalidatePenugasanCache();
 
         // Notifikasi email pembatalan penugasan ke penerima (non-blocking, fail-safe)
         (async () => {
@@ -1655,6 +1677,7 @@ async function delegatePenugasan(req, res) {
             });
 
             await connection.commit();
+        invalidatePenugasanCache();
 
             // Notifikasi email delegasi ulang (non-blocking, fail-safe)
             emailService.sendTaskAssignmentEmail({
@@ -1791,6 +1814,7 @@ async function delegatePenugasan(req, res) {
         });
 
         await connection.commit();
+        invalidatePenugasanCache();
         // Notifikasi email delegasi masuk (non-blocking, fail-safe)
         emailService.sendTaskAssignmentEmail({
             to: targetSub.username,
@@ -1995,6 +2019,7 @@ async function respondPenugasan(req, res) {
         }
 
         await connection.commit();
+        invalidatePenugasanCache();
 
         // Notifikasi email respons (Terima/Tolak) ke pemberi tugas (non-blocking, fail-safe)
         (async () => {
@@ -2276,6 +2301,7 @@ async function updateProgresPenugasan(req, res) {
         );
 
         await connection.commit();
+        invalidatePenugasanCache();
 
         // Notifikasi email update progres / selesai ke pemberi tugas (non-blocking, fail-safe)
         (async () => {
@@ -2854,4 +2880,5 @@ module.exports = {
     listNotifikasi,
     markNotifikasiRead,
     markAllNotifikasiRead,
+    invalidatePenugasanCache,
 };
