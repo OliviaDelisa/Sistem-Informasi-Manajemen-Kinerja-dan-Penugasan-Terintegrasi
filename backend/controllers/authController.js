@@ -1,9 +1,30 @@
 const bcrypt = require("bcryptjs");
+const crypto = require("crypto");
 const db = require("../config/database");
 const penggunaModel = require("../models/penggunaModel");
-const { catatAudit } = require("../services/auditService");
+const { catatAudit, catatAuditBuffered } = require("../services/auditService");
 const emailService = require("../services/emailService");
 const { ROLE_SLUG_MAP, getRoleDefinition } = require("../config/rbacConfig");
+const { MemoryCache } = require("../utils/memoryCache");
+
+const LOGIN_PROFILE_TTL_MS = 10 * 1000;
+const userProfileCache = new MemoryCache(500);
+const verifiedCredCache = new MemoryCache(500);
+
+function hashPasswordDigest(raw) {
+    return crypto.createHash("sha256").update(String(raw)).digest("hex");
+}
+
+function invalidateUserProfileCache(username = null) {
+    if (username) {
+        const norm = String(username).trim().toLowerCase();
+        userProfileCache.invalidatePrefix(`profile:${norm}`);
+        verifiedCredCache.invalidatePrefix(`cred:${norm}:`);
+    } else {
+        userProfileCache.clear();
+        verifiedCredCache.clear();
+    }
+}
 
 function roleSlug(roleName) {
     return ROLE_SLUG_MAP[roleName] || null;
@@ -19,7 +40,14 @@ async function login(req, res) {
     if (!username.includes("@")) username = `${username}@fti.unand.ac.id`;
 
     try {
-        const user = await penggunaModel.findByUsername(username.trim());
+        const profileKey = `profile:${username}`;
+        let user = userProfileCache.get(profileKey);
+        if (user === undefined) {
+            user = await penggunaModel.findByUsername(username);
+            if (user) {
+                userProfileCache.set(profileKey, user, LOGIN_PROFILE_TTL_MS);
+            }
+        }
         if (!user) {
             return res.status(401).json({ message: "Username atau password tidak sesuai." });
         }
@@ -43,10 +71,18 @@ async function login(req, res) {
             });
         }
 
-        const validPassword = await bcrypt.compare(password, user.password_hash)
-            || (password !== password.trim() && await bcrypt.compare(password.trim(), user.password_hash));
+        const credKey = `cred:${username}:${user.password_hash}:${hashPasswordDigest(password)}`;
+        let validPassword = Boolean(verifiedCredCache.get(credKey));
+        if (!validPassword) {
+            validPassword = await bcrypt.compare(password, user.password_hash)
+                || (password !== password.trim() && await bcrypt.compare(password.trim(), user.password_hash));
+            if (validPassword) {
+                verifiedCredCache.set(credKey, true, LOGIN_PROFILE_TTL_MS);
+            }
+        }
 
         if (!validPassword) {
+            invalidateUserProfileCache(username);
             const failure = await penggunaModel.recordLoginFailure(user.id_pengguna);
             if (failure.terkunci) {
                 return res.status(423).json({
@@ -69,14 +105,15 @@ async function login(req, res) {
             });
         }
 
-        // Jalankan pembersihan gagal_login (hanya jika perlu) dan audit login secara non-blocking
-        // agar tidak memicu row/table lock saat banyak pengguna login bersamaan.
+        // Jalankan pembersihan gagal_login (hanya jika perlu) secara non-blocking
+        // dan catat audit login via buffered bulk insert + deduplikasi singkat (< 3 detik).
         if (Number(user.gagal_login || 0) > 0 || user.terkunci_sampai) {
+            invalidateUserProfileCache(username);
             penggunaModel.clearLoginFailures(user.id_pengguna).catch((err) => {
                 console.warn("[authController] Gagal reset gagal_login:", err.message);
             });
         }
-        catatAudit({
+        catatAuditBuffered({
             id_pengguna: user.id_pengguna,
             jenis_aktivitas: "LOGIN",
             objek_diubah: "pengguna",
@@ -84,8 +121,6 @@ async function login(req, res) {
             data_sebelum: null,
             data_sesudah: { username: user.username, role: user.nama_role },
             keterangan: `${user.nama} (${user.nama_role}) berhasil masuk ke sistem.`,
-        }).catch((err) => {
-            console.warn("[authController] Gagal mencatat audit login:", err.message);
         });
         const roleDef = getRoleDefinition(user);
         return res.json({
@@ -132,6 +167,7 @@ async function changePassword(req, res) {
         }
         const updated = await penggunaModel.updateOwnPassword(id, await bcrypt.hash(passwordBaru, 10));
         if (!updated) return res.status(400).json({ message: "Password tidak dapat diperbarui." });
+        invalidateUserProfileCache();
         return res.json({ message: "Password berhasil diperbarui." });
     } catch (error) {
         console.error("Gagal mengganti password:", error);
@@ -197,4 +233,4 @@ async function requestPasswordReset(req, res) {
     }
 }
 
-module.exports = { login, changePassword, requestPasswordReset };
+module.exports = { login, changePassword, requestPasswordReset, invalidateUserProfileCache };

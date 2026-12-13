@@ -11,6 +11,8 @@ const db = require("../config/database");
 const crypto = require("node:crypto");
 const { catatAudit } = require("../services/auditService");
 const emailService = require("../services/emailService");
+const { invalidateUserProfileCache } = require("./authController");
+const { invalidateAuthCache } = require("../middleware/authMiddleware");
 
 async function withManagementTransaction(work) {
     const connection = await db.getConnection();
@@ -189,6 +191,10 @@ async function createUser(req, res) {
             });
             return created;
         });
+        // Invalidate cache profil login & auth middleware
+        invalidateUserProfileCache(user.username);
+        invalidateAuthCache(user.id_pengguna);
+
         // Notifikasi email kredensial awal ke pengguna baru (non-blocking, fail-safe)
         emailService.sendNewAccountEmail({
             to: user.username,
@@ -251,6 +257,8 @@ async function updateUser(req, res) {
             return updated;
         });
         if (!user) return res.status(404).json({ message: 'Akun tidak ditemukan.' });
+        invalidateUserProfileCache();
+        invalidateAuthCache(id);
         return res.json({ message: 'Akun berhasil diperbarui.', user });
     } catch (error) {
         console.error('Gagal memperbarui akun:', error);
@@ -277,6 +285,8 @@ async function resetUserPassword(req, res) {
             return updated;
         });
         if (!user) return res.status(404).json({ message: "Akun tidak ditemukan." });
+        invalidateUserProfileCache(user.username);
+        invalidateAuthCache(id);
 
         // Reset sudah tersimpan. Hasil pengiriman email dilaporkan terpisah.
         const delivery = await emailService.sendResetPasswordEmail({
