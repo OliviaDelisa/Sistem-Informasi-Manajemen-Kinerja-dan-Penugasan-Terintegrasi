@@ -20,11 +20,7 @@ function buildClientConfigs(rawKey) {
     if (String(process.env.GEMINI_USE_VERTEXAI || "").toLowerCase() === "true") {
         return [{ vertexai: true, apiKey }];
     }
-    const configs = [{ apiKey }];
-    if (apiKey.startsWith("AQ.")) {
-        configs.push({ vertexai: true, apiKey });
-    }
-    return configs;
+    return [{ apiKey, httpOptions: { apiVersion: "v1beta" } }];
 }
 
 function getOcrModelCandidates() {
@@ -63,9 +59,14 @@ async function generateJsonWithGemini({ apiKey, prompt, fileBuffer, mimeType, re
     const base64Data = fileBuffer.toString("base64");
 
     let lastError = null;
+    const normalizedKey = normalizeApiKey(apiKey);
+    const keyHint = normalizedKey
+        ? `${normalizedKey.slice(0, 4)}...${normalizedKey.slice(-4)}`
+        : "EMPTY";
 
-    clientLoop: for (const clientConfig of clientConfigs) {
+    for (const clientConfig of clientConfigs) {
         const ai = new GoogleGenAI(clientConfig);
+        const endpointMode = clientConfig.vertexai ? "vertexai" : "gemini-v1beta";
         for (const modelName of modelCandidates) {
             for (let attempt = 1; attempt <= 2; attempt += 1) {
                 try {
@@ -98,13 +99,14 @@ async function generateJsonWithGemini({ apiKey, prompt, fileBuffer, mimeType, re
                     return parseJsonSafe(rawText);
                 } catch (err) {
                     lastError = err;
-                    const msg = String(err?.message || "");
-                    if (msg.includes("ACCESS_TOKEN_TYPE_UNSUPPORTED")) {
-                        // Coba konfigurasi client berikutnya (mis. Vertex AI untuk key AQ. Enterprise)
-                        continue clientLoop;
-                    }
+                    const msg = String(err?.message || err || "");
+                    console.warn(
+                        `[Gemini OCR] mode=${endpointMode} model=${modelName} attempt=${attempt} key=${keyHint} error:`,
+                        msg
+                    );
                     const isFatalAuth =
                         msg.includes("API_KEY_INVALID") ||
+                        msg.includes("ACCESS_TOKEN_TYPE_UNSUPPORTED") ||
                         msg.includes("401") ||
                         msg.includes("403") ||
                         msg.includes("PERMISSION_DENIED");
