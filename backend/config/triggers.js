@@ -245,7 +245,9 @@ const definitions = [
         drop: "DROP TRIGGER IF EXISTS trg_logbook_bu",
         create: `CREATE TRIGGER trg_logbook_bu BEFORE UPDATE ON logbook FOR EACH ROW
         BEGIN
-            IF NEW.id_tupoksi IS NOT NULL AND NOT EXISTS (
+            IF NEW.id_tupoksi IS NOT NULL
+               AND NOT (NEW.id_tupoksi <=> OLD.id_tupoksi)
+               AND NOT EXISTS (
                 SELECT 1 FROM tupoksi t INNER JOIN jabatan j ON j.id_jabatan = t.id_jabatan
                 WHERE t.id_tupoksi = NEW.id_tupoksi AND t.aktif = TRUE AND j.aktif = TRUE
             ) THEN

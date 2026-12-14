@@ -534,8 +534,8 @@ async function initializeDatabase() {
         for (const statement of statements) {
             await connection.query(statement);
         }
-        await require("./seed").seedDatabase(connection);
         await require("./triggers").installTriggers(connection);
+        await require("./seed").seedDatabase(connection);
     } finally {
         connection.release();
     }

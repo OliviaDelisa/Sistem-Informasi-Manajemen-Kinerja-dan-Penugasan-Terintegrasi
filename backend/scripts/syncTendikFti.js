@@ -278,6 +278,7 @@ async function ensureOfficialPositionsAndHierarchy(connection) {
              SELECT child.id_jabatan, parent.id_jabatan, ?
              FROM jabatan child CROSS JOIN jabatan parent
              WHERE child.nama_jabatan = ? AND parent.nama_jabatan = ?
+               AND child.aktif = TRUE AND parent.aktif = TRUE
              ON DUPLICATE KEY UPDATE wajib_unit_sama = VALUES(wajib_unit_sama)`,
             [sameUnit, child, parent]
         );
