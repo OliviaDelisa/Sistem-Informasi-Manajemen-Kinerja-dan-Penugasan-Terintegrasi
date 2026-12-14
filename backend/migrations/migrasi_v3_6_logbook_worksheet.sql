@@ -1,6 +1,3 @@
--- Migrasi v3.6: Kolom Kuantitas & Satuan Capaian pada Logbook Worksheet Harian (Modul 5 #66)
--- Aman dijalankan ulang (idempotent) pada MySQL 8.0+
-
 SET @db_name = DATABASE();
 
 SET @col_kuantitas = (

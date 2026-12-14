@@ -364,7 +364,6 @@ export default function PositionManagementPage({ actorId }) {
         <h1>Jabatan, Unit Kerja &amp; Tupoksi</h1>
       </div>
 
-
       <div className="org-tabs" role="tablist" aria-label="Pengelolaan organisasi">
         {tabs.map((item) => (
           <button
@@ -594,7 +593,6 @@ export default function PositionManagementPage({ actorId }) {
         </SidePanel>
       )}
 
-      {/* Modal Import Tupoksi (Khusus Excel / CSV) */}
       {importModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[1px] flex items-center justify-center p-4 overflow-y-auto"
@@ -700,7 +698,6 @@ export default function PositionManagementPage({ actorId }) {
         </div>
       )}
 
-      {/* Pop-up Peringatan Blokir Nonaktif & Konfirmasi Status (Unit Kerja, Jabatan, Tupoksi) */}
       {statusModal && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4"

@@ -33,7 +33,6 @@ export async function fetchStaffByKasi(kasiId, userId) {
   return data.data || []
 }
 
-// FR-03 (Tahap 7D): Unduh PDF Tupoksi resmi berkop FTI Unand via authenticated blob
 export async function downloadTupoksiPdf(userId, jabatanId = null, filenameFallback = 'Tupoksi_FTI_Unand.pdf') {
   const qs = jabatanId ? `?jabatan_id=${encodeURIComponent(jabatanId)}` : ''
   const res = await fetch(`${API_BASE_URL}/tupoksi/export-pdf${qs}`, {
@@ -60,7 +59,6 @@ export async function downloadTupoksiPdf(userId, jabatanId = null, filenameFallb
   }
 }
 
-// Tahap 7E: Pemeringkatan Tendik Terbaik & Filter Terbanyak-Tersedikit
 export async function fetchRankingTendik(userId, params = {}) {
   const qs = new URLSearchParams()
   if (params.sort_by) qs.set('sort_by', params.sort_by)

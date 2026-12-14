@@ -89,7 +89,6 @@ function ParticleNetworkCanvas() {
         }
       }
 
-      // Draw connecting constellation mesh lines
       for (let i = 0; i < particles.length; i += 1) {
         const a = particles[i]
         for (let j = i + 1; j < particles.length; j += 1) {
@@ -126,7 +125,6 @@ function ParticleNetworkCanvas() {
         }
       }
 
-      // Draw particle nodes
       for (let i = 0; i < particles.length; i += 1) {
         const p = particles[i]
         ctx.fillStyle = `rgba(209, 250, 229, ${p.alpha})`
@@ -248,9 +246,7 @@ export default function LoginPage({ onLogin, error }) {
     >
       <ParticleNetworkCanvas />
 
-      {/* Compact Centered Login Card */}
       <section className="relative z-10 w-full max-w-[345px] rounded-2xl bg-white/95 backdrop-blur-xl shadow-[0_24px_60px_rgba(0,0,0,0.45)] border border-white/80 px-5 py-5 sm:px-6 sm:py-6 select-text">
-        {/* Centered Logo & Brand Title */}
         <div className="flex flex-col items-center text-center mb-4">
           <div className="w-13 h-13 rounded-2xl bg-emerald-50/90 border border-emerald-100 shadow-2xs flex items-center justify-center p-2 mb-2.5">
             <img

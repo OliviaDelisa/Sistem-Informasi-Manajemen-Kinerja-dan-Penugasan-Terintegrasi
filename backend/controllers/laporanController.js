@@ -95,10 +95,6 @@ function isCalendarDate(value) {
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-/**
- * GET /api/laporan/opsi
- * Mengembalikan pilihan lingkup, unit, dan pegawai sesuai RBAC aktor.
- */
 async function getOpsiLaporan(req, res) {
     try {
         const actor = req.user;
@@ -134,10 +130,6 @@ async function getOpsiLaporan(req, res) {
     }
 }
 
-/**
- * POST /api/laporan/unduh
- * Body: { periode, startDate, endDate, lingkup, id_unit, id_seksi, id_pegawai, format: 'pdf' | 'xlsx' }
- */
 async function unduhLaporan(req, res) {
     const body = req.body || {};
     const actor = req.user;
@@ -154,7 +146,6 @@ async function unduhLaporan(req, res) {
         return res.status(400).json({ message: "Pilihan unit, seksi, atau pegawai tidak valid." });
     }
 
-    // Validasi ketat lingkup RBAC (cegah manipulasi parameter)
     const allowedScopes = ALLOWED_SCOPES_BY_ROLE[actor.roleKey] || ["pribadi"];
     const effectiveScope = requestedScope || allowedScopes[0];
     if (!allowedScopes.includes(effectiveScope)) {
@@ -234,7 +225,6 @@ async function unduhLaporan(req, res) {
 
         const inEmp = buildInClause(empIds);
 
-        // 1. Data Penugasan
         const taskWhere = [`pg.id_penerima IN ${inEmp.clause}`];
         const taskParams = [...inEmp.params];
         if (period.startDate && period.endDate) {
@@ -255,7 +245,6 @@ async function unduhLaporan(req, res) {
             taskParams,
         );
 
-        // 2. Data Logbook dan persetujuan yang tercatat
         const lbWhere = [`l.id_pengguna IN ${inEmp.clause}`];
         const lbParams = [...inEmp.params];
         if (period.startDate && period.endDate) {
@@ -300,7 +289,6 @@ async function unduhLaporan(req, res) {
             };
         });
 
-        // 3. Data Presensi
         const emails = targetEmployees.map((e) => String(e.username || "").toLowerCase()).filter(Boolean);
         const inEmails = buildInClause(emails);
         const presWhere = [`(pr.id_pengguna IN ${inEmp.clause} OR
@@ -320,7 +308,6 @@ async function unduhLaporan(req, res) {
             presParams,
         );
 
-        // Exception Flow UC-20: Jika data kosong pada periode dan lingkup terpilih -> HTTP 404
         if (tasks.length === 0 && logbooks.length === 0 && presensi.length === 0) {
             return res.status(404).json({
                 message: "Tidak ada data pada periode dan lingkup terpilih",
@@ -330,7 +317,6 @@ async function unduhLaporan(req, res) {
         const safePeriodFile = period.periodeLabel.replace(/[^a-zA-Z0-9_-]/g, "_");
         const baseFilename = `Laporan_Kinerja_SIMKP_${effectiveScope}_${safePeriodFile}`;
 
-        // Catat ke Audit Trail
         await catatAudit({
             id_pengguna: actor.id_pengguna,
             jenis_aktivitas: "UNDUH_LAPORAN",
@@ -382,7 +368,6 @@ async function streamExcelReport(res, filename, metadata, tasks, logbooks, prese
     workbook.creator = "SIM-KP FTI Universitas Andalas";
     workbook.created = new Date();
 
-    // Sheet 1: Ringkasan
     const wsSummary = workbook.addWorksheet("Ringkasan Kinerja");
     wsSummary.columns = [
         { header: "Informasi Laporan", key: "label", width: 32 },
@@ -404,7 +389,6 @@ async function streamExcelReport(res, filename, metadata, tasks, logbooks, prese
     ];
     summaryRows.forEach((r) => wsSummary.addRow(r));
 
-    // Sheet 2: Daftar Penugasan
     const wsTasks = workbook.addWorksheet("Penugasan");
     wsTasks.columns = [
         { header: "ID", key: "id", width: 10 },
@@ -433,7 +417,6 @@ async function streamExcelReport(res, filename, metadata, tasks, logbooks, prese
         });
     });
 
-    // Sheet 3: Logbook dan Approval
     const wsLogbook = workbook.addWorksheet("Logbook & Approval");
     wsLogbook.columns = [
         { header: "ID", key: "id", width: 10 },
@@ -464,7 +447,6 @@ async function streamExcelReport(res, filename, metadata, tasks, logbooks, prese
         });
     });
 
-    // Sheet 4: Presensi
     const wsPresensi = workbook.addWorksheet("Presensi");
     wsPresensi.columns = [
         { header: "Tanggal Sesi", key: "tgl", width: 14 },
@@ -540,7 +522,6 @@ async function streamPdfReport(res, filename, metadata, tasks, logbooks, presens
     const lineGap = 1;
     const pad = 6;
 
-    // ─── KOP SURAT RESMI (Logo Unand Kiri | Identitas FTI Tengah | Logo FTI Kanan) ───
     const headerTop = margin;
     const logoSize = 54;
     const sideGap = 10;
@@ -605,12 +586,10 @@ async function streamPdfReport(res, filename, metadata, tasks, logbooks, presens
         align: "center",
     });
 
-    // Garis ganda pemisah Kop Surat (tebal + tipis)
     const ruleY = Math.max(headerTop + logoSize + 8, doc.y + 7);
     doc.moveTo(margin, ruleY).lineTo(margin + width, ruleY).strokeColor(ink).lineWidth(1.8).stroke();
     doc.moveTo(margin, ruleY + 3).lineTo(margin + width, ruleY + 3).strokeColor(ink).lineWidth(0.6).stroke();
 
-    // ─── JUDUL LAPORAN FORMAL ───
     doc.y = ruleY + 14;
     doc.font("Helvetica-Bold").fontSize(13).fillColor(ink);
     text("LAPORAN KINERJA DAN LOGBOOK PEGAWAI", margin, doc.y, { align: "center" });
@@ -618,7 +597,6 @@ async function streamPdfReport(res, filename, metadata, tasks, logbooks, presens
     text("Periode: " + metadata.periode, margin, doc.y + 2, { align: "center" });
     doc.y += 10;
 
-    // ─── BLOK METADATA RESMI ───
     const infoRows = [
         ["Lingkup Laporan", metadata.lingkup],
         ["Periode", metadata.periode],
@@ -654,7 +632,6 @@ async function streamPdfReport(res, filename, metadata, tasks, logbooks, presens
         curMetaY += rowH + 3;
     }
 
-    // ─── RINGKASAN STATISTIK 4 KOLOM ───
     const summaryY = metaStartY + calcMetaH + 8;
     const summaryH = 34;
     const stats = [
@@ -805,7 +782,6 @@ async function streamPdfReport(res, filename, metadata, tasks, logbooks, presens
         ]),
     );
 
-    // ─── BLOK PENGESAHAN / TANDA TANGAN RESMI ───
     if (pageBottom() - doc.y < 120) {
         doc.addPage();
     }
@@ -824,7 +800,6 @@ async function streamPdfReport(res, filename, metadata, tasks, logbooks, presens
         align: "left",
     });
 
-    // Ruang tanda tangan
     sigY = doc.y + 44;
     doc.font("Helvetica-Bold").fontSize(9.5).fillColor(ink);
     doc.text(metadata.namaPencetak || metadata.pencetak || "-", sigX, sigY, {
@@ -840,7 +815,6 @@ async function streamPdfReport(res, filename, metadata, tasks, logbooks, presens
         });
     }
 
-    // ─── FOOTER HALAMAN RESMI ───
     const pages = doc.bufferedPageRange();
     for (let page = pages.start; page < pages.start + pages.count; page += 1) {
         doc.switchToPage(page);

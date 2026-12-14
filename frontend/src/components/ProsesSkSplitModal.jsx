@@ -15,13 +15,6 @@ function todayLocalString() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-/**
- * FR-02 (#24) & FR-03 (#25):
- * Modal Split-View Superadmin untuk memproses Pengajuan SK dari Dekan (atau unggah SK langsung):
- * - Panel Kiri : Live Preview SK (PDF / Image viewer via Blob URL terautentikasi + kontrol zoom)
- * - Panel Kanan: Form Tambah Kepanitiaan dengan autofill Gemini OCR + auto-matching pegawai
- * - Pop-up Konfirmasi Cross-Check sebelum penyimpanan final (tetap menjalankan validasi #23 & #26)
- */
 export default function ProsesSkSplitModal({
   userId,
   submission = null,
@@ -33,7 +26,6 @@ export default function ProsesSkSplitModal({
   const [candidates, setCandidates] = useState([])
   const [loadingCandidates, setLoadingCandidates] = useState(true)
 
-  // Preview SK state
   const [localFile, setLocalFile] = useState(null)
   const [previewUrl, setPreviewUrl] = useState('')
   const [previewMime, setPreviewMime] = useState('')
@@ -42,26 +34,21 @@ export default function ProsesSkSplitModal({
   const [previewError, setPreviewError] = useState('')
   const [zoom, setZoom] = useState(100)
 
-  // OCR state
   const [ocrLoading, setOcrLoading] = useState(false)
-  const [ocrAlert, setOcrAlert] = useState(null) // { type: 'success' | 'warning', text: string }
+  const [ocrAlert, setOcrAlert] = useState(null)
 
-  // Form state
   const [namaKegiatan, setNamaKegiatan] = useState(submission?.namaKepanitiaan || submission?.namaPengajuan || '')
   const [jenisDokumen, setJenisDokumen] = useState(submission?.jenisDokumen || 'SK')
   const [nomorSk, setNomorSk] = useState('')
   const [konsideran, setKonsideran] = useState(submission?.konsideran || '')
   const [periodeMulai, setPeriodeMulai] = useState(submission?.tanggalMulai || '')
   const [periodeSelesai, setPeriodeSelesai] = useState(submission?.tanggalSelesai || '')
-  // Rows: [{ rowKey, idPengguna, peran, namaDiSk, matched }]
   const [memberRows, setMemberRows] = useState([])
 
-  // Validation, Confirm Modal & Save state
   const [error, setError] = useState('')
   const [showConfirm, setShowConfirm] = useState(false)
   const [saving, setSaving] = useState(false)
 
-  // 1. Load kandidat pegawai/dosen aktif
   useEffect(() => {
     let active = true
     fetchCalonAnggota(userId)
@@ -79,7 +66,6 @@ export default function ProsesSkSplitModal({
     }
   }, [userId])
 
-  // 2. Load Live Preview Dokumen via Blob URL terautentikasi jika pengajuan memiliki file
   useEffect(() => {
     if (!submission?.id || !submission?.skFilePath) {
       setLoadingPreview(false)
@@ -112,7 +98,6 @@ export default function ProsesSkSplitModal({
     }
   }, [submission?.id, submission?.skFileName, submission?.skMimeType, userId])
 
-  // 3. Jalankan OCR Gemini otomatis saat modal dibuka dari pengajuan SK Dekan
   async function executeOcr({ targetSubmissionId = null, targetFile = null } = {}) {
     setOcrLoading(true)
     setOcrAlert(null)
@@ -168,10 +153,8 @@ export default function ProsesSkSplitModal({
     if (submission?.id && submission?.skFilePath) {
       executeOcr({ targetSubmissionId: submission.id })
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [submission?.id, submission?.skFilePath])
 
-  // Handler unggah SK langsung oleh Superadmin (tanpa pengajuan Dekan)
   function handleSelectLocalSk(file) {
     if (!file) return
     if (!/\.(pdf|jpg|jpeg|png)$/i.test(file.name || '')) {
@@ -236,7 +219,6 @@ export default function ProsesSkSplitModal({
     setMemberRows((prev) => prev.filter((row) => row.rowKey !== rowKey))
   }
 
-  // Validasi Tahap 5 (#23 & #26) sebelum membuka Pop-up Konfirmasi (#25)
   function handleRequestConfirm(e) {
     e.preventDefault()
     setError('')
@@ -249,7 +231,6 @@ export default function ProsesSkSplitModal({
       setError('Periode mulai dan periode selesai wajib diisi.')
       return
     }
-    // FR-01 (#23): Tanggal mulai tidak boleh sebelum hari ini
     if (periodeMulai < minStartDate) {
       setError('Tanggal mulai kepanitiaan tidak boleh sebelum tanggal hari ini.')
       return
@@ -276,7 +257,6 @@ export default function ProsesSkSplitModal({
       return
     }
 
-    // Struktur fleksibel — wajib tepat 1 Ketua & minimal 1 Anggota; Wakil Ketua/Sekretaris/Bendahara opsional (maksimal 1 masing-masing)
     if (memberRows.filter((r) => r.peran === 'Ketua').length !== 1) {
       setError('Kepanitiaan harus memiliki tepat satu Ketua.')
       return
@@ -350,7 +330,6 @@ export default function ProsesSkSplitModal({
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5">
       <div className="bg-white rounded-2xl w-full max-w-7xl h-[92vh] shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
-        {/* Header */}
         <div className="px-6 py-3.5 bg-[#0F5132] text-white flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <h3 className="font-bold text-base truncate">
@@ -374,9 +353,7 @@ export default function ProsesSkSplitModal({
           </button>
         </div>
 
-        {/* Split-View Body (Kiri: Live Preview SK | Kanan: Form Hasil OCR) */}
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0 overflow-hidden">
-          {/* PANEL KIRI: Live Preview SK */}
           <div className="lg:col-span-6 border-b lg:border-b-0 lg:border-r border-slate-200 bg-slate-100 flex flex-col min-h-[280px] lg:min-h-0">
             <div className="px-4 py-2.5 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
               <div className="text-xs font-bold text-slate-800 truncate max-w-[260px]" title={previewName}>
@@ -479,7 +456,6 @@ export default function ProsesSkSplitModal({
             </div>
           </div>
 
-          {/* PANEL KANAN: Form Data Kepanitiaan */}
           <form onSubmit={handleRequestConfirm} className="lg:col-span-6 flex flex-col min-h-0 bg-white">
             {(submission?.id || localFile) && (
               <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-end gap-2 shrink-0">
@@ -606,7 +582,6 @@ export default function ProsesSkSplitModal({
                 </div>
               </div>
 
-              {/* Struktur Anggota Dinamis & Hasil Auto-Matching */}
               <div className="border-t border-slate-200 pt-4 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div>
@@ -727,7 +702,6 @@ export default function ProsesSkSplitModal({
               </div>
             </div>
 
-            {/* Footer Actions */}
             <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
@@ -748,7 +722,6 @@ export default function ProsesSkSplitModal({
         </div>
       </div>
 
-      {/* FR-03 (#25): Pop-up Konfirmasi Cross-Check Sebelum Simpan Final */}
       {showConfirm && (
         <div className="fixed inset-0 z-[60] bg-slate-900/65 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-xl shadow-2xl border border-slate-200 overflow-hidden">

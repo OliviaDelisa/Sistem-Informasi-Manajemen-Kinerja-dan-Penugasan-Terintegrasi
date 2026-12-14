@@ -1,14 +1,3 @@
-/**
- * Single Source of Truth (SSOT) Hierarki Role & Aturan Delegasi (Strict 1-Level Down)
- * Fakultas Teknologi Informasi (FTI) Universitas Andalas
- *
- * Level 1: Dekan -> Hanya ke Level 2 (Wakil Dekan I, Wakil Dekan II)
- * Level 2: Wakil Dekan I & Wakil Dekan II -> Hanya ke Level 3 (Kepala Kantor)
- * Level 3: Kepala Kantor -> Hanya ke Level 4 (Kasi Administrasi & Umum, Kasi Keuangan & Aset)
- * Level 4: Kasi -> Hanya ke Level 5 (Staff / Tendik di bawah seksinya)
- * Level 5: Staff / Tendik -> Pelaksana akhir (Tidak dapat membuat atau mendelegasikan tugas)
- */
-
 const KEPALA_KANTOR_POSITIONS = Object.freeze([
     "Kepala Kantor Sekretariat",
     "Kepala Kantor",
@@ -142,10 +131,6 @@ function normalizeText(value) {
     return typeof value === "string" ? value.trim() : "";
 }
 
-/**
- * Resolves a user object or role/position name to its canonical ROLE_HIERARCHY definition
- * strictly differentiating Dekan (Level 1) vs Wakil Dekan I/II (Level 2).
- */
 function getRoleDefinition(userOrRole) {
     if (!userOrRole) return null;
 
@@ -172,14 +157,12 @@ function getRoleDefinition(userOrRole) {
         return null;
     }
 
-    // 1. Cek kecocokan eksplisit berdasarkan jabatan struktural terlebih dahulu (membedakan Dekan vs Wakil Dekan I/II)
     for (const def of Object.values(ROLE_HIERARCHY)) {
         if (positionName && def.positions.includes(positionName)) {
             return def;
         }
     }
 
-    // 2. Fallback berdasarkan nama_role di database atau roleKey
     for (const def of Object.values(ROLE_HIERARCHY)) {
         if (
             (roleName && def.dbRoleName === roleName) ||
@@ -207,10 +190,6 @@ function canUserCreateAssignment(userOrRole) {
     return Boolean(def && def.canCreateAssignment && def.allowedTargetLevel !== null);
 }
 
-/**
- * Validasi ketat 1-level-down antara pengirim (giver) dan penerima (receiver).
- * Khusus Dekan: hanya boleh menugaskan langsung ke Wakil Dekan I atau Wakil Dekan II.
- */
 function validateStrictOneLevelDown(giver, receiver, actionType = "delegasi") {
     const giverDef = getRoleDefinition(giver);
     const actionWord = actionType === "delegasi" ? "mendelegasikan tugas" : "memberikan penugasan";
@@ -272,7 +251,6 @@ function validateStrictOneLevelDown(giver, receiver, actionType = "delegasi") {
         };
     }
 
-    // Khusus Kasi -> Staff/Tendik: wajib bawahan langsung di seksinya
     if (
         giverDef.requireDirectSubordinate &&
         giver.id_pengguna &&

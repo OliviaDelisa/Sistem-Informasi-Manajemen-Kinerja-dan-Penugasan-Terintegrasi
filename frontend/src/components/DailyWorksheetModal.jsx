@@ -84,7 +84,6 @@ export default function DailyWorksheetModal({
       const data = await fetchDailyWorksheet(userId, targetDate, targetUserId);
       setWorksheet(data);
 
-      // Inisialisasi draft per baris (Tupoksi + Penugasan Tambahan)
       const nextDrafts = {};
       const entries = data.entries || [];
 
@@ -134,7 +133,6 @@ export default function DailyWorksheetModal({
         };
       }
 
-      // Entri tambahan lain pada tanggal ini yang tidak terikat tupoksi/penugasan aktif di atas
       for (const entry of entries) {
         const isTupoksiMapped = entry.id_tupoksi && nextDrafts[`tupoksi-${entry.id_tupoksi}`];
         const isPenugasanMapped = entry.id_penugasan && seenPenugasanIds.has(Number(entry.id_penugasan));
@@ -503,7 +501,6 @@ export default function DailyWorksheetModal({
         aria-labelledby="daily-worksheet-title"
         className="w-full max-w-6xl max-h-[92dvh] rounded-2xl bg-white border border-emerald-200/80 shadow-2xl flex flex-col overflow-hidden"
       >
-        {/* Top Header */}
         <div className="px-3 sm:px-6 py-3 sm:py-4 bg-gradient-to-r from-[#0b3f22] to-[#0F5132] text-white flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 id="daily-worksheet-title" className="text-base font-extrabold tracking-tight">Worksheet Logbook Harian</h2>
@@ -530,7 +527,6 @@ export default function DailyWorksheetModal({
           </div>
         </div>
 
-        {/* Body */}
         <div className="p-3 sm:p-6 overflow-y-auto max-sm:min-h-0 max-sm:overscroll-contain flex-1">
           {loading ? (
             <div className="py-12 text-center text-xs font-semibold text-slate-500">
@@ -538,7 +534,6 @@ export default function DailyWorksheetModal({
             </div>
           ) : (
             <>
-              {/* Banner Catatan & Tenggat Revisi pada Worksheet Bawahan (#69) */}
               {revisionAlerts.length > 0 && (
                 <div className="mb-5 rounded-xl border border-rose-200 bg-rose-50/75 p-4">
                   <div className="text-xs font-extrabold text-rose-800 uppercase tracking-wider">
@@ -565,7 +560,6 @@ export default function DailyWorksheetModal({
                 </div>
               )}
 
-              {/* Mode Info Banner untuk Atasan / Read-Only */}
               {isViewerMode && (
                 <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-emerald-200/70 bg-emerald-50/45 px-4 py-2.5 text-xs">
                   <span className="font-semibold text-slate-700">
@@ -599,7 +593,6 @@ export default function DailyWorksheetModal({
                 penugasanRows,
               )}
 
-              {/* Aksi Validasi / Revisi Per Hari khusus Atasan Langsung (#61 & #69) */}
               {isViewerMode && canValidate && hasPendingForValidation && (
                 <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -683,7 +676,6 @@ export default function DailyWorksheetModal({
                 </div>
               )}
 
-              {/* Cap Persetujuan / Approval Stamp di bagian BAWAH worksheet (#70) */}
               <div className="mt-6 pt-5 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div className="text-xs text-slate-500">
                   Total entri tersimpan hari ini:{' '}

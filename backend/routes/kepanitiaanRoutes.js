@@ -7,7 +7,6 @@ const controller = require("../controllers/kepanitiaanController");
 
 const router = express.Router();
 
-// Multer khusus Upload SK Kepanitiaan (#51 & #24): PDF/JPG/PNG maksimal 10 MB
 const SK_UPLOAD_DIR = path.join(__dirname, "..", "uploads", "pengajuan-sk");
 fs.mkdirSync(SK_UPLOAD_DIR, { recursive: true });
 
@@ -30,7 +29,7 @@ const skStorage = multer.diskStorage({
 
 const skMulter = multer({
     storage: skStorage,
-    limits: { fileSize: 10 * 1024 * 1024 }, // maks 10 MB
+    limits: { fileSize: 10 * 1024 * 1024 },
     fileFilter: (_req, file, cb) => {
         const ext = path.extname(file.originalname || "").toLowerCase();
         if (!ALLOWED_SK_MIMES.has(file.mimetype) || !ALLOWED_SK_EXTS.has(ext)) {
@@ -56,7 +55,6 @@ function handleSkUpload(req, res, next) {
     });
 }
 
-// Jalur anggota (harus sebelum /kepanitiaan/:id)
 router.get("/kepanitiaan/saya", controller.daftarSaya);
 router.get("/kepanitiaan/saya/jumlah-menunggu", controller.jumlahMenunggu);
 router.get("/kepanitiaan/saya/:id/berkas", controller.berkasSaya);
@@ -68,7 +66,6 @@ router.patch("/kepanitiaan/saya/:id/respons", controller.responSaya);
 router.patch("/kepanitiaan/saya/:id/tolak", controller.tolakDiblokir);
 router.post("/kepanitiaan/saya/:id/tolak", controller.tolakDiblokir);
 
-// Tahap 6 (#51, #24, #25): Pengajuan SK oleh Dekan & OCR SK Gemini API oleh Superadmin (harus sebelum /:id)
 router.post("/kepanitiaan/pengajuan-sk", handleSkUpload, controller.buatPengajuanSk);
 router.get("/kepanitiaan/pengajuan-sk", controller.listPengajuanSk);
 router.get("/kepanitiaan/pengajuan-sk/:id/file", controller.filePengajuanSk);
@@ -76,9 +73,8 @@ router.put("/kepanitiaan/pengajuan-sk/:id", handleSkUpload, controller.ubahPenga
 router.delete("/kepanitiaan/pengajuan-sk/:id", controller.hapusPengajuanSk);
 router.post("/kepanitiaan/ocr-sk", handleSkUpload, controller.ocrSk);
 
-// Jalur Superadmin dan Dekan
 router.get("/kepanitiaan", controller.list);
-router.get("/kepanitiaan/calon-anggota", controller.calonAnggota); // harus sebelum /:id
+router.get("/kepanitiaan/calon-anggota", controller.calonAnggota);
 router.post("/kepanitiaan/:id/anggota", controller.tambahAnggota);
 router.get("/kepanitiaan/:id/berkas", controller.berkas);
 router.get("/kepanitiaan/:id/tugas", controller.tugasPantau);

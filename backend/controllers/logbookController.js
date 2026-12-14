@@ -87,7 +87,6 @@ async function createLogbook(req, res) {
         const { idPengguna, waktu, kategori, judul, nomorSk, uraian, target,
             berkasNama, berkasUkuran, jenisBerkas, berkasDataBase64, keteranganEviden } = req.body;
 
-        // FR-01 (Tahap 7C): Paksa tanggal entri logbook menggunakan tanggal hari ini zona waktu WIB (Asia/Jakarta)
         const tglKegiatan = getTodayWibStr();
         const rawProgress = req.body.persenProgres ?? req.body.persen_progres ?? req.body.progress_percentage;
         const parsedProgress =
@@ -99,7 +98,6 @@ async function createLogbook(req, res) {
         }
 
         const ownerId = req.user?.id_pengguna || idPengguna;
-        // Patch 7F: Dekan dan Wakil Dekan I/II tidak membuat logbook pribadi
         const creatorDef = getRoleDefinition(req.user);
         if (creatorDef?.code === "LEVEL_1_DEKAN" || creatorDef?.code === "LEVEL_2_WAKIL_DEKAN") {
             return res.status(403).json({
@@ -159,7 +157,6 @@ async function createLogbook(req, res) {
             keteranganEviden
         });
 
-        // FR-02 (Tahap 7C): Simpan progres logbook harian & sinkronkan otomatis ke Lini Masa penugasan
         if (parsedProgress !== null && result.idLogbook) {
             await db.execute("UPDATE logbook SET persen_progres = ? WHERE id_logbook = ?", [
                 parsedProgress,
@@ -279,8 +276,6 @@ async function getSubordinates(req, res) {
     }
 }
 
-// Refactor 7F-2 (Single Source of Truth): GET /api/logbook/monitoring
-// Endpoint seragam untuk Dekan (read-only), Wakil Dekan I & II, Kepala Kantor, dan Kasi
 async function getMonitoringLogbooks(req, res) {
     try {
         const viewerId = req.user?.id_pengguna || req.query.supervisorId || req.query.userId;
@@ -361,7 +356,6 @@ async function getSubordinateLogbooks(req, res) {
 
 async function reviewSubordinateLogbook(req, res) {
     try {
-        // Patch 7F: Dekan tidak boleh memvalidasi/mereview logbook (pure read-only monitoring)
         if (getRoleDefinition(req.user)?.code === "LEVEL_1_DEKAN") {
             return res.status(403).json({
                 success: false,
@@ -411,7 +405,6 @@ async function reviewSubordinateLogbook(req, res) {
             ? 'disimpan catatan evaluasinya'
             : 'diminta revisi';
 
-        // Notifikasi email hasil review/validasi/revisi logbook ke pemilik (non-blocking, fail-safe)
         (async () => {
             const [[row]] = await db.execute(
                 `SELECT l.judul, l.uraian, p.nama AS owner_name, p.username AS owner_email
@@ -548,7 +541,6 @@ async function getDailyWorksheet(req, res) {
 
 async function reviewDailyWorksheet(req, res) {
     try {
-        // Patch 7F: Dekan tidak boleh memvalidasi worksheet harian (pure read-only monitoring)
         if (getRoleDefinition(req.user)?.code === "LEVEL_1_DEKAN") {
             return res.status(403).json({
                 success: false,
@@ -701,9 +693,6 @@ async function uploadCommitteeEvidence(req, res) {
     }
 }
 
-// FR-03 & FR-04 (Tahap 7C): PATCH /api/logbook/:id/validate
-// Validasi logbook oleh atasan langsung (Kasi, Kepala Kantor, Wakil Dekan I & II, Dekan)
-// + Penolakan Kesalahan Fatal otomatis masuk ke tabel discipline_records (#74)
 async function validateLogbook(req, res) {
     const idLogbook = Number(req.params.id);
     const validatorId = Number(req.user?.id_pengguna);
@@ -758,7 +747,6 @@ async function validateLogbook(req, res) {
             return res.status(403).json({ success: false, message: "Anda tidak dapat memvalidasi logbook milik sendiri." });
         }
 
-        // Refactor 7F-2 (Single Source of Truth): Gunakan helper terpusat canValidateLogbook
         if (!canValidateLogbook(req.user, entry)) {
             await connection.rollback();
             const msg = isDekanOnly(req.user)
@@ -895,7 +883,6 @@ async function validateLogbook(req, res) {
             });
         }
 
-        // action === "reject" (Final — tidak dapat diperbarui lagi)
         const nextValidationStatus = isFatalError ? "ditolak_fatal" : "ditolak";
         const nextLogbookStatus = "dikembalikan";
 

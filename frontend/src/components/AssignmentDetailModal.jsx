@@ -20,7 +20,6 @@ function formatTanggalId(val) {
 function formatDateTimeId(val) {
   if (!val) return '-';
   const raw = String(val).trim();
-  // Jika string ISO UTC (mengandung 'Z' atau offset zona waktu) atau Date object, konversi akurat ke WIB (Asia/Jakarta)
   if (val instanceof Date || /Z$|[+-]\d{2}:?\d{2}$/.test(raw)) {
     const parsed = val instanceof Date ? val : new Date(raw);
     if (!Number.isNaN(parsed.getTime())) {
@@ -100,7 +99,6 @@ export default function AssignmentDetailModal({
   return (
     <div className="work-modal fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4 overflow-y-auto">
       <div className="bg-white w-full max-w-3xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[90vh] flex flex-col">
-        {/* Header */}
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-white shrink-0">
           <div>
             <h2 className="text-base font-extrabold text-slate-900">
@@ -122,7 +120,6 @@ export default function AssignmentDetailModal({
           </button>
         </div>
 
-        {/* Body */}
         <div className="p-6 overflow-y-auto flex flex-col gap-5">
           {loading || !task ? (
             <div className="py-12 text-center text-xs text-slate-400">
@@ -130,7 +127,6 @@ export default function AssignmentDetailModal({
             </div>
           ) : (
             <>
-              {/* Ringkasan Umum */}
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -211,7 +207,6 @@ export default function AssignmentDetailModal({
                 )}
               </div>
 
-              {/* FR-04 (#42): Rincian Aktivitas Progress */}
               <div className="flex flex-col gap-2.5">
                 <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wider">
                   Rincian Aktivitas Progress ({progressUpdates.length})
@@ -259,7 +254,6 @@ export default function AssignmentDetailModal({
                 )}
               </div>
 
-              {/* Lini Masa Delegasi & Status (#47 & #49) */}
               <div className="flex flex-col gap-2.5">
                 <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wider">
                   Lini Masa Delegasi &amp; Perubahan Status
@@ -311,7 +305,6 @@ export default function AssignmentDetailModal({
           )}
         </div>
 
-        {/* Footer */}
         <div className="px-6 py-3.5 border-t border-slate-100 flex justify-end bg-slate-50/60 shrink-0">
           <button
             type="button"

@@ -132,10 +132,6 @@ export function tutupKepanitiaan(id, idPengguna) {
   })
 }
 
-// =============================================================================
-// TAHAP 6 (#51, #24, #25): Pengajuan SK Dekan -> Superadmin & OCR Gemini API
-// =============================================================================
-
 export function submitPengajuanSk(userId, file = null, payloadOrCatatan = '') {
   const formData = new FormData()
   formData.append('idPengguna', String(userId))

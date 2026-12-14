@@ -161,7 +161,6 @@ export default function UpdateProgressModal({
             <div className="text-xs font-bold text-[#0B1C30] mt-0.5">{assignment.deskripsi}</div>
           </div>
 
-          {/* Pilihan Status (Dikerjakan / Selesai) */}
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-bold text-[#0B1C30]">Status Pelaksanaan</label>
             <div className="grid grid-cols-2 gap-2.5">
@@ -190,7 +189,6 @@ export default function UpdateProgressModal({
             </div>
           </div>
 
-          {/* Input Persentase Progres (skala 0-100%, tidak bisa digeser mundur dari progres saat ini) */}
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between text-xs font-bold text-[#0B1C30]">
               <span>Persentase Progres</span>
@@ -209,7 +207,6 @@ export default function UpdateProgressModal({
             />
           </div>
 
-          {/* Catatan Progres */}
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-bold text-[#0B1C30]">
               Catatan Progres / Hasil Pekerjaan <span className="text-[#BA1A1A]">*</span>
@@ -224,7 +221,6 @@ export default function UpdateProgressModal({
             />
           </div>
 
-          {/* Upload Bukti Progres Opsional (Surat / Foto) — berlaku di seluruh persentase progres */}
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <div>

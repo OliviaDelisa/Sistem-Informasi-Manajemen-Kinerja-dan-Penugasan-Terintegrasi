@@ -46,7 +46,6 @@ export default function UnifiedLogbookMonitoring({ user, onQueueCountChange }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Filter & Tab state (seragam untuk seluruh role atasan)
   const [statusTab, setStatusTab] = useState('Menunggu Validasi');
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('Semua');
@@ -55,7 +54,6 @@ export default function UnifiedLogbookMonitoring({ user, onQueueCountChange }) {
   const [dateFilter, setDateFilter] = useState('');
   const [periodFilter, setPeriodFilter] = useState('');
 
-  // Detail & Validasi Modal state (tunggal untuk seluruh role)
   const [detailData, setDetailData] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
@@ -281,7 +279,6 @@ export default function UnifiedLogbookMonitoring({ user, onQueueCountChange }) {
 
   return (
     <div className="space-y-5">
-      {/* Header Seragam */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
@@ -298,7 +295,6 @@ export default function UnifiedLogbookMonitoring({ user, onQueueCountChange }) {
         )}
       </div>
 
-      {/* Filter Bar Seragam */}
       <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         <input
           type="search"
@@ -380,7 +376,6 @@ export default function UnifiedLogbookMonitoring({ user, onQueueCountChange }) {
         </button>
       </div>
 
-      {/* Tab Status Seragam (Dekan khusus Sudah Divalidasi) */}
       {!readOnly && (
         <div
           className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-2xs"
@@ -430,7 +425,6 @@ export default function UnifiedLogbookMonitoring({ user, onQueueCountChange }) {
         </div>
       )}
 
-      {/* Tabel Daftar Logbook Seragam (Dengan Kolom No.) */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto">
         <table className="w-full min-w-[820px] text-left text-xs">
           <thead className="bg-emerald-50/85 border-b border-emerald-200/80 text-[#0F5132] font-bold uppercase tracking-wider text-[11px]">
@@ -515,7 +509,6 @@ export default function UnifiedLogbookMonitoring({ user, onQueueCountChange }) {
         </table>
       </div>
 
-      {/* Modal Detail & Validasi Tunggal (Seragam untuk Semua Role) */}
       {detailData && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-4 overflow-y-auto"
@@ -589,7 +582,6 @@ export default function UnifiedLogbookMonitoring({ user, onQueueCountChange }) {
                     )}
                   </div>
 
-                  {/* Lampiran / Bukti Kegiatan via Blob Terautentikasi */}
                   <div className="space-y-2">
                     <div className="text-[11px] font-bold uppercase text-slate-500">
                       Bukti / Lampiran ({detailData.bukti?.length || 0})
@@ -625,7 +617,6 @@ export default function UnifiedLogbookMonitoring({ user, onQueueCountChange }) {
               ) : null}
             </div>
 
-            {/* Footer Aksi Seragam — dikendalikan tunggal oleh detail.logbook.can_validate */}
             <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
               {activeCanValidate ? (
                 <>
@@ -682,7 +673,6 @@ export default function UnifiedLogbookMonitoring({ user, onQueueCountChange }) {
         </div>
       )}
 
-      {/* Modal Permintaan Revisi / Perbarui Logbook (#19 & #20) */}
       {reviseModalOpen && (
         <div
           className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-[2px] flex items-center justify-center p-4"
@@ -750,7 +740,6 @@ export default function UnifiedLogbookMonitoring({ user, onQueueCountChange }) {
         </div>
       )}
 
-      {/* Modal Penolakan + Kesalahan Fatal Tunggal (Tahap 7C / 7F-2) */}
       <LogbookFatalRejectModal
         isOpen={rejectModalOpen}
         onClose={() => setRejectModalOpen(false)}

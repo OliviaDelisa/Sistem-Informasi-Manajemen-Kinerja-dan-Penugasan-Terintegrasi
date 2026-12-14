@@ -1,15 +1,3 @@
-/**
- * Layanan Email Reusable SIM-KP FTI UNAND (#63, #71)
- *
- * Seluruh fungsi dapat dipanggil secara non-blocking dan mengembalikan status pengiriman:
- * - Tidak pernah melempar error ke pemanggil (selalu resolve).
- * - Jika SMTP belum dikonfigurasi atau alamat tujuan bukan email valid,
- *   hanya mencatat console.warn dan mengembalikan { sent: false, reason }.
- *
- * Cara pakai (fire-and-forget, tidak menahan respons API):
- *   const emailService = require("../services/emailService");
- *   emailService.sendTaskAssignmentEmail({ ... }); // tanpa await
- */
 const path = require("node:path");
 require("dotenv").config({ path: path.join(__dirname, "..", ".env") });
 const nodemailer = require("nodemailer");
@@ -109,9 +97,6 @@ function renderTemplate({ title, greeting, intro, rows = [], note, ctaLabel = `B
 </html>`;
 }
 
-/**
- * Pengirim inti (fail-safe). Selalu resolve dengan { sent, reason?, messageId? }.
- */
 async function sendMail({ to, subject, html, text, context = "email" }) {
     if (!isSmtpConfigured()) {
         console.warn(`[emailService] SMTP belum dikonfigurasi di .env, ${context} ke "${to}" dilewati.`);
@@ -161,9 +146,6 @@ async function sendMail({ to, subject, html, text, context = "email" }) {
     return { sent: false, reason, error: error.message };
 }
 
-/**
- * Notifikasi penugasan baru / delegasi masuk.
- */
 async function sendTaskAssignmentEmail({ to, recipientName, giverName, deskripsi, prioritas, tenggat, idPenugasan, isDelegation = false }) {
     const jenis = isDelegation ? "Delegasi Penugasan" : "Penugasan Baru";
     const subject = `[${APP_NAME}] ${jenis} #${idPenugasan ?? "-"}`;
@@ -185,9 +167,6 @@ async function sendTaskAssignmentEmail({ to, recipientName, giverName, deskripsi
     return sendMail({ to, subject, html, text, context: "email penugasan" });
 }
 
-/**
- * Notifikasi tugas selesai ke pemberi tugas (dipakai Modul 5 #64).
- */
 async function sendTaskCompletedEmail({ to, giverName, recipientName, deskripsi, idPenugasan }) {
     const subject = `[${APP_NAME}] Penugasan #${idPenugasan ?? "-"} Telah Selesai`;
     const appUrl = getAppUrl();
@@ -207,9 +186,6 @@ async function sendTaskCompletedEmail({ to, giverName, recipientName, deskripsi,
     return sendMail({ to, subject, html, text, context: "email penugasan selesai" });
 }
 
-/**
- * Notifikasi reset password oleh Superadmin.
- */
 async function sendResetPasswordEmail({ to, nama, username, temporaryPassword }) {
     const subject = `[${APP_NAME}] Password Akun Anda Telah Direset`;
     const appUrl = getAppUrl();
@@ -230,9 +206,6 @@ async function sendResetPasswordEmail({ to, nama, username, temporaryPassword })
     return sendMail({ to, subject, html, text, context: "email reset password" });
 }
 
-/**
- * Notifikasi respons penugasan (Diterima / Ditolak) ke pemberi tugas.
- */
 async function sendTaskResponseEmail({ to, giverName, recipientName, deskripsi, keputusan, alasanPenolakan, idPenugasan }) {
     const diterima = keputusan === "Terima";
     const subject = `[${APP_NAME}] Penugasan #${idPenugasan ?? "-"} ${diterima ? "Diterima" : "Ditolak"}`;
@@ -256,9 +229,6 @@ async function sendTaskResponseEmail({ to, giverName, recipientName, deskripsi, 
     return sendMail({ to, subject, html, text, context: "email respons penugasan" });
 }
 
-/**
- * Notifikasi penugasan dibatalkan ke penerima tugas.
- */
 async function sendTaskCancelledEmail({ to, recipientName, giverName, deskripsi, alasanPembatalan, idPenugasan }) {
     const subject = `[${APP_NAME}] Penugasan #${idPenugasan ?? "-"} Dibatalkan`;
     const appUrl = getAppUrl();
@@ -278,9 +248,6 @@ async function sendTaskCancelledEmail({ to, recipientName, giverName, deskripsi,
     return sendMail({ to, subject, html, text, context: "email pembatalan penugasan" });
 }
 
-/**
- * Notifikasi undangan / penunjukan anggota kepanitiaan baru.
- */
 async function sendCommitteeInvitationEmail({ to, recipientName, committeeName, peran, periodeMulai, periodeSelesai, inviterName }) {
     const subject = `[${APP_NAME}] Penunjukan Kepanitiaan: ${committeeName || "Baru"}`;
     const appUrl = getAppUrl();
@@ -300,9 +267,6 @@ async function sendCommitteeInvitationEmail({ to, recipientName, committeeName, 
     return sendMail({ to, subject, html, text, context: "email undangan kepanitiaan" });
 }
 
-/**
- * Notifikasi respons anggota terhadap undangan kepanitiaan (ke pembuat/Superadmin).
- */
 async function sendCommitteeResponseEmail({ to, creatorName, memberName, committeeName, peran, status, alasan }) {
     const diterima = status === "diterima";
     const subject = `[${APP_NAME}] Respons Kepanitiaan (${diterima ? "Diterima" : "Ditolak"}): ${committeeName || "-"}`;
@@ -326,9 +290,6 @@ async function sendCommitteeResponseEmail({ to, creatorName, memberName, committ
     return sendMail({ to, subject, html, text, context: "email respons kepanitiaan" });
 }
 
-/**
- * Notifikasi tugas kepanitiaan baru dari Ketua Panitia.
- */
 async function sendCommitteeTaskEmail({ to, recipientName, giverName, committeeName, deskripsi, prioritas, tenggat, idTugas }) {
     const subject = `[${APP_NAME}] Tugas Kepanitiaan Baru: ${committeeName || "-"}`;
     const appUrl = getAppUrl();
@@ -350,9 +311,6 @@ async function sendCommitteeTaskEmail({ to, recipientName, giverName, committeeN
     return sendMail({ to, subject, html, text, context: "email tugas kepanitiaan" });
 }
 
-/**
- * Notifikasi hasil review / validasi / revisi logbook ke pemilik logbook.
- */
 async function sendLogbookReviewEmail({ to, ownerName, reviewerName, action, judul, catatan, tenggatRevisi, isFatalError = false }) {
     const isValid = action === "validasi" || action === "sah" || action === "approve";
     const isNote = action === "simpan_catatan" || action === "catatan";
@@ -387,9 +345,6 @@ async function sendLogbookReviewEmail({ to, ownerName, reviewerName, action, jud
     return sendMail({ to, subject, html, text, context: "email review logbook" });
 }
 
-/**
- * Notifikasi pembaruan progres parsial (< 100%) ke pemberi tugas.
- */
 async function sendTaskProgressEmail({ to, giverName, recipientName, deskripsi, persenProgres, catatan, idPenugasan }) {
     const subject = `[${APP_NAME}] Progres Penugasan #${idPenugasan ?? "-"} (${persenProgres}%)`;
     const appUrl = `${getAppUrl()}/manajemen-penugasan`;
@@ -412,9 +367,6 @@ async function sendTaskProgressEmail({ to, giverName, recipientName, deskripsi, 
     return sendMail({ to, subject, html, text, context: "email progres penugasan" });
 }
 
-/**
- * Notifikasi pengalihan tugas (ke pelaksana lama atau pelaksana pengganti).
- */
 async function sendTaskReassignedEmail({
     to,
     recipientName,
@@ -453,9 +405,6 @@ async function sendTaskReassignedEmail({
     return sendMail({ to, subject, html, text, context: "email pengalihan penugasan" });
 }
 
-/**
- * Notifikasi pengingat tenggat H-1 ke pelaksana tugas.
- */
 async function sendDeadlineReminderEmail({ to, recipientName, deskripsi, tenggat, persenProgres = 0, idPenugasan }) {
     const subject = `[${APP_NAME}] Pengingat Tenggat Penugasan #${idPenugasan ?? "-"}`;
     const appUrl = `${getAppUrl()}/penugasan-masuk`;
@@ -476,9 +425,6 @@ async function sendDeadlineReminderEmail({ to, recipientName, deskripsi, tenggat
     return sendMail({ to, subject, html, text, context: "email pengingat tenggat" });
 }
 
-/**
- * Notifikasi ke atasan saat pegawai mengirim ulang revisi logbook.
- */
 async function sendLogbookResubmittedEmail({ to, reviewerName, ownerName, judul }) {
     const subject = `[${APP_NAME}] Revisi Logbook Dikirim Ulang oleh ${ownerName || "Pegawai"}`;
     const appUrl = `${getAppUrl()}/logbook`;
@@ -498,9 +444,6 @@ async function sendLogbookResubmittedEmail({ to, reviewerName, ownerName, judul 
     return sendMail({ to, subject, html, text, context: "email revisi logbook dikirim ulang" });
 }
 
-/**
- * Notifikasi ke Kepala Kantor saat Dekan mengajukan SK Kepanitiaan baru.
- */
 async function sendCommitteeSubmissionEmail({ to, recipientName, submitterName, namaKepanitiaan, jenisDokumen = "SK", catatan = "" }) {
     const subject = `[${APP_NAME}] Pengajuan Kepanitiaan Baru: ${namaKepanitiaan || jenisDokumen}`;
     const appUrl = `${getAppUrl()}/kepanitiaan`;
@@ -522,9 +465,6 @@ async function sendCommitteeSubmissionEmail({ to, recipientName, submitterName, 
     return sendMail({ to, subject, html, text, context: "email pengajuan kepanitiaan" });
 }
 
-/**
- * Notifikasi pembuatan akun baru + password sementara ke pengguna baru.
- */
 async function sendNewAccountEmail({ to, nama, username, temporaryPassword, namaJabatan, namaUnit }) {
     const subject = `[${APP_NAME}] Akun Anda Telah Dibuat`;
     const appUrl = getAppUrl();
@@ -546,9 +486,6 @@ async function sendNewAccountEmail({ to, nama, username, temporaryPassword, nama
     return sendMail({ to, subject, html, text, context: "email akun baru" });
 }
 
-/**
- * Notifikasi permintaan lupa password dari pengguna ke Superadmin.
- */
 async function sendForgotPasswordRequestToAdminEmail({ to, adminName, requesterName, requesterUsername, requesterUnit, requesterPosition, note }) {
     const subject = `[${APP_NAME}] Permintaan Reset Password: ${requesterName || requesterUsername}`;
     const appUrl = getAppUrl();

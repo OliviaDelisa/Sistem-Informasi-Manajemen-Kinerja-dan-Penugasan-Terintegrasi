@@ -135,7 +135,6 @@ function BeriTugasModal({ anggota, saving, error, onClose, onSubmit }) {
               ))}
             </select>
           </div>
-          {/* FR-05 (#72): Tombol + Tambah di atas kolom deskripsi untuk input poin rincian tugas dinamis */}
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label className="block font-bold text-gray-700">Deskripsi / Rincian Tugas *</label>

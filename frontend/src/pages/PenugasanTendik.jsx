@@ -110,7 +110,6 @@ export default function PenugasanTendik() {
 
   return (
     <main className="flex-1 p-6 md:p-8 flex flex-col gap-6 max-w-[1440px]">
-      {/* Page Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <span className="text-[11px] font-bold tracking-widest text-[#004F28] uppercase">
@@ -142,8 +141,6 @@ export default function PenugasanTendik() {
         </div>
       </div>
 
-
-      {/* Summary KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-xl p-4 border border-gray-100 shadow-2xs">
           <span className="text-[11px] font-bold text-gray-500 uppercase">Total Penugasan Tendik</span>
@@ -173,7 +170,6 @@ export default function PenugasanTendik() {
         </div>
       </div>
 
-      {/* Filter & Table Card */}
       <div className="bg-white rounded-xl shadow-xs border border-gray-100 overflow-hidden">
         <div className="p-4 border-b border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -276,7 +272,6 @@ export default function PenugasanTendik() {
         </div>
       </div>
 
-      {/* Modal Formulir Buat Penugasan Baru Tendik Seksi */}
       <CreateTendikAssignmentModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}

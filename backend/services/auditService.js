@@ -78,11 +78,6 @@ function ensureFlushTimer() {
     }
 }
 
-/**
- * Buffered & deduplicated audit logger khusus trafik tinggi (mis. login massal):
- * - Deduplikasi singkat (< 3 detik) untuk kombinasi (id_pengguna, jenis_aktivitas) yang sama.
- * - Multi-row bulk insert otomatis setiap 500 ms atau saat antrean mencapai 50 entri.
- */
 function catatAuditBuffered(payload, { dedupWindowMs = AUDIT_DEFAULT_DEDUP_MS } = {}) {
     if (!payload?.jenis_aktivitas || typeof payload.jenis_aktivitas !== "string") {
         return false;
@@ -125,10 +120,6 @@ for (const sig of ["SIGINT", "SIGTERM"]) {
     });
 }
 
-/**
- * Helper INSERT-only untuk mencatat aktivitas ke tabel AUDIT_TRAIL (UC-25).
- * Catatan audit bersifat immutable (tidak menyediakan fungsi UPDATE atau DELETE).
- */
 async function catatAudit(payload, connection = null) {
     if (!payload?.jenis_aktivitas || typeof payload.jenis_aktivitas !== "string") {
         return null;

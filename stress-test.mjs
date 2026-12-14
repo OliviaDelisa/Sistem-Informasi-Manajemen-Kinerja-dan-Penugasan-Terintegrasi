@@ -39,7 +39,6 @@ function readEnvValue(filePath, key) {
             }
         }
     } catch {
-        // ignore
     }
     return "";
 }
@@ -238,11 +237,10 @@ async function runPhase(phase, authCtx) {
 }
 
 function analyzeResults(phaseResults) {
-    const loadPhases = phaseResults.slice(0, 5); // Warm-up -> Extreme
+    const loadPhases = phaseResults.slice(0, 5);
     const warmup = phaseResults[0];
     const cooldown = phaseResults[phaseResults.length - 1];
 
-    // Kapasitas stabil maksimal: fase beban tertinggi dengan errorRate < 1% dan p95 < 2000ms
     let maxStable = null;
     let breakingPoint = null;
     for (const p of loadPhases) {
@@ -254,7 +252,6 @@ function analyzeResults(phaseResults) {
         }
     }
 
-    // Status pemulihan (Cool-down 25 VUs vs Warm-up 25 VUs)
     const recoveredCleanly =
         cooldown.errorRatePct === 0 &&
         cooldown.p95Ms <= Math.max(500, warmup.p95Ms * 2);
@@ -264,7 +261,6 @@ function analyzeResults(phaseResults) {
           ? "PULIH PARSIAL (Latensi Sisa Meningkat)"
           : "GAGAL PULIH (Degraded)";
 
-    // Endpoint pertama yang menjadi bottleneck (p95 tertinggi atau error pertama)
     const targetPhaseForBottleneck = breakingPoint || loadPhases[loadPhases.length - 1];
     let firstBottleneck = { endpoint: "-", p95Ms: 0, errorRatePct: 0, phase: targetPhaseForBottleneck.phase };
     for (const [epKey, stats] of Object.entries(targetPhaseForBottleneck.breakdown)) {

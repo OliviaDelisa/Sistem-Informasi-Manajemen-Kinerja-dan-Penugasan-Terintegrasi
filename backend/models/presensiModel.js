@@ -127,7 +127,6 @@ async function findEmployeeSummary({ periode, tanggal, tanggalMulai, tanggalSele
                 sesi_belum_lengkap: 0,
                 sesi_open: 0,
                 sesi_closed: 0,
-                // Rows are ordered by tgl_sesi DESC, so the first row is the latest (or the selected date)
                 tgl_terbaru: row.tgl_sesi,
                 shift_terbaru: row.shift,
                 status_sesi_terbaru: row.status_sesi,
@@ -184,7 +183,6 @@ async function importBatch({ idPengimpor, namaBerkas, rows }) {
     try {
         await connection.beginTransaction();
 
-        // Resolve valid id_pengimpor (fallback to first active user if omitted)
         let importerId = Number(idPengimpor) || null;
         if (importerId) {
             const [check] = await connection.execute(
@@ -203,7 +201,6 @@ async function importBatch({ idPengimpor, namaBerkas, rows }) {
             importerId = fallback[0].id_pengguna;
         }
 
-        // Deduplicate rows within the same uploaded file by (nomor_pegawai, tanggal_sesi)
         const uniqueMap = new Map();
         let duplikatDalamFile = 0;
 
@@ -238,7 +235,6 @@ async function importBatch({ idPengimpor, namaBerkas, rows }) {
             throw new Error("Tidak ada baris valid untuk disimpan.");
         }
 
-        // Determine dominant period (YYYY-MM) for impor_presensi log
         const periodCounts = new Map();
         for (const item of uniqueRows) {
             const p = item.tglSesi.slice(0, 7);
@@ -246,7 +242,6 @@ async function importBatch({ idPengimpor, namaBerkas, rows }) {
         }
         const periode = Array.from(periodCounts.entries()).sort((a, b) => b[1] - a[1])[0][0];
 
-        // Create impor_presensi record first
         const [imporRes] = await connection.execute(
             `INSERT INTO impor_presensi
                 (id_pengimpor, nama_berkas, periode, baris_berhasil, baris_gagal, hasil_validasi)
@@ -255,7 +250,6 @@ async function importBatch({ idPengimpor, namaBerkas, rows }) {
         );
         const idImpor = imporRes.insertId;
 
-        // Preload user email -> id_pengguna map
         const [users] = await connection.execute(
             "SELECT id_pengguna, LOWER(username) AS email FROM pengguna",
         );

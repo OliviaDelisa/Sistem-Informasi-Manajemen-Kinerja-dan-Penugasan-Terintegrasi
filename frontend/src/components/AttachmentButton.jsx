@@ -14,11 +14,6 @@ function formatFileSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-/**
- * Komponen aksi lampiran penugasan (#82) dengan 2 opsi terpisah:
- * 1. Preview (membuka modal pratinjau langsung untuk PDF, Gambar, Word .docx, dan Excel .xlsx/.xls)
- * 2. Unduh (mengunduh file langsung ke perangkat)
- */
 export default function AttachmentButton({
   assignmentId,
   riwayatId = null,
@@ -163,7 +158,6 @@ export default function AttachmentButton({
         </span>
       )}
 
-      {/* Modal Preview Dokumen Lampiran */}
       {previewOpen && previewData && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-[2px] p-4"
@@ -173,7 +167,6 @@ export default function AttachmentButton({
             className="bg-white w-full max-w-4xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Header Modal Preview */}
             <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3 bg-white shrink-0">
               <div className="min-w-0">
                 <h3 className="text-sm font-extrabold text-slate-900 truncate">
@@ -217,7 +210,6 @@ export default function AttachmentButton({
               </div>
             </div>
 
-            {/* Area Preview Konten */}
             <div className="flex-1 bg-slate-100 overflow-auto min-h-[420px]">
               {previewData.isPdf ? (
                 <iframe

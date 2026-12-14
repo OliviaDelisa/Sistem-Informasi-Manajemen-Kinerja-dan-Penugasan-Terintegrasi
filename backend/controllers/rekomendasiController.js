@@ -39,7 +39,6 @@ function buildInClause(ids) {
 
 function dateDay(value) {
     if (!value) return null;
-    // MySQL DATE values are calendar dates, so ignore timezone offsets between days.
     if (value instanceof Date) return Date.UTC(value.getFullYear(), value.getMonth(), value.getDate()) / DAY_MS;
     const iso = String(value).slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
@@ -121,10 +120,6 @@ async function loadCandidatesWithMetrics(actor, { excludedTaskId = null, include
     });
 }
 
-/**
- * GET /api/rekomendasi/calon
- * Mengambil daftar calon bawahan sesuai hierarki beserta beban kerja & ketersediaan saat ini.
- */
 async function getCalonPenerima(req, res) {
     try {
         const enriched = await loadCandidatesWithMetrics(req.user, { includeAttendance: true });
@@ -161,11 +156,6 @@ async function getCalonPenerima(req, res) {
     }
 }
 
-/**
- * POST /api/rekomendasi
- * Body: { tenggat, prioritas?, id_penugasan? } atau { id_penugasan_delegasi, tenggat? }
- * UC-19: Mengurutkan calon penerima tugas dengan Simple Additive Weighting.
- */
 async function hitungRekomendasi(req, res) {
     const { id_penugasan, id_penugasan_delegasi, deskripsi } = req.body || {};
     let { prioritas = "Sedang", tenggat } = req.body || {};
@@ -247,7 +237,6 @@ async function hitungRekomendasi(req, res) {
                 const onTimeRate = item.tugas_dengan_riwayat
                     ? item.tugas_tepat_waktu / item.tugas_dengan_riwayat
                     : NEUTRAL_SCORE;
-                // Positively oriented scores in [0, 1]. Zero cost receives the maximum value.
                 const scores = {
                     beban_kerja: 1 / (1 + workloadCost),
                     ketersediaan: 1 / (1 + conflicts),

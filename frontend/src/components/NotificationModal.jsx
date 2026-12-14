@@ -36,10 +36,6 @@ const VARIANTS = {
   },
 }
 
-/**
- * Pop-up notifikasi & konfirmasi terpusat (centered modal overlay).
- * notification: { type, title, message, confirmText, cancelText, isConfirm, autoClose (ms, opsional) }
- */
 export default function NotificationModal({ notification, onClose, onConfirm }) {
   const {
     type = 'info',

@@ -1,6 +1,6 @@
 const crypto = require("crypto");
 
-const DEFAULT_EXPIRES_IN_SEC = 24 * 60 * 60; // 24 jam
+const DEFAULT_EXPIRES_IN_SEC = 24 * 60 * 60;
 
 function getJwtSecret() {
     return (

@@ -154,7 +154,6 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
 
   return (
     <div data-work-page className="admin-page-spacing p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col gap-6">
-      {/* Clean Top Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
@@ -193,7 +192,6 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
         </div>
       </div>
 
-      {/* Loading Skeleton */}
       {loading && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {[1, 2, 3, 4].map((i) => (
@@ -206,7 +204,6 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
         </div>
       )}
 
-      {/* Error State */}
       {!loading && error && (
         <div className="bg-rose-50 border border-rose-200 rounded-2xl p-8 text-center flex flex-col items-center gap-3">
           <h2 className="text-base font-bold text-rose-900">Gagal memuat dashboard</h2>
@@ -221,7 +218,6 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
         </div>
       )}
 
-      {/* Empty State */}
       {!loading && !error && data?.isEmpty && (
         <div className="bg-white border border-slate-200/80 rounded-2xl p-12 text-center flex flex-col items-center gap-2">
           <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-[#0F5132] flex items-center justify-center text-lg font-extrabold">
@@ -240,9 +236,6 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
         </div>
       )}
 
-      {/* ============================================================ */}
-      {/* SUPERADMIN DASHBOARD VIEW                                    */}
-      {/* ============================================================ */}
       {!loading && !error && data && !data.isEmpty && data.roleKey === 'superadmin' && (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -338,7 +331,6 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Distribusi Role */}
             <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs">
               <div className="flex items-center justify-between mb-5">
                 <h2 className="text-sm font-bold text-slate-900">Distribusi Pengguna</h2>
@@ -370,7 +362,6 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
               </div>
             </div>
 
-            {/* Audit Trail Terbaru */}
             <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs flex flex-col">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-sm font-bold text-slate-900">Aktivitas Sistem Terbaru</h2>
@@ -411,12 +402,8 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
         </>
       )}
 
-      {/* ============================================================ */}
-      {/* NON-SUPERADMIN DASHBOARD VIEW                                */}
-      {/* ============================================================ */}
       {!loading && !error && data && !data.isEmpty && data.roleKey !== 'superadmin' && (
         <>
-          {/* 4 Modern KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <button
               type="button"
@@ -519,7 +506,6 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
             </button>
           </div>
 
-          {/* Ringkasan Pekerjaan Khusus Tendik (#81) */}
           {data.roleKey === 'tendik' && data.tendikWorkSummary && (
             <div className="bg-white rounded-2xl border border-emerald-200/80 border-t-[3px] border-t-[#0F5132] p-5 shadow-2xs">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
@@ -591,9 +577,7 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
             </div>
           )}
 
-          {/* Visual Analytics Row: Donut Distribution + Kepanitiaan (Dekan) / Status Logbook (Lainnya) & Monthly Trend */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Donut + Breakdown Penugasan */}
             <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs flex flex-col justify-between">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-sm font-bold text-slate-900">Distribusi Status Penugasan</h2>
@@ -651,7 +635,6 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
               </div>
             </div>
 
-            {/* Dekan: Visualisasi Kepanitiaan (#39, #40) | Role Lain: Status Logbook + Tren Bulanan */}
             <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs flex flex-col justify-between gap-6">
               {data.roleKey === 'dekan' ? (
                 <div>
@@ -673,7 +656,6 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
                     )}
                   </div>
 
-                  {/* Ringkasan Kepanitiaan */}
                   <div className="grid grid-cols-3 gap-3 mb-4">
                     <button
                       type="button"
@@ -717,7 +699,6 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
                     </div>
                   </div>
 
-                  {/* Progres Daftar Kepanitiaan */}
                   {data.kepanitiaanSummary?.daftarKepanitiaan?.length > 0 ? (
                     <div className="flex flex-col gap-2.5">
                       {data.kepanitiaanSummary.daftarKepanitiaan.map((k) => (
@@ -823,7 +804,6 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
             </div>
           </div>
 
-          {/* Tabel Ringkas Kinerja Pegawai (untuk pimpinan) */}
           {['dekan', 'kepalaKantor', 'kasi'].includes(data.roleKey) && data.distribusiPegawai?.length > 0 && (
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
               <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
@@ -895,7 +875,6 @@ export default function DashboardKinerjaPage({ user, onNavigate }) {
         </>
       )}
 
-      {/* Drill-down Modal */}
       {drilldownModal && (
         <div className="work-modal fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[85dvh] flex flex-col overflow-hidden">

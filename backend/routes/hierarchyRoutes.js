@@ -5,7 +5,6 @@ const { streamTupoksiPdf } = require("../services/tupoksiPdfService");
 
 const router = express.Router();
 
-// FR-02 (Tahap 7A) & Hotfix 8B: GET /api/jabatan — daftar master jabatan aktif beserta relasi atasan & pemegang atasan aktif
 router.get("/jabatan", authenticate, async (_req, res) => {
     try {
         const [rows] = await db.execute(
@@ -49,7 +48,6 @@ router.get("/jabatan", authenticate, async (_req, res) => {
     }
 });
 
-// FR-03 (Tahap 7A): GET /api/users/kasi-units — daftar Kasi aktif beserta unit/seksinya untuk cascading dropdown Langkah 2
 router.get("/users/kasi-units", authenticate, async (_req, res) => {
     try {
         const [rows] = await db.execute(
@@ -100,7 +98,6 @@ router.get("/users/kasi-units", authenticate, async (_req, res) => {
     }
 });
 
-// FR-03 (Tahap 7A): GET /api/users/kasi/:kasiId/staff — hanya staf Tendik aktif di bawah Kasi terpilih (Langkah 3)
 router.get("/users/kasi/:kasiId/staff", authenticate, async (req, res) => {
     const kasiId = Number(req.params.kasiId);
     if (!Number.isInteger(kasiId) || kasiId <= 0) {
@@ -169,7 +166,6 @@ router.get("/users/kasi/:kasiId/staff", authenticate, async (req, res) => {
     }
 });
 
-// FR-03 (Tahap 7D): GET /api/tupoksi/export-pdf — Cetak PDF resmi berkop FTI Unand (per jabatan atau semua jabatan aktif)
 router.get("/tupoksi/export-pdf", authenticate, async (req, res) => {
     try {
         const jabatanId = req.query.jabatan_id ? Number(req.query.jabatan_id) : null;
@@ -248,7 +244,6 @@ router.get("/tupoksi/export-pdf", authenticate, async (req, res) => {
             positions = positions.filter((p) => unitsByJabatan.has(p.id_jabatan));
         }
 
-        // Ambil nama & NIP Kepala Kantor Sekretariat aktif sebagai penanda tangan resmi
         const [[kaKantor]] = await db.execute(
             `SELECT p.nama, p.nip
              FROM pengguna p

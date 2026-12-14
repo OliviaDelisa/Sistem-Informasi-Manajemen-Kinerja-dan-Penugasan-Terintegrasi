@@ -170,7 +170,6 @@ const ACADEMIC_TITLE_PATTERNS = [
 function stripAcademicTitles(rawName) {
     let text = String(rawName || "").trim();
     if (!text) return "";
-    // Pisahkan gelar setelah koma terlebih dahulu jika ada
     const beforeComma = text.split(",")[0];
     let cleaned = beforeComma;
     for (const pat of ACADEMIC_TITLE_PATTERNS) {
@@ -211,13 +210,11 @@ function matchMembersToCandidates(extractedMembers = [], candidates = []) {
         if (cleanTarget) {
             for (const cand of normalizedCandidates) {
                 if (!cand.clean) continue;
-                // 1. Kecocokan persis setelah strip gelar
                 if (cand.clean === cleanTarget) {
                     bestMatch = cand;
                     bestScore = 1.0;
                     break;
                 }
-                // 2. Substring langsung (minimal 4 karakter)
                 if (
                     cleanTarget.length >= 4 &&
                     (cand.clean.includes(cleanTarget) || cleanTarget.includes(cand.clean))
@@ -229,7 +226,6 @@ function matchMembersToCandidates(extractedMembers = [], candidates = []) {
                     }
                     continue;
                 }
-                // 3. Token overlap
                 if (targetTokens.length > 0 && cand.tokens.length > 0) {
                     const matchedTokens = targetTokens.filter((tok) => cand.tokens.includes(tok));
                     const ratio = matchedTokens.length / Math.min(targetTokens.length, cand.tokens.length);
@@ -370,10 +366,6 @@ Kembalikan hasil hanya dalam format JSON sesuai skema.`;
     };
 }
 
-/**
- * Mengekstrak daftar butir Uraian Tugas Pokok dan Fungsi (Tupoksi) dari dokumen PDF / gambar (JPG/PNG)
- * menggunakan Gemini API (multimodal structured JSON output).
- */
 async function extractTupoksiWithGemini(fileBuffer, mimeType, targetJabatanName = "") {
     const apiKey = normalizeApiKey(process.env.GEMINI_API_KEY);
     if (!apiKey) {
@@ -417,7 +409,6 @@ Aturan:
         .map((s) => String(s || "").replace(/^\s*(?:\d+[.)]|[a-zA-Z][.)]|[-•*])\s*/, "").trim())
         .filter((s) => s.length >= 3);
 
-    // Deduplikasi case-insensitive sambil mempertahankan urutan asli
     const seen = new Set();
     const uniqueItems = [];
     for (const item of cleaned) {

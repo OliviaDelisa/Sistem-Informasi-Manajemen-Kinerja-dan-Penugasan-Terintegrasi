@@ -50,8 +50,6 @@ function getTodayWibDateStr(offsetDays = 0) {
     }).format(now);
 }
 
-// Helper: cek dan buat pengingat tenggat H-1 (<= 24 jam WIB) dengan deduplikasi anti-spam
-// Guard: jangan buat/kirim notifikasi bila akun nonaktif atau sedang nonaktif sementara (is_temporarily_inactive)
 async function checkAndCreateDeadlineReminders(connection, userId) {
     if (!userId) return;
     const [[targetUser]] = await connection.execute(
@@ -109,7 +107,6 @@ async function checkAndCreateDeadlineReminders(connection, userId) {
             [task.id_penugasan]
         );
 
-        // Kirim email pengingat tenggat H-1 (non-blocking)
         (async () => {
             const [[u]] = await db.execute(
                 "SELECT nama, username FROM pengguna WHERE id_pengguna = ? AND status_akun = 'aktif' LIMIT 1",
@@ -129,7 +126,6 @@ async function checkAndCreateDeadlineReminders(connection, userId) {
     }
 }
 
-// Helper: ambil informasi lengkap pengguna beserta role & jabatan
 async function getUserInfo(connection, userId) {
     if (!userId) return null;
     const [rows] = await connection.execute(
@@ -145,7 +141,6 @@ async function getUserInfo(connection, userId) {
     return rows[0] || null;
 }
 
-// Helper: buat notifikasi ke pengguna target (tanpa duplikasi ke diri sendiri)
 async function createNotification(
     connection,
     {
@@ -160,7 +155,6 @@ async function createNotification(
 ) {
     if (!id_penerima) return null;
     if (id_pengirim && Number(id_penerima) === Number(id_pengirim)) return null;
-    // Guard: jangan kirim notifikasi ke akun yang nonaktif atau sedang nonaktif sementara (jabatan kosong/di-bypass)
     const [[recipientStatus]] = await connection.execute(
         "SELECT status_akun, is_temporarily_inactive FROM pengguna WHERE id_pengguna = ? LIMIT 1",
         [Number(id_penerima)]
@@ -189,18 +183,11 @@ async function createNotification(
     return res.insertId;
 }
 
-/**
- * Helper: Sinkronisasi Progres Otomatis ke Atasan (Cascading Auto Progress Roll-up)
- * Ketika bawahan memperbarui progres atau menyelesaikan tugas, progres dan status
- * pada tugas induk di sisi atasan (Kasi -> Kepala Kantor -> Dekan/Wadek) ikut ter-update otomatis.
- * Mendukung delegasi 1-ke-1 maupun 1-ke-banyak (rata-rata progres tugas pecahan aktif).
- */
 async function rollUpParentProgress(connection, childTask, actor, latestCatatan = "") {
     if (!childTask || !childTask.id_penugasan_asal) return [];
 
     const updatedParents = [];
     const notifiedSupervisors = new Set();
-    // Pemberi langsung dari childTask sudah diberi notifikasi di pemanggil utama
     if (childTask.id_pemberi) {
         notifiedSupervisors.add(Number(childTask.id_pemberi));
     }
@@ -219,7 +206,6 @@ async function rollUpParentProgress(connection, childTask, actor, latestCatatan 
         );
         if (!parentTask) break;
 
-        // Sinkronkan status pada tabel delegasi_penugasan untuk hubungan parent -> child ini
         await connection.execute(
             `UPDATE delegasi_penugasan
              SET status_delegasi = ?
@@ -228,7 +214,6 @@ async function rollUpParentProgress(connection, childTask, actor, latestCatatan 
             [currentChildStatus, currentParentId, currentChildAssigneeId]
         );
 
-        // Ambil seluruh sub-tugas aktif (tidak dibatalkan dan tidak ditolak) di bawah parentTask ini
         const [activeChildren] = await connection.execute(
             `SELECT id_penugasan, id_penerima, status, persen_progres, catatan_progres
              FROM penugasan
@@ -239,7 +224,6 @@ async function rollUpParentProgress(connection, childTask, actor, latestCatatan 
 
         if (activeChildren.length === 0) break;
 
-        // Hitung agregasi progres (jika 1-ke-1 nilainya sama persis; jika 1-ke-banyak dihitung rata-rata)
         const totalProgres = activeChildren.reduce(
             (sum, item) => sum + Number(item.persen_progres || 0),
             0
@@ -293,7 +277,6 @@ async function rollUpParentProgress(connection, childTask, actor, latestCatatan 
             );
         }
 
-        // Catat ke riwayat_penugasan pada tugas induk
         await connection.execute(
             `INSERT INTO riwayat_penugasan
                 (id_penugasan, id_pengguna, status_lama, status_baru, progres, catatan, waktu_perubahan)
@@ -310,7 +293,6 @@ async function rollUpParentProgress(connection, childTask, actor, latestCatatan 
             ]
         );
 
-        // Catat ke audit_trail
         await connection.execute(
             `INSERT INTO audit_trail
                 (id_pengguna, jenis_aktivitas, objek_diubah, id_objek, data_sebelum, data_sesudah, keterangan)
@@ -331,7 +313,6 @@ async function rollUpParentProgress(connection, childTask, actor, latestCatatan 
             ]
         );
 
-        // Kirim notifikasi ke pemberi tugas induk (atasan di level atasnya) jika belum dinotifikasi
         if (
             parentTask.id_pemberi &&
             !notifiedSupervisors.has(Number(parentTask.id_pemberi))
@@ -365,11 +346,9 @@ async function rollUpParentProgress(connection, childTask, actor, latestCatatan 
     return updatedParents;
 }
 
-// Helper: daftar calon bawahan sesuai hierarki organisasi ketat 1-level di bawah (Strict 1-Level Down RBAC)
 async function getSubordinatesForUser(connection, giver) {
     if (!giver) return [];
     const giverDef = getRoleDefinition(giver);
-    // Level 4 (Staff / Tendik) atau role yang tidak memiliki target 1-level-down tidak punya bawahan
     if (!giverDef || !giverDef.canDelegate || !giverDef.allowedTargetLevel) {
         return [];
     }
@@ -407,7 +386,6 @@ async function getSubordinatesForUser(connection, giver) {
         ...(hasPositionWhitelist ? giverDef.allowedTargetPositions : []),
     ];
 
-    // Untuk Level 4 (Kasi) -> Level 5 (Staff/Tendik): dinamis berdasarkan id_atasan = kasi ATAU relasi jabatan_atasan
     if (giverDef.requireDirectSubordinate) {
         if (giver.id_jabatan) {
             query += `
@@ -448,12 +426,10 @@ async function getSubordinatesForUser(connection, giver) {
     });
 }
 
-// Helper: telusuri seluruh rantai ID penugasan (dari root teratas hingga seluruh turunan di bawahnya) untuk FR-05 (#88)
 async function getChainTaskIds(connection, idPenugasan) {
     const startId = Number(idPenugasan);
     if (!startId) return { rootId: null, chainIds: [] };
 
-    // 1. Naik ke root paling atas
     let rootId = startId;
     const upVisited = new Set([startId]);
     while (true) {
@@ -468,7 +444,6 @@ async function getChainTaskIds(connection, idPenugasan) {
         upVisited.add(rootId);
     }
 
-    // 2. Turun BFS untuk mengumpulkan seluruh descendant
     const chainIds = [rootId];
     const visited = new Set([rootId]);
     const queue = [rootId];
@@ -491,7 +466,6 @@ async function getChainTaskIds(connection, idPenugasan) {
     return { rootId, chainIds };
 }
 
-// Helper: cari pelaksana aktif paling bawah pada rantai delegasi & hitung Global Delegation Lock (in-memory dari daftar rows)
 function attachActiveExecutorInfo(rows, viewer = null) {
     const childrenByParent = new Map();
     for (const r of rows) {
@@ -510,7 +484,6 @@ function attachActiveExecutorInfo(rows, viewer = null) {
                 (c) => !['Dibatalkan', 'Ditolak'].includes(c.status) && !visited.has(Number(c.id_penugasan))
             );
             if (kids.length === 0) break;
-            // Pilih anak aktif terbaru
             kids.sort((a, b) => Number(b.id_penugasan) - Number(a.id_penugasan));
             deepest = kids[0];
             visited.add(Number(deepest.id_penugasan));
@@ -544,7 +517,6 @@ function attachActiveExecutorInfo(rows, viewer = null) {
     });
 }
 
-// GET /api/penugasan/:id/calon-penerima (FR-04 #89 — memblokir penerima yang sebelumnya menolak tugas ini)
 async function listCalonPenerima(req, res) {
     const id_penugasan = Number(req.params.id);
     const userId = Number(req.user?.id_pengguna || req.headers["x-user-id"] || req.query.userId);
@@ -573,7 +545,6 @@ async function listCalonPenerima(req, res) {
     }
 }
 
-// GET /api/penugasan/bawahan & GET /api/penugasan/penerima (FR-02 #44)
 async function listBawahan(req, res) {
     const userId = Number(req.user?.id_pengguna || req.headers["x-user-id"] || req.query.userId);
     const connection = await db.getConnection();
@@ -592,7 +563,6 @@ async function listBawahan(req, res) {
     }
 }
 
-// GET /api/penugasan & GET /api/penugasan/keluar (FR-01 #68)
 async function listPenugasan(req, res) {
     const userId = Number(req.user?.id_pengguna || req.headers["x-user-id"] || req.query.userId);
     const cacheKey = `${PENUGASAN_CACHE_PREFIX}${userId}|${req.user?.roleKey || ""}|${req.query.priority || ""}|${req.query.sort || ""}|${req.query.page || ""}|${req.query.limit || ""}`;
@@ -645,7 +615,6 @@ async function listPenugasan(req, res) {
             return res.status(401).json({ message: "Sesi pengguna tidak valid." });
         }
 
-        // Bangun peta agregasi delegasi & anak penugasan di memori (O(N), menghilangkan 6 correlated subquery)
         const delegasiMap = new Map();
         for (const d of delegasiRows) {
             const pid = Number(d.id_penugasan);
@@ -664,7 +633,6 @@ async function listPenugasan(req, res) {
         const latestChildByParent = new Map();
         const latestRejectedChildByParent = new Map();
         for (const r of rows) {
-            // rows sudah terurut DESC berdasarkan id_penugasan
             if (r.id_penugasan_asal) {
                 const parentId = Number(r.id_penugasan_asal);
                 if (!latestChildByParent.has(parentId)) {
@@ -716,14 +684,10 @@ async function listPenugasan(req, res) {
             return out;
         };
 
-        // FR-01 (#68): Filter ketat berdasarkan creator_id = user.id_pengguna
-        // Tugas buatan Wakil Dekan I/II untuk Kepala Kantor hanya tampil di akun Wakil Dekan pembuatnya dan tidak bocor ke Dekan.
         const dikelolaAll = applyFilterAndSort(
             enrichedRows.filter((r) => Number(r.id_pemberi) === Number(user.id_pengguna))
         );
 
-        // Filter penugasan masuk (ditujukan kepada user ini)
-        // FR-07 (#84): Pada sisi Staff/Tendik, tugas berstatus 'Dibatalkan' tidak boleh muncul
         const isStaffTendik = user.nama_role === "Tendik";
         const masukAll = applyFilterAndSort(
             enrichedRows.filter(
@@ -738,7 +702,6 @@ async function listPenugasan(req, res) {
                 : enrichedRows
         );
 
-        // Paginasi opsional (?page=1&limit=20) agar payload dapat dibatasi tanpa mematahkan kompatibilitas frontend
         const parsedLimit = Number(req.query.limit);
         const parsedPage = Math.max(1, Number(req.query.page) || 1);
         if (Number.isInteger(parsedLimit) && parsedLimit > 0) {
@@ -773,7 +736,6 @@ async function listPenugasan(req, res) {
     }
 }
 
-// UC-04: POST /api/penugasan (FR-01 #68, FR-02 #44, & Tahap 7B: Prioritas, Konsideran, Mode Bypass Wadek)
 async function createPenugasan(req, res) {
     const id_pemberi = Number(req.user?.id_pengguna || req.headers["x-user-id"]);
     const id_penerima = Number(req.body.id_penerima ?? req.body.assignee_id);
@@ -894,7 +856,6 @@ async function createPenugasan(req, res) {
             ]
         );
 
-        // Kirim notifikasi penugasan baru ke penerima
         await createNotification(connection, {
             id_penerima,
             id_pengirim: id_pemberi,
@@ -908,13 +869,9 @@ async function createPenugasan(req, res) {
                 : `${giver.nama} (${giver.nama_jabatan}) memberikan penugasan baru: "${deskripsi}" (Prioritas: ${prioritas}, Tenggat: ${tenggat}).`,
         });
 
-        // Catatan: Saat Mode Bypass digunakan, akun jabatan yang di-bypass / nonaktif sementara TIDAK menerima notifikasi tembusan.
-        // Jejak bypass tetap tercatat pada riwayat_penugasan (Lini Masa) dan audit_trail.
-
         await connection.commit();
         invalidatePenugasanCache();
 
-        // Notifikasi email (non-blocking, fail-safe)
         emailService.sendTaskAssignmentEmail({
             to: receiver.username,
             recipientName: receiver.nama,
@@ -946,7 +903,6 @@ async function createPenugasan(req, res) {
     }
 }
 
-// UC-04: PUT /api/penugasan/:id (Ubah Penugasan / Tugaskan Ulang)
 async function updatePenugasan(req, res) {
     const id_penugasan = Number(req.params.id);
     const id_pengguna = Number(req.user?.id_pengguna || req.headers["x-user-id"]);
@@ -996,7 +952,6 @@ async function updatePenugasan(req, res) {
             return res.status(400).json({ message: "Penerima penugasan tidak ditemukan." });
         }
 
-        // Validasi ketat: hanya boleh ke bawahan langsung 1 level di bawah (atau sesama Kasi aktif khusus tugas bypass)
         if (existing.is_bypass) {
             if (receiver.nama_role !== "Kasi") {
                 await connection.rollback();
@@ -1205,7 +1160,6 @@ async function updatePenugasan(req, res) {
     }
 }
 
-// FR-04 (Tahap 7B): PATCH /api/penugasan/:id/reassign — Ganti Delegasi Salah Pilih & Alih Tugas Tengah Jalan
 async function reassignPenugasan(req, res) {
     const id_penugasan = Number(req.params.id);
     const actorId = Number(req.user?.id_pengguna || req.headers["x-user-id"]);
@@ -1247,7 +1201,6 @@ async function reassignPenugasan(req, res) {
             return res.status(401).json({ message: "Sesi pengguna tidak valid." });
         }
 
-        // Otorisasi: hanya pemberi tugas langsung, Dekan (Level 1), atau Superadmin
         const isAllowedActor =
             Number(existing.id_pemberi) === Number(actorId) ||
             actorDef?.code === "LEVEL_1_DEKAN" ||
@@ -1270,7 +1223,6 @@ async function reassignPenugasan(req, res) {
             return res.status(400).json({ message: "Pelaksana pengganti tidak ditemukan." });
         }
 
-        // Blokir penolak sebelumnya (#89)
         const rejectedIds = await getRejectedUserIdsForTask(connection, id_penugasan);
         if (rejectedIds.includes(Number(new_assignee_id))) {
             await connection.rollback();
@@ -1279,7 +1231,6 @@ async function reassignPenugasan(req, res) {
             });
         }
 
-        // Validasi hierarki: jika bypass Wadek -> Kasi, target harus Kasi aktif; selain itu validasi sesuai pemberi
         const giver = await getUserInfo(connection, existing.id_pemberi);
         if (existing.is_bypass) {
             if (newAssignee.nama_role !== "Kasi") {
@@ -1299,8 +1250,6 @@ async function reassignPenugasan(req, res) {
         }
 
         const progressAtTransfer = Number(existing.persen_progres || 0);
-        // Jika sudah dikerjakan (progress > 0), pertahankan status Dikerjakan agar Pelaksana B langsung melanjutkan dari progress warisan.
-        // Jika sebelumnya Diterima (progress 0), pertahankan Diterima. Jika Ditugaskan/Ditolak, set Ditugaskan.
         const nextStatus =
             progressAtTransfer > 0
                 ? "Dikerjakan"
@@ -1338,7 +1287,6 @@ async function reassignPenugasan(req, res) {
             ]
         );
 
-        // Notifikasi ke Pelaksana Baru (B)
         await createNotification(connection, {
             id_penerima: new_assignee_id,
             id_pengirim: actorId,
@@ -1348,7 +1296,6 @@ async function reassignPenugasan(req, res) {
             pesan: `${actor.nama} mengalihkan tugas "${existing.deskripsi}" dari ${oldAssignee?.nama || "pelaksana sebelumnya"} kepada Anda (progres saat ini: ${progressAtTransfer}%). Alasan: ${reason}`,
         });
 
-        // Notifikasi ke Pelaksana Lama (A)
         if (oldAssignee && Number(oldAssignee.id_pengguna) !== Number(actorId)) {
             await createNotification(connection, {
                 id_penerima: oldAssignee.id_pengguna,
@@ -1409,7 +1356,6 @@ async function reassignPenugasan(req, res) {
     }
 }
 
-// UC-04: PATCH /api/penugasan/:id/batal (Batalkan Penugasan - Tanpa DELETE)
 async function cancelPenugasan(req, res) {
     const id_penugasan = Number(req.params.id);
     const id_pengguna = Number(req.user?.id_pengguna || req.headers["x-user-id"]);
@@ -1468,7 +1414,6 @@ async function cancelPenugasan(req, res) {
         await connection.commit();
         invalidatePenugasanCache();
 
-        // Notifikasi email pembatalan penugasan ke penerima (non-blocking, fail-safe)
         (async () => {
             const [[recipient]] = await db.execute("SELECT nama, username FROM pengguna WHERE id_pengguna = ? LIMIT 1", [existing.id_penerima]);
             const [[actor]] = await db.execute("SELECT nama FROM pengguna WHERE id_pengguna = ? LIMIT 1", [actorId]);
@@ -1494,12 +1439,6 @@ async function cancelPenugasan(req, res) {
     }
 }
 
-/**
- * UC-05: POST /api/penugasan/:id/delegasi (Mendelegasikan & Mendelegasikan Ulang Penugasan)
- * Mendukung:
- * 1. Pendelegasian berjenjang tugas masuk (Dekan/Wadek -> Kepala Kantor -> Kasi -> Staff)
- * 2. Delegasi ulang (Re-delegation) tugas yang sebelumnya ditolak oleh bawahan ke bawahan lain
- */
 async function delegatePenugasan(req, res) {
     const id_penugasan = Number(req.params.id);
     const id_pemberi_delegasi = Number(req.user?.id_pengguna || req.headers["x-user-id"]);
@@ -1558,7 +1497,6 @@ async function delegatePenugasan(req, res) {
             });
         }
 
-        // Ambil seluruh sub-tugas anak langsung untuk evaluasi Global Delegation Lock (#86 perluasan)
         const [directChildren] = await connection.execute(
             `SELECT c.*, p.nama AS nama_penerima
              FROM penugasan c
@@ -1568,7 +1506,6 @@ async function delegatePenugasan(req, res) {
             [id_penugasan]
         );
 
-        // Ambil nama penerima tugas saat ini untuk pesan lock_reason yang jelas
         const [[currentReceiverRow]] = await connection.execute(
             "SELECT nama FROM pengguna WHERE id_pengguna = ? LIMIT 1",
             [targetTask.id_penerima]
@@ -1604,7 +1541,6 @@ async function delegatePenugasan(req, res) {
             });
         }
 
-        // FR-04 (#89): Blokir delegasi/re-delegasi ke pengguna yang sebelumnya pernah menolak tugas ini
         const rejectedIds = await getRejectedUserIdsForTask(connection, id_penugasan);
         if (rejectedIds.includes(Number(id_penerima_delegasi))) {
             await connection.rollback();
@@ -1613,13 +1549,11 @@ async function delegatePenugasan(req, res) {
             });
         }
 
-        // Kasus A: Delegasi Ulang langsung pada baris tugas yang sebelumnya diberikan oleh actorId (FR-03 #90 — UPDATE ID penugasan lama, TIDAK INSERT baru)
         const isGiverRedelegatingOwnTask =
             Number(targetTask.id_pemberi) === Number(actorId) &&
             Number(targetTask.id_penerima) !== Number(actorId);
 
         if (isGiverRedelegatingOwnTask) {
-            // Global Delegation Lock (#86): Hanya boleh delegasi ulang bila status saat ini adalah Ditolak
             if (targetTask.status !== "Ditolak") {
                 await connection.rollback();
                 return res.status(400).json({
@@ -1641,7 +1575,6 @@ async function delegatePenugasan(req, res) {
                 [parentRecordId, actorId, id_penerima_delegasi, alasan_delegasi]
             );
 
-            // UPDATE record penugasan dengan id_penugasan yang SAMA (#90)
             await connection.execute(
                 `UPDATE penugasan
                  SET id_penerima = ?,
@@ -1698,7 +1631,6 @@ async function delegatePenugasan(req, res) {
             await connection.commit();
         invalidatePenugasanCache();
 
-            // Notifikasi email delegasi ulang (non-blocking, fail-safe)
             emailService.sendTaskAssignmentEmail({
                 to: targetSub.username,
                 recipientName: targetSub.nama,
@@ -1718,8 +1650,6 @@ async function delegatePenugasan(req, res) {
             });
         }
 
-        // Kasus B: Pendelegasian Berjenjang dari Tugas Masuk (actorId adalah penerima tugas induk)
-        // FR-01 (#85): Wajib status 'Diterima' (atau 'Dikerjakan') — TIDAK BOLEH mendelegasikan tugas yang masih 'Ditugaskan'
         if (Number(targetTask.id_penerima) !== Number(actorId)) {
             await connection.rollback();
             return res.status(403).json({
@@ -1733,8 +1663,6 @@ async function delegatePenugasan(req, res) {
             });
         }
 
-        // Cek apakah tugas induk ini memiliki sub-tugas anak yang sebelumnya DITOLAK (FR-03 #90)
-        // Jika ada, UPDATE record anak yang ditolak tersebut (pertahankan ID lama, jangan INSERT baru!)
         const [[rejectedChild]] = await connection.execute(
             `SELECT * FROM penugasan
              WHERE id_penugasan_asal = ? AND status = 'Ditolak'
@@ -1834,7 +1762,6 @@ async function delegatePenugasan(req, res) {
 
         await connection.commit();
         invalidatePenugasanCache();
-        // Notifikasi email delegasi masuk (non-blocking, fail-safe)
         emailService.sendTaskAssignmentEmail({
             to: targetSub.username,
             recipientName: targetSub.nama,
@@ -1863,18 +1790,10 @@ async function delegatePenugasan(req, res) {
     }
 }
 
-/**
- * UC-06: POST /api/penugasan/:id/respons (Terima / Tolak Penugasan)
- * Ketika tugas ditolak:
- * - Wajib menyertakan alasan_penolakan
- * - Mengirim notifikasi beserta alasan_penolakan ke pemberi tugas/delegasi langsung (1 level di atasnya):
- *   Staff -> Kasi, Kasi -> Kepala Kantor, Kepala Kantor -> Dekan/Wadek
- * - Memperbarui status_delegasi dan riwayat pada tugas induk agar dapat didelegasikan ulang
- */
 async function respondPenugasan(req, res) {
     const id_penugasan = Number(req.params.id);
     const id_penerima = Number(req.user?.id_pengguna || req.headers["x-user-id"]);
-    const keputusan = req.body.keputusan; // 'Terima' atau 'Tolak'
+    const keputusan = req.body.keputusan;
     const alasan_penolakan = (req.body.alasan_penolakan || "").trim();
 
     if (!["Terima", "Tolak"].includes(keputusan)) {
@@ -1908,7 +1827,6 @@ async function respondPenugasan(req, res) {
             : "Penerima Tugas";
         const statusBaru = keputusan === "Terima" ? "Diterima" : "Ditolak";
 
-        // Tentukan pemberi tugas/delegasi langsung (tepat 1 level di atas responder)
         let directSupervisorId = Number(task.id_pemberi);
         if (task.id_penugasan_asal) {
             const [[delRow]] = await connection.execute(
@@ -1954,8 +1872,6 @@ async function respondPenugasan(req, res) {
             ]
         );
 
-        // Jika tugas ini merupakan hasil delegasi dari tugas induk (id_penugasan_asal),
-        // perbarui delegasi_penugasan & riwayat pada tugas induk agar atasan langsung (misal Kasi/Kepala Kantor) melihat status & alasan penolakannya di Penugasan Masuk
         if (task.id_penugasan_asal) {
             await connection.execute(
                 `UPDATE delegasi_penugasan
@@ -2014,7 +1930,6 @@ async function respondPenugasan(req, res) {
             ]
         );
 
-        // Kirim Notifikasi 1-Level Up ke Pemberi Tugas / Pendelegasi Langsung
         let notificationId = null;
         if (keputusan === "Tolak") {
             notificationId = await createNotification(connection, {
@@ -2040,7 +1955,6 @@ async function respondPenugasan(req, res) {
         await connection.commit();
         invalidatePenugasanCache();
 
-        // Notifikasi email respons (Terima/Tolak) ke pemberi tugas (non-blocking, fail-safe)
         (async () => {
             const [[giver]] = await db.execute("SELECT nama, username FROM pengguna WHERE id_pengguna = ? LIMIT 1", [task.id_pemberi]);
             const [[recipient]] = await db.execute("SELECT nama FROM pengguna WHERE id_pengguna = ? LIMIT 1", [actorId]);
@@ -2129,9 +2043,6 @@ async function saveProgressProofFile(buktiPayload, idPenugasan) {
     };
 }
 
-/**
- * UC-08: PUT /api/penugasan/:id/progres (Memperbarui Status & Progres Pekerjaan + Auto Progress Roll-up ke Atasan)
- */
 async function updateProgresPenugasan(req, res) {
     const id_penugasan = Number(req.params.id);
     const id_pengguna = Number(req.user?.id_pengguna || req.headers["x-user-id"]);
@@ -2186,7 +2097,6 @@ async function updateProgresPenugasan(req, res) {
             });
         }
 
-        // Guard #15: Progres tidak boleh mundur dari persentase yang sudah tersimpan
         const currentProgres = Number(task.persen_progres || 0);
         if (persen_progres < currentProgres) {
             await connection.rollback();
@@ -2195,8 +2105,6 @@ async function updateProgresPenugasan(req, res) {
             });
         }
 
-        // Guard #16: Jika tugas sudah didelegasikan ke bawahan dan delegasi masih aktif (menunggu/diterima/dikerjakan/selesai),
-        // atasan tidak perlu & tidak boleh mengisi progres manual karena progres otomatis tersinkronisasi dari bawahan.
         const [[activeChildDelegation]] = await connection.execute(
             `SELECT id_penugasan, status
              FROM penugasan
@@ -2293,7 +2201,6 @@ async function updateProgresPenugasan(req, res) {
             syncedEvidencePath = logbookSync?.savedImagePath || null;
         }
 
-        // Kirim notifikasi update progres ke atasan langsung (id_pemberi)
         await createNotification(connection, {
             id_penerima: task.id_pemberi,
             id_pengirim: actorId,
@@ -2305,7 +2212,6 @@ async function updateProgresPenugasan(req, res) {
             }`,
         });
 
-        // Sinkronisasi Progres Otomatis Berjenjang ke Tugas Induk Atasan (Kasi -> Kepala Kantor -> Dekan/Wadek)
         const updatedChildTask = {
             ...task,
             status,
@@ -2322,7 +2228,6 @@ async function updateProgresPenugasan(req, res) {
         await connection.commit();
         invalidatePenugasanCache();
 
-        // Notifikasi email update progres / selesai ke pemberi tugas (non-blocking, fail-safe)
         (async () => {
             const [[giver]] = await db.execute("SELECT nama, username FROM pengguna WHERE id_pengguna = ? LIMIT 1", [task.id_pemberi]);
             const [[recipient]] = await db.execute("SELECT nama FROM pengguna WHERE id_pengguna = ? LIMIT 1", [actorId]);
@@ -2368,7 +2273,6 @@ async function updateProgresPenugasan(req, res) {
     }
 }
 
-// UC-09: GET /api/riwayat-penugasan (Daftar Riwayat Penugasan sesuai RBAC)
 async function listRiwayatPenugasan(req, res) {
     const userId = Number(req.user?.id_pengguna || req.headers["x-user-id"] || req.query.userId);
     const connection = await db.getConnection();
@@ -2396,9 +2300,8 @@ async function listRiwayatPenugasan(req, res) {
         if (user) {
             const userLevel = getHierarchyLevel(user);
             if (userLevel === 1 || user.nama_role === "Superadmin") {
-                filtered = filtered; // Level 1 (Dekan) dan Superadmin: seluruh riwayat fakultas
+                filtered = filtered;
             } else if ([2, 3, 4].includes(userLevel)) {
-                // Level 2 (Wakil Dekan I/II), Level 3 (Kepala Kantor), Level 4 (Kasi): tugas yang dibuat, diterima, atau milik bawahannya
                 filtered = filtered.filter(
                     (r) =>
                         Number(r.id_pemberi) === Number(user.id_pengguna) ||
@@ -2406,7 +2309,6 @@ async function listRiwayatPenugasan(req, res) {
                         Number(r.id_atasan_penerima) === Number(user.id_pengguna)
                 );
             } else {
-                // Level 5 (Staff / Tendik): riwayat penugasan yang ditujukan kepadanya, TANPA status 'Dibatalkan' (FR-07 #84)
                 filtered = filtered.filter(
                     (r) =>
                         Number(r.id_penerima) === Number(user.id_pengguna) &&
@@ -2415,7 +2317,6 @@ async function listRiwayatPenugasan(req, res) {
             }
         }
 
-        // FR-05 (#48): Dukung filter query parameter opsional ?status=
         const statusFilter = (req.query.status || "").trim();
         if (statusFilter && statusFilter.toLowerCase() !== "semua") {
             const targetLower = statusFilter.toLowerCase();
@@ -2431,8 +2332,6 @@ async function listRiwayatPenugasan(req, res) {
     }
 }
 
-// UC-09 & FR-05 (#88): GET /api/riwayat-penugasan/:id & GET /api/penugasan/:id/timeline
-// Mengembalikan seluruh lini masa kronologis dari root pemberi tugas hingga pelaksana terakhir
 async function getDetailRiwayatPenugasan(req, res) {
     const id_penugasan = Number(req.params.id);
     const connection = await db.getConnection();
@@ -2455,11 +2354,9 @@ async function getDetailRiwayatPenugasan(req, res) {
             return res.status(404).json({ message: "Penugasan tidak ditemukan." });
         }
 
-        // Kumpulkan seluruh ID dalam rantai delegasi (dari root Dekan/Wadek hingga pelaksana terakhir Staff/Tendik)
         const { chainIds } = await getChainTaskIds(connection, id_penugasan);
         const placeholders = chainIds.map(() => "?").join(", ");
 
-        // Proteksi IDOR: hanya Superadmin, Dekan (Level 1), atau pihak yang terlibat dalam rantai delegasi yang berhak melihat detail/timeline
         const requesterId = Number(req.user?.id_pengguna || req.headers["x-user-id"] || req.query.userId);
         const requester = requesterId ? await getUserInfo(connection, requesterId) : null;
         if (!requester) {
@@ -2484,7 +2381,6 @@ async function getDetailRiwayatPenugasan(req, res) {
             });
         }
 
-        // Ambil seluruh riwayat kronologis lintas level delegasi (FR-05 #88)
         const [riwayat] = await connection.execute(
             `SELECT rp.*, u.nama AS nama_pengguna, j.nama_jabatan,
                     pg.id_penerima AS id_target_penugasan,
@@ -2501,7 +2397,6 @@ async function getDetailRiwayatPenugasan(req, res) {
             chainIds
         );
 
-        // Ambil seluruh rantai delegasi lintas level (DELEGASI_PENUGASAN)
         const [delegasi] = await connection.execute(
             `SELECT dp.*,
                     pemberi.nama AS nama_pemberi_delegasi,
@@ -2518,7 +2413,6 @@ async function getDetailRiwayatPenugasan(req, res) {
             chainIds
         );
 
-        // Ambil seluruh respons penerimaan/penolakan lintas level (RESPONS_PENUGASAN)
         const [respons] = await connection.execute(
             `SELECT rsp.*, u.nama AS nama_penerima, j.nama_jabatan
              FROM respons_penugasan rsp
@@ -2529,7 +2423,6 @@ async function getDetailRiwayatPenugasan(req, res) {
             chainIds
         );
 
-        // Tentukan pelaksana aktif paling bawah di rantai ini
         const [chainTasks] = await connection.execute(
             `SELECT pg.id_penugasan, pg.id_penerima, pg.status, pg.persen_progres, pg.catatan_progres,
                     penerima.nama AS nama_penerima, jpenerima.nama_jabatan AS jabatan_penerima
@@ -2551,7 +2444,6 @@ async function getDetailRiwayatPenugasan(req, res) {
             catatan_progres: task.catatan_progres,
         };
 
-        // FR-04 (#42): Ekstrak daftar kronologis rincian aktivitas progress pelaksana (tanpa duplikasi auto-rollup)
         const progressUpdates = riwayat
             .filter(
                 (r) =>
@@ -2592,7 +2484,6 @@ async function getDetailRiwayatPenugasan(req, res) {
     }
 }
 
-// GET /api/notifikasi
 async function listNotifikasi(req, res) {
     const userId = Number(req.user?.id_pengguna || req.headers["x-user-id"]);
     if (!userId) {
@@ -2600,7 +2491,6 @@ async function listNotifikasi(req, res) {
     }
     const connection = await db.getConnection();
     try {
-        // FR-05 (Tahap 7B): Cek & buat pengingat tenggat H-1 (<= 24 jam WIB) secara deduplikasi
         await checkAndCreateDeadlineReminders(connection, userId);
 
         const [rows] = await connection.execute(
@@ -2629,7 +2519,6 @@ async function listNotifikasi(req, res) {
     }
 }
 
-// PATCH /api/notifikasi/:id/baca
 async function markNotifikasiRead(req, res) {
     const id_notifikasi = Number(req.params.id);
     const userId = Number(req.user?.id_pengguna || req.headers["x-user-id"]);
@@ -2651,7 +2540,6 @@ async function markNotifikasiRead(req, res) {
     }
 }
 
-// PATCH /api/notifikasi/baca-semua
 async function markAllNotifikasiRead(req, res) {
     const userId = Number(req.user?.id_pengguna || req.headers["x-user-id"]);
     if (!userId) {
@@ -2672,7 +2560,6 @@ async function markAllNotifikasiRead(req, res) {
     }
 }
 
-// FR-02 (#82): GET /api/penugasan/:id/attachment (Ambil / preview lampiran terautentikasi)
 const MIME_BY_EXT = {
     ".pdf": "application/pdf",
     ".png": "image/png",
@@ -2707,7 +2594,6 @@ async function getPenugasanAttachment(req, res) {
             return res.status(404).json({ message: "Penugasan tidak ditemukan." });
         }
 
-        // Cek otorisasi: Superadmin, Dekan (Level 1), atau siapa pun yang terlibat dalam rantai delegasi (pemberi/penerima, termasuk Staff/Tendik & Kasi)
         const userLevel = getHierarchyLevel(user);
         let isAuthorized = userLevel === 1 || user.nama_role === "Superadmin";
 
@@ -2741,7 +2627,6 @@ async function getPenugasanAttachment(req, res) {
         const relativePath = String(task.attachment_url || "").replace(/^\/+/, "");
         const resolvedPath = relativePath ? path.resolve(__dirname, "..", relativePath) : "";
 
-        // Cegah path traversal di luar folder uploads
         if (resolvedPath && !resolvedPath.startsWith(uploadsRoot)) {
             return res.status(400).json({ message: "Path dokumen lampiran tidak valid." });
         }
@@ -2780,7 +2665,6 @@ async function getPenugasanAttachment(req, res) {
     }
 }
 
-// GET /api/penugasan/riwayat/:idRiwayat/bukti (Preview / unduh bukti progres terautentikasi untuk semua lapisan)
 async function getRiwayatBukti(req, res) {
     const id_riwayat = Number(req.params.idRiwayat);
     const userId = Number(req.user?.id_pengguna || req.headers["x-user-id"] || req.query.userId);

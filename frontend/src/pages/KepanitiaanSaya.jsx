@@ -137,7 +137,6 @@ export default function KepanitiaanSaya({ user, onResponded }) {
     </>
   )
 
-  // ─── Detail (3.81) ───
   if (selectedId) {
     const infoAksi = detail
       ? { id: detail.id, namaKegiatan: detail.namaKegiatan, peran: detail.saya.peran }
@@ -218,7 +217,6 @@ export default function KepanitiaanSaya({ user, onResponded }) {
               <TugasKepanitiaan idKepanitiaan={detail.id} userId={userId} onChanged={loadList} />
             )}
 
-            {/* FR-03 (#27): Anggota kepanitiaan tidak memiliki tombol Tolak (keanggotaan berbasis SK) */}
             {detail.saya.statusRespons === 'menunggu' && (
               <div className="bg-white rounded-2xl border border-gray-200 p-4 flex flex-wrap items-center justify-between gap-3">
                 <button
@@ -249,7 +247,6 @@ export default function KepanitiaanSaya({ user, onResponded }) {
     )
   }
 
-  // ─── Daftar (3.80) ───
   const menunggu = items.filter((i) => i.statusRespons === 'menunggu')
   const diterima = items.filter((i) => i.statusRespons === 'diterima')
 

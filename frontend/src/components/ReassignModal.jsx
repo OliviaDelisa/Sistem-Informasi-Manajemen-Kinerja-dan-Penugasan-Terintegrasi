@@ -4,12 +4,6 @@ import { fetchKasiUnits } from '../services/hierarchyApi'
 import { filterAllowedTargets, getRoleDefinition } from './roleConfig'
 import TendikCascadeSelect from './TendikCascadeSelect'
 
-/**
- * FR-04 (Tahap 7B): Modal Alihkan / Ganti Pelaksana (Salah Pilih & Alih Tugas Tengah Jalan)
- * - Mengecualikan pelaksana saat ini & seluruh penolak sebelumnya (#89)
- * - Mempertahankan ID penugasan & progres saat ini di Lini Masa
- * - Memanfaatkan TendikCascadeSelect (Tahap 7A) apabila pelaksana adalah Tendik
- */
 export default function ReassignModal({
   isOpen,
   onClose,

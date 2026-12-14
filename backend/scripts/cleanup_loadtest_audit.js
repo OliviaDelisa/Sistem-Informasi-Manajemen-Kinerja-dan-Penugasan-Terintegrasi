@@ -1,13 +1,3 @@
-/**
- * Skrip Aman Pembersihan Log Dummy Hasil Load Test pada Tabel audit_trail.
- *
- * Cara pakai:
- *   node scripts/cleanup_loadtest_audit.js --dry-run   (cek jumlah baris tanpa menghapus)
- *   node scripts/cleanup_loadtest_audit.js             (hapus log LOGIN duplikat, sisakan 1 terbaru per user)
- *
- * Seluruh log operasional/bisnis (CREATE_PENUGASAN, DELEGASI, LOGBOOK, KEPANITIAAN, dll.)
- * TIDAK AKAN disentuh.
- */
 const path = require("path");
 process.chdir(path.resolve(__dirname, ".."));
 const db = require("../config/database");

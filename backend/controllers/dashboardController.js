@@ -63,10 +63,6 @@ function buildInClause(ids) {
     };
 }
 
-/**
- * GET /api/dashboard?periode=YYYY-MM (atau startDate & endDate)
- * UC-03: Dashboard Monitoring Kinerja sesuai RBAC lingkup data
- */
 async function getDashboard(req, res) {
     const period = parseAndValidatePeriod({
         periode: req.query.periode,
@@ -86,9 +82,6 @@ async function getDashboard(req, res) {
             return res.json(cachedPayload);
         }
 
-        // ============================================================
-        // 1. SUPERADMIN: Ringkasan sistem + kepanitiaan + impor presensi + audit trail
-        // ============================================================
         if (actor.roleKey === "superadmin") {
             const auditWhere = [];
             const auditParams = [];
@@ -235,9 +228,6 @@ async function getDashboard(req, res) {
             return res.json(superadminPayload);
         }
 
-        // ============================================================
-        // 2. NON-SUPERADMIN: Dekan, Kepala Kantor, Kasi, Tendik, Dosen
-        // ============================================================
         const includeSelf = ["tendik", "dosen"].includes(actor.roleKey);
         const scopedEmployees = await getScopedEmployees(actor, { includeSelf });
         const employeeIds = scopedEmployees.map((e) => e.id_pengguna);
@@ -272,7 +262,6 @@ async function getDashboard(req, res) {
 
         const inEmployees = buildInClause(employeeIds);
 
-        // --- Query Penugasan, Logbook, Presensi (& Kepanitiaan khusus Dekan) secara paralel ---
         const taskWhere = [`pg.id_penerima IN ${inEmployees.clause}`];
         const taskParams = [...inEmployees.params];
         if (period.startDate && period.endDate) {
@@ -379,7 +368,6 @@ async function getDashboard(req, res) {
         const [logbooks] = parallelResults[1];
         const [presensiRows] = parallelResults[2];
 
-        // --- Hitung Ringkasan Penugasan ---
         const statusKeys = ["Ditugaskan", "Diterima", "Ditolak", "Dikerjakan", "Selesai", "Diverifikasi", "Dibatalkan"];
         const perStatusTugas = Object.fromEntries(statusKeys.map((k) => [k, 0]));
         const today = new Date();
@@ -408,7 +396,6 @@ async function getDashboard(req, res) {
             }
         }
 
-        // --- Hitung Ringkasan Logbook ---
         const perStatusLogbook = {
             Draft: 0,
             Diajukan: 0,
@@ -420,7 +407,6 @@ async function getDashboard(req, res) {
             perStatusLogbook[normalized] = (perStatusLogbook[normalized] || 0) + 1;
         }
 
-        // --- Hitung Ringkasan Presensi ---
         const totalSesi = presensiRows.length;
         const sesiSelesai = presensiRows.filter((p) => p.status_sesi === "CLOSED").length;
         const sesiTerbuka = presensiRows.filter((p) => p.status_sesi === "OPEN").length;
@@ -433,7 +419,6 @@ async function getDashboard(req, res) {
               )
             : 0;
 
-        // --- Distribusi kinerja per pegawai (untuk grafik & tabel mini) ---
         const distribusiPegawai = scopedEmployees.map((emp) => {
             const empTasks = tasks.filter((t) => Number(t.id_penerima) === emp.id_pengguna);
             const activeTasks = empTasks.filter((t) => ["Ditugaskan", "Diterima", "Dikerjakan"].includes(t.status));
@@ -462,7 +447,6 @@ async function getDashboard(req, res) {
             };
         });
 
-        // --- Tren bulanan (6 bulan terakhir dari data yang ada) ---
         const monthMap = new Map();
         for (const t of tasks) {
             const ym = toYearMonth(t.tgl_penugasan);
@@ -484,7 +468,6 @@ async function getDashboard(req, res) {
             .sort((a, b) => a.bulan.localeCompare(b.bulan))
             .slice(-6);
 
-        // --- Visualisasi Kepanitiaan khusus Dekan / Wakil Dekan (#40) ---
         let kepanitiaanSummary = null;
         let kepanitiaanDrilldown = [];
         if (actor.roleKey === "dekan") {
@@ -523,7 +506,6 @@ async function getDashboard(req, res) {
             };
         }
 
-        // --- Ringkasan Pekerjaan khusus Tendik (#81) ---
         let tendikWorkSummary = null;
         if (actor.roleKey === "tendik") {
             const nowYm = new Date().toISOString().slice(0, 7);

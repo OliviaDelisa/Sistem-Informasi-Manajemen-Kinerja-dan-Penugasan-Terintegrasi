@@ -216,7 +216,6 @@ async function createWithMembers({
     }
 }
 
-// Tahap 6 (#51) & Tahap 7D: Model Pengajuan Kepanitiaan oleh Dekan ke Kepala Kantor (dokumen opsional)
 async function createPengajuanSk({
     namaKepanitiaan = null,
     jenisDokumen = "SK",

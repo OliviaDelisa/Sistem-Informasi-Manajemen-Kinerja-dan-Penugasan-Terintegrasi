@@ -12,7 +12,6 @@ export default function Sidebar({ role, collapsed, setCollapsed, activeMenu, set
       } sticky top-0 overflow-y-auto overscroll-contain border-r border-emerald-950/50 flex flex-col justify-between shrink-0 transition-all duration-200 select-none shadow-[4px_0_24px_rgba(4,27,14,0.12)] text-white`}
     >
       <div>
-        {/* Brand Logo Header */}
         <div className={`px-3.5 py-4 border-b border-white/10 flex items-center ${collapsed ? 'justify-center' : 'gap-2.5'}`}>
           <div className="w-8.5 h-8.5 rounded-xl bg-white p-1.5 flex items-center justify-center shrink-0 shadow-sm">
             <img src={logoApp} alt="Logo SIM-KP" className="w-full h-full object-contain" />
@@ -34,7 +33,6 @@ export default function Sidebar({ role, collapsed, setCollapsed, activeMenu, set
           )}
         </div>
 
-        {/* Navigation */}
         <nav className="p-2.5 flex flex-col gap-0.5">
           {!collapsed && (
             <span className="px-2.5 pt-1 pb-1.5 text-[9.5px] font-bold tracking-[0.14em] text-emerald-200/45 uppercase">
@@ -65,7 +63,6 @@ export default function Sidebar({ role, collapsed, setCollapsed, activeMenu, set
         </nav>
       </div>
 
-      {/* Bottom Controls */}
       <div className="p-2.5 border-t border-white/10 flex flex-col gap-1">
         <button
           onClick={onLogout}

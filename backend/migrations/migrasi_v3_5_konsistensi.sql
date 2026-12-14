@@ -1,5 +1,3 @@
--- Konsistensi SIM-KP v3.5. Jalankan setelah migrasi_v3_4_jabatan_unit_tupoksi.sql.
--- Trigger yang sama juga dipasang otomatis oleh backend saat startup.
 USE kinerja_fti;
 
 DELIMITER $$
@@ -284,7 +282,6 @@ END$$
 
 DELIMITER ;
 
--- Audit ringan setelah trigger aktif.
 SELECT COUNT(*) AS akun_aktif_tanpa_unit_aktif
 FROM pengguna p JOIN unit_kerja u ON u.id_unit = p.id_unit
 WHERE p.status_akun = 'aktif' AND u.aktif = FALSE;

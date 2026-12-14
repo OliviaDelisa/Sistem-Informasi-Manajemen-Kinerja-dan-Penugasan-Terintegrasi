@@ -403,7 +403,6 @@ async function migrateLegacySchema(connection) {
         }
     }
 
-    // Tahap 7D: Fleksibilitas dokumen pengajuan kepanitiaan (file opsional, konsideran, jenis dokumen, alur Dekan -> Kepala Kantor)
     if (await tableExists(connection, "pengajuan_sk_kepanitiaan")) {
         if (!(await exists(connection, "pengajuan_sk_kepanitiaan", "nama_kepanitiaan"))) {
             await connection.query("ALTER TABLE pengajuan_sk_kepanitiaan ADD COLUMN nama_kepanitiaan VARCHAR(200) NULL AFTER id_pengajuan");
@@ -429,7 +428,6 @@ async function migrateLegacySchema(connection) {
         );
     }
 
-    // Tahap 7B: Kolom Prioritas, Konsideran, Mode Bypass Wadek, dan Pengingat Tenggat H-1
     if (await tableExists(connection, "pengguna")) {
         if (!(await exists(connection, "pengguna", "is_temporarily_inactive"))) {
             await connection.query("ALTER TABLE pengguna ADD COLUMN is_temporarily_inactive BOOLEAN NOT NULL DEFAULT FALSE AFTER status_akun");
@@ -450,9 +448,7 @@ async function migrateLegacySchema(connection) {
         }
     }
 
-    // Longgarkan FK komposit fk_logbook_penugasan agar alih tugas tengah jalan (ubah id_penerima) tidak terblokir logbook lama pelaksana A
     if (await tableExists(connection, "logbook")) {
-        // Tahap 7C: Kolom validasi logbook, penolakan fatal, dan progres harian
         if (!(await exists(connection, "logbook", "validation_status"))) {
             await connection.query("ALTER TABLE logbook ADD COLUMN validation_status VARCHAR(30) NOT NULL DEFAULT 'pending' AFTER hash_sha256");
         }
@@ -492,7 +488,6 @@ async function migrateLegacySchema(connection) {
         }
     }
 
-    // Optimasi Performa: Pastikan index komposit untuk penugasan, delegasi, riwayat, logbook, dan audit_trail terpasang
     const performanceIndexes = [
         { table: "penugasan", name: "idx_penugasan_pemberi_tgl", sql: "CREATE INDEX idx_penugasan_pemberi_tgl ON penugasan (id_pemberi, tgl_penugasan)" },
         { table: "penugasan", name: "idx_penugasan_pemberi_status_tgl", sql: "CREATE INDEX idx_penugasan_pemberi_status_tgl ON penugasan (id_pemberi, status, tgl_penugasan)" },

@@ -1,10 +1,8 @@
-/* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import NotificationModal from '../components/NotificationModal.jsx'
 
 const NotificationContext = createContext(null)
 
-// Jembatan global agar kode non-komponen (helper/service) juga bisa memicu pop-up.
 let externalNotify = null
 export function notify(options) {
   if (externalNotify) externalNotify(options)

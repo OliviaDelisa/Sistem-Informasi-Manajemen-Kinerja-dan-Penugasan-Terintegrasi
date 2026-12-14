@@ -9,7 +9,6 @@ const apiProxy = {
   },
 }
 
-// https://vite.dev/config/
 export default defineConfig({
   plugins: [tailwindcss(), react()],
   server: { proxy: apiProxy },

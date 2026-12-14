@@ -43,7 +43,6 @@ export default function ValidasiLogbookKepanitiaanPage({ user }) {
   const [error, setError] = useState('')
   const [uploadingId, setUploadingId] = useState(null)
 
-  // Modal detail & validasi Ketua Panitia
   const [selectedReview, setSelectedReview] = useState(null)
   const [detail, setDetail] = useState(null)
   const [saving, setSaving] = useState(false)
@@ -204,7 +203,6 @@ export default function ValidasiLogbookKepanitiaanPage({ user }) {
           </p>
         </div>
 
-        {/* Tab Switcher: Tab Validasi Anggota hanya muncul untuk Ketua Panitia (#73) */}
         <div className="inline-flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200/80 shadow-2xs self-start">
           <button
             type="button"
@@ -244,9 +242,6 @@ export default function ValidasiLogbookKepanitiaanPage({ user }) {
         </div>
       )}
 
-      {/* ================================================================ */}
-      {/* TAB 1: LOGBOOK KEPANITIAAN SAYA (PER KEPANITIAAN) (#73 & #78)     */}
-      {/* ================================================================ */}
       {activeTab === 'saya' && (
         loading ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -262,7 +257,6 @@ export default function ValidasiLogbookKepanitiaanPage({ user }) {
           </section>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Daftar Kepanitiaan (Kiri) */}
             <div className="lg:col-span-4 space-y-2.5">
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-1">
                 Daftar Kepanitiaan ({myData.committees.length})
@@ -307,7 +301,6 @@ export default function ValidasiLogbookKepanitiaanPage({ user }) {
               })}
             </div>
 
-            {/* Detail Kegiatan Kepanitiaan Terpilih (Kanan) (#78) */}
             <div className="lg:col-span-8 rounded-2xl border border-slate-200/80 bg-white shadow-2xs overflow-hidden">
               {selectedCommittee ? (
                 <>
@@ -373,7 +366,6 @@ export default function ValidasiLogbookKepanitiaanPage({ user }) {
                               <span className="text-slate-800">{item.hasil || 'Terlaksana (100%)'}</span>
                             </div>
 
-                            {/* Catatan Revisi dari Ketua Panitia jika ada */}
                             {item.status === 'perlu_revisi' && item.catatanRevisi && (
                               <div className="rounded-xl border border-rose-200 bg-rose-50/75 p-3 text-xs text-rose-900">
                                 <div className="font-bold text-rose-800">Catatan Revisi Ketua Panitia:</div>
@@ -391,7 +383,6 @@ export default function ValidasiLogbookKepanitiaanPage({ user }) {
                               </div>
                             )}
 
-                            {/* Bukti Pendukung & Unggah Menyusul (#73) */}
                             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                               <div className="text-xs">
                                 {evidenceUrl ? (
@@ -432,7 +423,6 @@ export default function ValidasiLogbookKepanitiaanPage({ user }) {
                               )}
                             </div>
 
-                            {/* Cap Approval di bagian BAWAH kegiatan (bukan overlay foto) (#73) */}
                             {item.status === 'divalidasi' && (
                               <div className="mt-2 pt-2.5 border-t border-emerald-100 flex items-center justify-between rounded-xl bg-emerald-50/70 border border-emerald-200/80 px-3.5 py-2.5 text-xs">
                                 <div>
@@ -463,9 +453,6 @@ export default function ValidasiLogbookKepanitiaanPage({ user }) {
         )
       )}
 
-      {/* ================================================================ */}
-      {/* TAB 2: VALIDASI ANGGOTA KHUSUS KETUA PANITIA (#73)               */}
-      {/* ================================================================ */}
       {activeTab === 'validasi' && myData.isKetuaOfAny && (
         <section className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
@@ -527,7 +514,6 @@ export default function ValidasiLogbookKepanitiaanPage({ user }) {
         </section>
       )}
 
-      {/* Modal Detail & Validasi / Revisi Ketua Panitia */}
       {selectedReview && (
         <div
           className="work-modal fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-6"
@@ -567,7 +553,6 @@ export default function ValidasiLogbookKepanitiaanPage({ user }) {
                 <TextBlock label="Judul & Uraian Tugas" value={`${detail.logbook.judul || ''}\n${detail.logbook.uraian || ''}`.trim()} />
                 <TextBlock label="Hasil / Realisasi" value={detail.logbook.hasil} />
 
-                {/* Bukti Pendukung (tanpa overlay cap) */}
                 <div>
                   <h3 className="mb-2 text-[11px] font-bold uppercase text-slate-500">Bukti Pendukung</h3>
                   {(detail.bukti || []).length ? (
@@ -594,7 +579,6 @@ export default function ValidasiLogbookKepanitiaanPage({ user }) {
                   )}
                 </div>
 
-                {/* Cap Approval di bawah kegiatan jika sudah tervalidasi */}
                 {detail.logbook.status === 'divalidasi' && (
                   <div className="rounded-xl border-2 border-[#0F5132]/35 bg-emerald-50/75 px-4 py-3 flex items-center justify-between">
                     <div>
@@ -614,7 +598,6 @@ export default function ValidasiLogbookKepanitiaanPage({ user }) {
                   </div>
                 )}
 
-                {/* Form Validasi / Revisi Ketua Panitia (format manual + tenggat #69) */}
                 {['diajukan', 'direview'].includes(detail.logbook.status) && (
                   <div className="pt-3 border-t border-slate-100 space-y-3">
                     {!showRevisionForm ? (

@@ -123,7 +123,6 @@ async function tambahAnggota(req, res) {
 
         await kepanitiaanModel.addMember({ idKepanitiaan, idPengguna: idAnggota, peran, idPengundang: admin.id_pengguna });
 
-        // Notifikasi email undangan kepanitiaan ke anggota baru (non-blocking, fail-safe)
         (async () => {
             const [[member]] = await db.execute("SELECT nama, username FROM pengguna WHERE id_pengguna = ? LIMIT 1", [idAnggota]);
             const [[k]] = await db.execute("SELECT nama_kegiatan, periode_mulai, periode_selesai FROM kepanitiaan WHERE id_kepanitiaan = ? LIMIT 1", [idKepanitiaan]);
@@ -178,7 +177,6 @@ async function berkas(req, res) {
 async function create(req, res) {
     let savedPath = null;
     try {
-        // Patch 7F: Pengelolaan/pembuatan kepanitiaan eksklusif Kepala Kantor (Superadmin read-only)
         const creator = await requireRole(req.body?.idPengguna || getRequestUserId(req), [ROLE_KEPALA_KANTOR]);
 
         const namaKegiatan = String(req.body?.namaKegiatan ?? "").trim();
@@ -187,7 +185,6 @@ async function create(req, res) {
         }
         const periodeMulai = parseDate(req.body?.periodeMulai ?? req.body?.start_date, "Periode mulai");
         const periodeSelesai = parseDate(req.body?.periodeSelesai ?? req.body?.end_date, "Periode selesai");
-        // FR-01 (#23): Tanggal mulai tidak boleh sebelum hari ini (WIB)
         if (periodeMulai < todayWibString()) {
             throw httpError(400, "Tanggal mulai kepanitiaan tidak boleh sebelum tanggal hari ini.");
         }
@@ -229,7 +226,6 @@ async function create(req, res) {
         if (anggota.filter((member) => member.peran === "Ketua").length !== 1) {
             throw httpError(400, "Kepanitiaan harus memiliki tepat satu Ketua.");
         }
-        // Ketua, Wakil Ketua, Sekretaris, dan Bendahara masing-masing maksimal 1 orang
         for (const peran of ["Wakil Ketua", "Sekretaris", "Bendahara"]) {
             if (anggota.filter((member) => member.peran === peran).length > 1) {
                 throw httpError(400, `Kepanitiaan maksimal memiliki satu ${peran}.`);
@@ -244,7 +240,6 @@ async function create(req, res) {
             throw httpError(400, "Ada anggota yang tidak aktif atau perannya tidak dapat menjadi anggota kepanitiaan.");
         }
 
-        // FR-03 (Tahap 7A): Validasi anti-bypass bahwa staf Tendik benar-benar bawahan Kasi terpilih
         for (const check of kasiChecks) {
             const [[row]] = await db.execute(
                 `SELECT p.id_pengguna FROM pengguna p
@@ -291,7 +286,6 @@ async function create(req, res) {
             idPembuat: creator.id_pengguna, berkas: berkasInfo, anggota, submissionId,
         });
 
-        // Notifikasi in-app ke Dekan (jika dari pengajuan) & seluruh anggota aktif (menghormati is_temporarily_inactive)
         (async () => {
             if (submissionId) {
                 const sub = await kepanitiaanModel.findPengajuanSkById(submissionId);
@@ -327,7 +321,6 @@ async function create(req, res) {
             }
         })().catch(() => {});
 
-        // Notifikasi email undangan ke seluruh anggota kepanitiaan secara berurutan (aman dari rate-limit Gmail)
         (async () => {
             const ids = anggota.map((a) => a.idPengguna);
             const placeholders = ids.map(() => "?").join(",");
@@ -379,7 +372,6 @@ async function sendPdfFile(res, info) {
             await fs.access(diskPath);
             return res.sendFile(diskPath);
         } catch {
-            // fallback ke berkas_data di database
         }
     }
     if (info.berkas_data) {
@@ -452,7 +444,6 @@ async function berkasSaya(req, res) {
     }
 }
 
-// FR-03 (#27): Blokir endpoint penolakan anggota kepanitiaan
 function tolakDiblokir(_req, res) {
     return res.status(400).json({
         success: false,
@@ -465,7 +456,6 @@ async function responSaya(req, res) {
         const user = await requireRole(req.body?.idPengguna, ROLE_ANGGOTA);
         const id = parseId(req.params.id);
         const status = String(req.body?.status ?? "");
-        // FR-03 (#27): Anggota kepanitiaan tidak dapat menolak penugasan berbasis SK
         if (status === "ditolak") {
             throw httpError(400, "Anggota kepanitiaan tidak dapat menolak penugasan kepanitiaan.");
         }
@@ -480,7 +470,6 @@ async function responSaya(req, res) {
         });
         if (!changed) throw httpError(409, "Anda sudah merespons penugasan ini.");
 
-        // Notifikasi email respons anggota ke pembuat kepanitiaan (non-blocking, fail-safe)
         (async () => {
             const [[row]] = await db.execute(
                 `SELECT k.nama_kegiatan, p.nama AS nama_pembuat, p.username AS email_pembuat
@@ -547,7 +536,6 @@ async function buatTugas(req, res) {
         if (saya.peran !== "Ketua") throw httpError(403, "Hanya Ketua kepanitiaan yang dapat memberi tugas.");
 
         const idPenerima = parseId(req.body?.idPenerima, "Penerima tugas");
-        // FR-05 (#72): Dukung array multi-poin tugas (rincianTugas / task_items) sekaligus tetap isi deskripsi untuk kompatibilitas
         const rawItems = Array.isArray(req.body?.rincianTugas)
             ? req.body.rincianTugas
             : Array.isArray(req.body?.task_items)
@@ -601,7 +589,6 @@ async function buatTugas(req, res) {
             tenggat,
         });
 
-        // Notifikasi email tugas kepanitiaan baru ke anggota penerima (non-blocking, fail-safe)
         (async () => {
             const [[target]] = await db.execute("SELECT nama, username FROM pengguna WHERE id_pengguna = ? LIMIT 1", [idPenerima]);
             const [[k]] = await db.execute("SELECT nama_kegiatan FROM kepanitiaan WHERE id_kepanitiaan = ? LIMIT 1", [id]);
@@ -666,7 +653,6 @@ async function updateProgresTugas(req, res) {
             bukti,
         });
 
-        // Notifikasi email tugas kepanitiaan selesai ke pemberi tugas / Ketua (non-blocking, fail-safe)
         if (hasil.status === "Selesai" && tugas.idPemberi) {
             (async () => {
                 const [[giver]] = await db.execute("SELECT nama, username FROM pengguna WHERE id_pengguna = ? LIMIT 1", [tugas.idPemberi]);
@@ -721,10 +707,6 @@ async function selesaikan(req, res) {
     }
 }
 
-// =============================================================================
-// TAHAP 6 (#51, #24, #25): Pengajuan SK Dekan -> Superadmin & OCR Gemini API
-// =============================================================================
-
 async function buatPengajuanSk(req, res) {
     try {
         const user = await requireRole(getRequestUserId(req), [ROLE_DEKAN]);
@@ -776,7 +758,6 @@ async function buatPengajuanSk(req, res) {
             submittedBy: user.id_pengguna,
         });
 
-        // FR-02 (Tahap 7D): Notifikasi permintaan kepanitiaan ke Kepala Kantor (hormati is_temporarily_inactive)
         (async () => {
             const [kaRows] = await db.execute(
                 `SELECT p.id_pengguna
@@ -870,7 +851,6 @@ async function filePengajuanSk(req, res) {
 async function ocrSk(req, res) {
     let tempUploadPath = req.file?.path || null;
     try {
-        // Patch 7F: Scan OCR SK eksklusif untuk Kepala Kantor (Superadmin read-only)
         await requireRole(getRequestUserId(req), [ROLE_KEPALA_KANTOR]);
 
         let fileBuffer = null;
@@ -989,7 +969,6 @@ async function ubahPengajuanSk(req, res) {
 
         await kepanitiaanModel.updatePengajuanSk(id, newFilePayload);
 
-        // Hapus file SK lama jika diganti dengan file baru
         if (req.file && existing.skFilePath) {
             const oldDiskPath = path.resolve(uploadRoot, existing.skFilePath);
             await fs.unlink(oldDiskPath).catch(() => {});

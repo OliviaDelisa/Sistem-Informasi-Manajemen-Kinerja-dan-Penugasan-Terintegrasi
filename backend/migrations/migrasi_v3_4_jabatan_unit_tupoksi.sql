@@ -1,6 +1,3 @@
--- Migrasi struktur organisasi SIM-KP v3.4.
--- Buat backup database sebelum menjalankan. Target: database kinerja_fti.
--- Skrip ini ditujukan untuk dijalankan satu kali pada skema v3 lama.
 USE kinerja_fti;
 
 SET @ddl = IF(
@@ -54,7 +51,6 @@ CREATE TABLE IF NOT EXISTS jabatan_atasan (
   CONSTRAINT ck_jabatan_bukan_atasan_diri CHECK (id_jabatan <> id_jabatan_atasan)
 ) ENGINE=InnoDB;
 
--- Jika hierarki pernah disimpan langsung pada jabatan, pindahkan ke tabel relasi.
 SET @has_old_parent = (
   SELECT COUNT(*) FROM information_schema.COLUMNS
   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'jabatan'
@@ -83,7 +79,6 @@ PREPARE stmt FROM @ddl;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- Gabungkan jabatan lintas unit dengan nama sama sebelum menghapus relasi lama.
 CREATE TEMPORARY TABLE _jabatan_merge AS
 SELECT id_jabatan AS id_lama,
        MIN(id_jabatan) OVER (PARTITION BY LOWER(nama_jabatan)) AS id_baru
@@ -120,7 +115,6 @@ WHERE m.id_lama <> m.id_baru;
 
 DROP TEMPORARY TABLE _jabatan_merge;
 
--- Lepaskan jabatan dari unit; unit penugasan disimpan pada akun pengguna.
 SET @fk_jabatan_unit = (
   SELECT CONSTRAINT_NAME
   FROM information_schema.KEY_COLUMN_USAGE
@@ -175,7 +169,6 @@ CREATE TABLE IF NOT EXISTS jabatan_atasan (
   CONSTRAINT ck_jabatan_bukan_atasan_diri CHECK (id_jabatan <> id_jabatan_atasan)
 ) ENGINE=InnoDB;
 
--- Pindahkan aturan atasan lama bila pernah ditambahkan langsung di tabel jabatan.
 SET @has_old_parent = (
   SELECT COUNT(*) FROM information_schema.COLUMNS
   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'jabatan'
@@ -206,7 +199,6 @@ PREPARE stmt FROM @ddl;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- Bentuk unit awal; unit lama dan akun yang sudah ada tetap dipertahankan.
 UPDATE unit_kerja
 SET nama_unit = 'Fakultas Teknologi Informasi'
 WHERE nama_unit = 'Dekanat FTI'
@@ -245,7 +237,6 @@ WHERE nama_unit IN (
   'Departemen Informatika'
 );
 
--- Bersihkan tiga nama jabatan lama sambil mempertahankan akun dan tupoksinya.
 INSERT IGNORE INTO jabatan (nama_jabatan, untuk_jenis, aktif)
 VALUES
   ('Dekan', 'dosen', TRUE),
@@ -411,7 +402,6 @@ WHERE LOWER(j.nama_jabatan) NOT IN (
 )
 AND NOT EXISTS (SELECT 1 FROM pengguna p WHERE p.id_jabatan = j.id_jabatan AND p.status_akun = 'aktif');
 
--- Periksa data sebelum menjalankan migrasi_v3_5_konsistensi.sql.
 SELECT id_unit, nama_unit, id_induk, aktif FROM unit_kerja ORDER BY id_induk, nama_unit;
 SELECT id_jabatan, nama_jabatan, untuk_jenis, aktif FROM jabatan ORDER BY nama_jabatan;
 SELECT id_jabatan, id_jabatan_atasan, wajib_unit_sama FROM jabatan_atasan ORDER BY id_jabatan;

@@ -16,11 +16,6 @@ function safeParseJson(val) {
     }
 }
 
-/**
- * GET /api/audit?periode=...&startDate=...&endDate=...&id_pengguna=...&jenis_aktivitas=...&search=...
- * UC-25: Khusus Superadmin — jurnal Audit Trail bersifat Read-Only.
- * Tahap 8: Deferred join, range waktu ramah index, serta cache TTL (list 5s, count 15s, filterOptions 30s).
- */
 async function listAuditTrail(req, res) {
     const period = parseAndValidatePeriod({
         periode: req.query.periode,
@@ -190,10 +185,6 @@ async function listAuditTrail(req, res) {
     }
 }
 
-/**
- * GET /api/audit/:idAktivitas
- * Detail satu entri Audit Trail termasuk perbandingan JSON data_sebelum & data_sesudah.
- */
 async function getAuditDetail(req, res) {
     const idAktivitas = Number(req.params.idAktivitas);
     if (!Number.isInteger(idAktivitas) || idAktivitas <= 0) {
@@ -231,9 +222,6 @@ async function getAuditDetail(req, res) {
     }
 }
 
-/**
- * Proteksi Immutable: Menolak eksplisit PUT, PATCH, dan DELETE pada /api/audit/*.
- */
 function rejectImmutableMutation(req, res) {
     res.setHeader("Allow", "GET");
     return res.status(405).json({

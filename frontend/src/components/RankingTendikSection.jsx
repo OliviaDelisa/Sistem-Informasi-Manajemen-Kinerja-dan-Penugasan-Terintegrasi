@@ -98,7 +98,6 @@ export default function RankingTendikSection({ user }) {
 
   return (
     <div className="space-y-5">
-      {/* 4 Kartu Ringkasan */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="bg-gradient-to-br from-amber-50 to-white rounded-2xl border border-amber-200/80 p-4 shadow-2xs">
           <div className="flex items-center justify-between gap-2">
@@ -156,7 +155,6 @@ export default function RankingTendikSection({ user }) {
         </div>
       </div>
 
-      {/* Filter & Urutkan Bar */}
       <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs flex flex-wrap items-end gap-3">
         <div className="flex flex-col gap-1 min-w-[240px]">
           <label className="text-[11px] font-semibold text-slate-500">Urutkan Berdasarkan</label>
@@ -244,7 +242,6 @@ export default function RankingTendikSection({ user }) {
         </div>
       )}
 
-      {/* Tabel Daftar & Urutan Tendik */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
           <div>

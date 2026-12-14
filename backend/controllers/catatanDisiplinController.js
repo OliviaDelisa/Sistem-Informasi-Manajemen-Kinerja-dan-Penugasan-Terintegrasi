@@ -8,7 +8,6 @@ function isDekanOrWadek(user) {
     return Boolean(def && ALLOWED_CODES.has(def.code));
 }
 
-// Middleware otorisasi ketat: HANYA Dekan, Wakil Dekan I, dan Wakil Dekan II
 function authorizeDekanWadek(req, res, next) {
     if (!req.user) {
         return res.status(401).json({ message: "Autentikasi diperlukan." });
@@ -49,12 +48,6 @@ function getTodayStr() {
     }).format(new Date());
 }
 
-/**
- * Menentukan daftar ID pegawai yang termasuk dalam cakupan hierarki viewer:
- * - Dekan (Level 1): seluruh pegawai di bawahnya (Level 2..5 + Dosen)
- * - Wakil Dekan I & II (Level 2): seluruh bawahan langsung via id_atasan (rekursif)
- *   serta garis koordinasi operasional Level 3 (Kepala Kantor), Level 4 (Kasi), Level 5 (Staff/Tendik).
- */
 async function getSubordinateUserIds(connection, viewer) {
     const [allUsers] = await connection.execute(
         `SELECT p.id_pengguna, p.id_atasan, p.nama, j.nama_jabatan, r.nama_role, u.nama_unit
@@ -78,8 +71,6 @@ async function getSubordinateUserIds(connection, viewer) {
         return allowedIds;
     }
 
-    // Level 2 (Wakil Dekan I / II):
-    // 1. Telusuri seluruh descendant langsung berdasarkan id_atasan (BFS)
     const childrenBySupervisor = new Map();
     for (const u of allUsers) {
         if (u.id_atasan) {
@@ -99,7 +90,6 @@ async function getSubordinateUserIds(connection, viewer) {
         }
     }
 
-    // 2. Tambahkan garis koordinasi operasional FTI di bawah Wadek (Level 3 Kepala Kantor, Level 4 Kasi, Level 5 Staff/Tendik)
     for (const u of allUsers) {
         const uid = Number(u.id_pengguna);
         if (uid === viewerId || u.nama_role === "Superadmin") continue;
@@ -112,12 +102,6 @@ async function getSubordinateUserIds(connection, viewer) {
     return allowedIds;
 }
 
-/**
- * Mengagregasi seluruh Catatan Disiplin (otomatis & read-only) dari:
- * 1. tugas_lewat_tenggat: tugas aktif (belum Selesai & bukan Dibatalkan/Ditolak) dengan tenggat < hari ini
- * 2. tugas_selesai_terlambat: tugas Selesai dengan tgl_selesai > tenggat
- * 3. presensi_terlambat: data presensi dengan jam_mulai melewati pukul 08:00 pada tgl_sesi (jika ada)
- */
 async function collectDisciplineRecords(connection, viewer) {
     const allowedUserIds = await getSubordinateUserIds(connection, viewer);
     if (allowedUserIds.size === 0) return [];
@@ -125,7 +109,6 @@ async function collectDisciplineRecords(connection, viewer) {
     const todayStr = getTodayStr();
     const records = [];
 
-    // 1 & 2. Ambil seluruh penugasan untuk menentukan pelaksana terakhir (leaf task pada rantai delegasi)
     const [tasks] = await connection.execute(
         `SELECT pg.id_penugasan, pg.id_pemberi, pg.id_penerima, pg.id_penugasan_asal,
                 pg.deskripsi, pg.prioritas, pg.tenggat, pg.status, pg.persen_progres,
@@ -146,8 +129,6 @@ async function collectDisciplineRecords(connection, viewer) {
          WHERE pg.tenggat IS NOT NULL`
     );
 
-    // Identifikasi tugas induk yang memiliki anak delegasi aktif (non-batal, non-tolak)
-    // Agar keterlambatan rantai delegasi hanya dicatat sekali pada pelaksana terakhir (leaf)
     const parentsWithActiveChild = new Set();
     for (const t of tasks) {
         if (t.id_penugasan_asal && !["Dibatalkan", "Ditolak"].includes(t.status)) {
@@ -162,7 +143,6 @@ async function collectDisciplineRecords(connection, viewer) {
         const tenggatStr = toDateOnlyStr(t.tenggat);
         if (!tenggatStr) continue;
 
-        // A. Tugas Lewat Tenggat (belum selesai & bukan dibatalkan/ditolak, tenggat < hari ini)
         if (!["Selesai", "Dibatalkan", "Ditolak"].includes(t.status)) {
             const lateDays = diffDays(todayStr, tenggatStr);
             if (lateDays > 0) {
@@ -199,7 +179,6 @@ async function collectDisciplineRecords(connection, viewer) {
             }
         }
 
-        // B. Tugas Selesai Terlambat (status Selesai & tgl_selesai > tenggat)
         if (t.status === "Selesai" && t.tgl_selesai) {
             const selesaiStr = toDateOnlyStr(t.tgl_selesai);
             const lateDays = diffDays(selesaiStr, tenggatStr);
@@ -239,7 +218,6 @@ async function collectDisciplineRecords(connection, viewer) {
         }
     }
 
-    // 3. Keterlambatan Presensi (opsional & fault-tolerant jika tabel presensi kosong/belum terisi)
     try {
         const [presensiRows] = await connection.execute(
             `SELECT pr.id_presensi, pr.id_pengguna, pr.tgl_sesi, pr.nama_pegawai, pr.unit,
@@ -297,11 +275,9 @@ async function collectDisciplineRecords(connection, viewer) {
             });
         }
     } catch (presensiErr) {
-        // Jangan gagalkan endpoint jika tabel/kolom presensi belum tersedia
         console.warn("Info presensi tidak dapat dimuat untuk catatan disiplin:", presensiErr.message);
     }
 
-    // 4. Pelanggaran Logbook Kesalahan Fatal (FR-04 Tahap 7C — otomatis dari validasi logbook)
     try {
         const [fatalRows] = await connection.execute(
             `SELECT d.id, d.user_id, d.source_type, d.source_id, d.category, d.description,
@@ -356,7 +332,6 @@ async function collectDisciplineRecords(connection, viewer) {
         console.warn("Info discipline_records tidak dapat dimuat:", fatalErr.message);
     }
 
-    // Urutkan dari yang paling terbaru
     records.sort((a, b) => {
         const cmp = (b.tanggal || "").localeCompare(a.tanggal || "");
         if (cmp !== 0) return cmp;
@@ -397,14 +372,12 @@ function applyFilters(records, query = {}) {
     });
 }
 
-// GET /api/catatan-disiplin (Pure Read-Only untuk Dekan & Wakil Dekan)
 async function listCatatanDisiplin(req, res) {
     const connection = await db.getConnection();
     try {
         const allRecords = await collectDisciplineRecords(connection, req.user);
         const filtered = applyFilters(allRecords, req.query);
 
-        // Daftar unik jabatan/role untuk mengisi dropdown filter di frontend
         const availableRoles = Array.from(
             new Set(allRecords.map((r) => r.nama_jabatan).filter(Boolean))
         ).sort();
@@ -423,7 +396,6 @@ async function listCatatanDisiplin(req, res) {
     }
 }
 
-// GET /api/catatan-disiplin/summary (Ringkasan Kartu KPI Read-Only)
 async function getCatatanDisiplinSummary(req, res) {
     const connection = await db.getConnection();
     try {

@@ -13,11 +13,9 @@ function blockManualMutation(_req, res) {
     });
 }
 
-// Tahap 4 (#74): Catatan Disiplin Pegawai — Pure Read-Only (GET only) khusus Dekan & Wakil Dekan
 router.get("/catatan-disiplin/summary", authenticate, authorizeDekanWadek, getCatatanDisiplinSummary);
 router.get("/catatan-disiplin", authenticate, authorizeDekanWadek, listCatatanDisiplin);
 
-// Blokir seluruh request mutasi manual (POST/PUT/PATCH/DELETE)
 router.post("/catatan-disiplin", authenticate, blockManualMutation);
 router.put("/catatan-disiplin", authenticate, blockManualMutation);
 router.put("/catatan-disiplin/:id", authenticate, blockManualMutation);

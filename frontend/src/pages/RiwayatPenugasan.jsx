@@ -19,7 +19,6 @@ function formatTanggalId(val) {
 function formatDateTimeId(val) {
   if (!val) return '-';
   const raw = String(val).trim();
-  // Jika string ISO UTC (mengandung 'Z' atau offset zona waktu) atau Date object, konversi akurat ke WIB (Asia/Jakarta)
   if (val instanceof Date || /Z$|[+-]\d{2}:?\d{2}$/.test(raw)) {
     const parsed = val instanceof Date ? val : new Date(raw);
     if (!Number.isNaN(parsed.getTime())) {
@@ -42,7 +41,6 @@ function formatDateTimeId(val) {
   return timePart ? `${formatTanggalId(datePart)}, ${timePart.slice(0, 5)} WIB` : formatTanggalId(datePart);
 }
 
-// FR-06 (#49): Warna & cetak tebal status konsisten untuk tabel dan lini masa
 function getStatusStyle(status) {
   switch (status) {
     case 'Ditugaskan':
@@ -171,7 +169,6 @@ export default function RiwayatPenugasan({ user, initialSelectedId = null, onCle
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Summary Card */}
             <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-2xs flex flex-col gap-4 self-start">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-800">
@@ -296,7 +293,6 @@ export default function RiwayatPenugasan({ user, initialSelectedId = null, onCle
               )}
             </div>
 
-            {/* Right Column: Rincian Aktivitas Progress + Vertical Timeline (#42, #47, #49) */}
             <div className="lg:col-span-2 flex flex-col gap-6">
               {progressUpdates.length > 0 && (
                 <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-2xs">
@@ -350,14 +346,12 @@ export default function RiwayatPenugasan({ user, initialSelectedId = null, onCle
                             {node.nama_pengguna}{' '}
                             <span className="text-slate-500 font-normal">({node.nama_jabatan})</span>
                           </span>
-                          {/* FR-06 (#47): Tanggal & waktu tebal kontras tinggi */}
                           <span className="text-xs font-bold text-slate-800">
                             {formatDateTimeId(node.waktu_perubahan)}
                           </span>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 text-xs">
-                          {/* FR-06 (#49): Badge status berwarna dan cetak tebal */}
                           <span
                             className={`px-2.5 py-0.5 rounded-md border text-xs font-bold ${getStatusStyle(
                               node.status_baru
@@ -402,7 +396,6 @@ export default function RiwayatPenugasan({ user, initialSelectedId = null, onCle
         </h1>
       </div>
 
-      {/* FR-05 (#48): Filter Dropdown Status & Pencarian */}
       <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-2xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <label htmlFor="riwayat-status-filter" className="text-xs font-bold text-slate-600 whitespace-nowrap">
@@ -431,7 +424,6 @@ export default function RiwayatPenugasan({ user, initialSelectedId = null, onCle
         />
       </div>
 
-      {/* FR-05 (#46): Format Tabel Terstruktur untuk Riwayat Penugasan */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
         <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Daftar riwayat penugasan">
           <table className="w-full text-left border-collapse max-sm:min-w-[600px]">

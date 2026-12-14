@@ -114,7 +114,6 @@ export default function PenugasanHeader({
   return (
     <>
       <header className="max-md:min-h-14 md:h-14 px-2.5 sm:px-5 md:px-7 flex justify-between items-center max-md:gap-2 bg-white/85 backdrop-blur-xl sticky top-0 z-20 border-b border-slate-200/70">
-        {/* Breadcrumb */}
         <div className="flex items-center gap-2 text-xs min-w-0">
           {onOpenMenu && (
             <button
@@ -135,7 +134,6 @@ export default function PenugasanHeader({
           </span>
         </div>
 
-        {/* Notification Bell + Interactive User Profile Pill & Logout */}
         <div className="flex max-md:shrink-0 items-center gap-1 sm:gap-2.5">
           <div className="sm:relative">
             <button

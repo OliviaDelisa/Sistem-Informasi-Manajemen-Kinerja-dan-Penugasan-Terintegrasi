@@ -99,7 +99,6 @@ export default function ProfilePasswordModal({ user, userName, userRole, userEma
       >
         <span className="absolute inset-x-0 top-0 h-1 bg-[#0F5132]" aria-hidden="true" />
 
-        {/* Header */}
         <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-slate-100">
           <h2 id="profile-modal-title" className="text-[15.5px] font-bold text-slate-900">
             Profil &amp; Ganti Password
@@ -117,7 +116,6 @@ export default function ProfilePasswordModal({ user, userName, userRole, userEma
           </button>
         </div>
 
-        {/* Profile Summary */}
         <div className="px-6 pt-4 pb-4 bg-emerald-50/45 border-b border-emerald-100/80">
           <div className="flex items-center gap-3.5">
             <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#115e36] to-[#072a16] text-white text-sm font-bold flex items-center justify-center shrink-0 shadow-sm">
@@ -140,7 +138,6 @@ export default function ProfilePasswordModal({ user, userName, userRole, userEma
           </div>
         </div>
 
-        {/* Change Password Form */}
         <form onSubmit={handleSubmit} className="px-6 py-5 space-y-3">
           <div>
             <h3 className="text-[12.5px] font-bold text-slate-800">Ganti Password Mandiri</h3>

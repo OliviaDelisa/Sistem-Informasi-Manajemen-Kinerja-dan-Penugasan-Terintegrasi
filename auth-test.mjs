@@ -48,7 +48,6 @@ function requestHttp({ method, urlPath, headers = {}, body = null }) {
                     try {
                         json = JSON.parse(raw);
                     } catch {
-                        // non-JSON response
                     }
                     resolve({ status: res.statusCode || 0, ms, raw, json });
                 });
@@ -151,7 +150,6 @@ async function main() {
         timeStyle: "medium",
     }).format(new Date());
 
-    // Ambil akun uji aktif per role dari DB (tanpa mengubah akun asli)
     const [activeUsers] = await db.execute(
         `SELECT p.id_pengguna, p.nama, p.username, p.id_unit, p.id_jabatan, p.id_role, r.nama_role, j.nama_jabatan
          FROM pengguna p
@@ -169,11 +167,9 @@ async function main() {
         throw new Error("Akun referensi aktif (Superadmin, Dekan, Tendik) tidak lengkap di database.");
     }
 
-    // Ambil 1 ID logbook valid untuk uji AUTH-15 (fallback ke 1 jika kosong)
     const [[sampleLogbook]] = await db.execute("SELECT id_logbook FROM logbook ORDER BY id_logbook ASC LIMIT 1");
     const testLogbookId = sampleLogbook?.id_logbook || 1;
 
-    // Buat akun sementara khusus untuk uji AUTH-01..03 agar tidak mengubah password/gagal_login akun asli
     const tempEmail = "auth.test.runner@fti.unand.ac.id";
     const tempPass = `AuthTest_${crypto.randomBytes(6).toString("hex")}!`;
     const tempHash = await bcrypt.hash(tempPass, 10);
@@ -211,7 +207,6 @@ async function main() {
             tempUserId = ins.insertId;
         }
 
-        // 1. Valid Authentication & Token Hygiene
         const r01 = await requestHttp({
             method: "POST",
             urlPath: "/api/auth/login",
@@ -258,7 +253,6 @@ async function main() {
             r02.json?.message || "OK"
         );
 
-        // 2. Negative Login & Input Security
         const r03 = await requestHttp({
             method: "POST",
             urlPath: "/api/auth/login",
@@ -329,7 +323,6 @@ async function main() {
             "Ditolak aman oleh parameterized query MySQL."
         );
 
-        // 3. JWT / Header Validation & Tampering Protection
         const r07a = await requestHttp({ method: "GET", urlPath: "/api/penugasan" });
         const r07b = await requestHttp({ method: "GET", urlPath: "/api/audit" });
         record(
@@ -410,7 +403,6 @@ async function main() {
             r11.json?.message || ""
         );
 
-        // 4. Role-Based Access Control (RBAC) Boundary
         const r12 = await requestHttp({
             method: "GET",
             urlPath: "/api/catatan-disiplin",

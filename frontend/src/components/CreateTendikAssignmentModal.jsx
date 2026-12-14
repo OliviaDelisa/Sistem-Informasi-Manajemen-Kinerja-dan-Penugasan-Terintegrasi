@@ -72,7 +72,6 @@ export default function CreateTendikAssignmentModal({ isOpen, onClose, onCreated
   return (
     <div className="work-modal fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4 overflow-y-auto">
       <div className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl border border-gray-100 overflow-hidden my-auto">
-        {/* Modal Header */}
         <div className="px-6 py-5 border-b border-gray-100 flex items-center justify-between bg-white">
           <div className="flex items-center gap-3.5">
             <div className="w-11 h-11 rounded-xl bg-[#C0FFD2] text-[#004F28] flex items-center justify-center shrink-0 shadow-2xs">
@@ -105,9 +104,7 @@ export default function CreateTendikAssignmentModal({ isOpen, onClose, onCreated
           </button>
         </div>
 
-        {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-6 flex flex-col gap-4 max-h-[80vh] overflow-y-auto">
-          {/* Judul Penugasan */}
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-[#0B1C30]">
@@ -126,7 +123,6 @@ export default function CreateTendikAssignmentModal({ isOpen, onClose, onCreated
             />
           </div>
 
-          {/* Row 2: Terkait Penugasan Atasan & Penerima Tugas (Tendik Seksi) */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="flex flex-col gap-1.5">
               <label className="text-xs font-bold text-[#0B1C30]">
@@ -174,7 +170,6 @@ export default function CreateTendikAssignmentModal({ isOpen, onClose, onCreated
             </div>
           </div>
 
-          {/* Row 3: Kategori, Prioritas, Tenggat Waktu */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
             <div className="flex flex-col gap-1.5">
               <label className="text-xs font-bold text-[#0B1C30]">Kategori Penugasan</label>
@@ -218,7 +213,6 @@ export default function CreateTendikAssignmentModal({ isOpen, onClose, onCreated
             </div>
           </div>
 
-          {/* Target Luaran / Output */}
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-bold text-[#0B1C30]">
               Target Output / Bukti Luaran Kerja <span className="text-[#BA1A1A]">*</span>
@@ -233,7 +227,6 @@ export default function CreateTendikAssignmentModal({ isOpen, onClose, onCreated
             />
           </div>
 
-          {/* Instruksi Kerja Teknis */}
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-bold text-[#0B1C30]">
               Instruksi Kerja & Rincian Penugasan <span className="text-[#BA1A1A]">*</span>
@@ -248,7 +241,6 @@ export default function CreateTendikAssignmentModal({ isOpen, onClose, onCreated
             />
           </div>
 
-          {/* Lampiran */}
           <div className="p-3 rounded-xl bg-[#F8F9FF] border border-dashed border-[#BDCABA] flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <span className="px-2 py-1 rounded bg-[#E5F3E8] text-[#004F28] text-[10px] font-bold">
@@ -270,7 +262,6 @@ export default function CreateTendikAssignmentModal({ isOpen, onClose, onCreated
             </label>
           </div>
 
-          {/* Footer Actions */}
           <div className="pt-3 border-t border-gray-100 flex items-center justify-end gap-2.5">
             <button
               type="button"

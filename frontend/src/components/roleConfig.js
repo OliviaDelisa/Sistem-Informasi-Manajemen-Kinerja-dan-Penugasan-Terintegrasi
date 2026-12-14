@@ -1,14 +1,3 @@
-/**
- * Single Source of Truth (SSOT) Konfigurasi Role & Hierarki Delegasi Ketat (Strict 1-Level Down)
- * Sinkron dengan backend/config/rbacConfig.js
- *
- * Level 1: Dekan -> Wakil Dekan I, Wakil Dekan II
- * Level 2: Wakil Dekan I & II -> Kepala Kantor
- * Level 3: Kepala Kantor -> Kasi Administrasi & Umum, Kasi Keuangan & Aset
- * Level 4: Kasi -> Staff / Tendik di seksinya
- * Level 5: Staff / Tendik -> Pelaksana akhir
- */
-
 const KEPALA_KANTOR_POSITIONS = Object.freeze([
   'Kepala Kantor Sekretariat',
   'Kepala Kantor',

@@ -1,8 +1,5 @@
 import React, { useState } from 'react';
 
-/**
- * FR-04 (Tahap 7C): Modal Penolakan Logbook (Biasa vs Kesalahan Fatal -> Otomatis Masuk Catatan Disiplin #74)
- */
 export default function LogbookFatalRejectModal({
   isOpen,
   onClose,

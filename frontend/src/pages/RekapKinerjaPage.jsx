@@ -169,7 +169,6 @@ export default function RekapKinerjaPage({ user }) {
 
   return (
     <div data-work-page className="p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col gap-6">
-      {/* Clean Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
@@ -193,7 +192,6 @@ export default function RekapKinerjaPage({ user }) {
         </button>
       </div>
 
-      {/* Tab Switcher Tahap 7E (Khusus Atasan & Superadmin) */}
       {canViewRanking && (
         <div className="inline-flex items-center gap-1 p-1 rounded-2xl bg-slate-100 border border-slate-200/80">
           <button
@@ -225,7 +223,6 @@ export default function RekapKinerjaPage({ user }) {
         <RankingTendikSection user={user} />
       ) : (
       <>
-      {/* Filter Bar */}
       <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs flex flex-wrap items-end gap-3">
         <div className="flex flex-col gap-1">
           <label className="text-[11px] font-semibold text-slate-500">Periode</label>
@@ -333,7 +330,6 @@ export default function RekapKinerjaPage({ user }) {
         </div>
       )}
 
-      {/* Summary Strip */}
       {ringkasan && !loading && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs">
@@ -351,7 +347,6 @@ export default function RekapKinerjaPage({ user }) {
         </div>
       )}
 
-      {/* Main Rekap Table */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
         {loading ? (
           <div className="p-10 text-center text-xs text-slate-400">Memuat rekap kinerja...</div>
@@ -449,7 +444,6 @@ export default function RekapKinerjaPage({ user }) {
         )}
       </div>
 
-      {/* Drill-down Detail Modal */}
       {reportOpen && <UnduhLaporanDialog user={user} onClose={() => setReportOpen(false)} />}
 
       {detailData && (

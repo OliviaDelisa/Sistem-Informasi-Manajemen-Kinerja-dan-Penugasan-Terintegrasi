@@ -62,7 +62,6 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
   const [rejectItem, setRejectItem] = useState(null);
   const [progressItem, setProgressItem] = useState(null);
 
-  // Strict 1-Level Down RBAC: Level 4 (Staff/Tendik) tidak memiliki hak akses pembuatan tugas atau delegasi
   const canDelegate = canUserDelegate(user);
   const allowedSubordinates = useMemo(
     () => (user ? filterAllowedTargets(user, subordinates) : subordinates),
@@ -191,7 +190,6 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
         </div>
       </div>
 
-      {/* Panel Peringatan Notifikasi Penolakan Tugas dari Bawahan (1-Level Up) */}
       {rejectionNotifications.length > 0 && (
         <div className="flex flex-col gap-2.5">
           {rejectionNotifications.map((n) => {
@@ -245,7 +243,6 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
         </div>
       )}
 
-      {/* 3 KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs">
           <span className="text-xs font-semibold text-slate-500">Total Tugas Masuk</span>
@@ -263,7 +260,6 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
         </div>
       </div>
 
-      {/* Filter & Search */}
       <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-2xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
           {['Semua', 'Ditugaskan', 'Diterima', 'Dikerjakan', 'Selesai', 'Ditolak'].map((st) => (
@@ -291,7 +287,6 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
         />
       </div>
 
-      {/* Table */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
         <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Daftar penugasan masuk">
           <table className="w-full text-left border-collapse max-sm:min-w-[600px]">
@@ -408,7 +403,6 @@ export default function PenugasanMasuk({ user, onOpenRiwayatDetail }) {
                       </td>
 
                       <td className="py-4 px-5 text-right whitespace-nowrap">
-                        {/* FR-01 (#85): Saat status Ditugaskan, hanya tampilkan tombol Terima dan Tolak (Delegasikan disembunyikan hingga diterima) */}
                         {t.status === 'Ditugaskan' && (
                           <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                             <button

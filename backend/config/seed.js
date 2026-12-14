@@ -153,7 +153,6 @@ async function migrateLegacyPositions(connection) {
 }
 
 async function seedHierarchy(connection) {
-    // Putuskan dulu id_atasan skip-level Kasi -> Dekan/Wadek agar trigger trg_jabatan_atasan_bd tidak menolak penghapusan aturan
     await connection.execute(
         `UPDATE pengguna child
          INNER JOIN jabatan jc ON jc.id_jabatan = child.id_jabatan
@@ -164,7 +163,6 @@ async function seedHierarchy(connection) {
            AND jp.nama_jabatan IN ('Dekan', 'Wakil Dekan I', 'Wakil Dekan II')`
     );
 
-    // Hapus relasi skip-level lama (misal Kasi langsung ke Dekan/Wadek) agar mematuhi Strict 1-Level Down
     await connection.execute(
         `DELETE ja FROM jabatan_atasan ja
          INNER JOIN jabatan child ON child.id_jabatan = ja.id_jabatan
@@ -333,12 +331,9 @@ async function seedDatabase(connection) {
         );
     }
 
-    // Data Resmi Fakultas Teknologi Informasi (FTI) Universitas Andalas
     const defaultAccounts = [
-        // Akun Administrator Sistem (Superadmin)
         ["Superadmin FTI", "tendik", null, "superadmin@fti.unand.ac.id", "Kantor FTI", "Staf Kepegawaian", "Superadmin", null],
 
-        // Pimpinan (Dekanat - disatukan di Kantor FTI)
         ["Dr. Eng. Lusi Susanti, S.T., M.Eng", "dosen", "0015087604", "lusi.susanti@fti.unand.ac.id", "Kantor FTI", "Dekan", "Dekan / Wakil Dekan", null],
         ["Dr. Eng. Rian Ferdian, M.T.", "dosen", "0016098601", "rian.ferdian@fti.unand.ac.id", "Kantor FTI", "Wakil Dekan I", "Dekan / Wakil Dekan", "lusi.susanti@fti.unand.ac.id"],
         ["Husnil Kamil, M.T.", "dosen", "0018018202", "husnil.kamil@fti.unand.ac.id", "Kantor FTI", "Wakil Dekan II", "Dekan / Wakil Dekan", "lusi.susanti@fti.unand.ac.id"],
@@ -378,11 +373,8 @@ async function seedDatabase(connection) {
         }
     }
 
-    // Sinkronisasi 19 Tenaga Kependidikan (Tendik) Resmi FTI Universitas Andalas
     await syncOfficialTendik(connection, { passwordHash: defaultPasswordHash });
 
-    // Re-route every pending entry directly from the owner's role to its designated reviewer.
-    // This also repairs entries created under the older multi-step approval flow.
     await connection.execute(
         `UPDATE logbook l
          JOIN pengguna owner ON owner.id_pengguna = l.id_pengguna
@@ -421,7 +413,6 @@ async function seedDatabase(connection) {
            AND ownerRole.nama_role IN ('Dosen', 'Tendik', 'Kasi', 'Kepala Kantor')`,
     );
 
-    // Bersihkan data contoh penugasan lama jika masih ditemukan penugasan yang melompati level (Dekan -> Wadek I/II -> Kepala Kantor -> Kasi -> Tendik)
     const [[skipLevelCheck]] = await connection.execute(
         `SELECT COUNT(*) AS cnt
          FROM penugasan pg
@@ -449,7 +440,6 @@ async function seedDatabase(connection) {
         await connection.execute("DELETE FROM penugasan");
     }
 
-    // Seed sample Penugasan, Delegasi, Respons, & Riwayat Penugasan (Strict 1-Level Down: Dekan -> Wadek -> Kepala Kantor -> Kasi -> Staff)
     const [[penCount]] = await connection.execute("SELECT COUNT(*) AS cnt FROM penugasan");
     if (Number(penCount.cnt) === 0) {
         const getUserId = async (uname) => {
@@ -468,7 +458,6 @@ async function seedDatabase(connection) {
         const idTendikSriMadona = await getUserId("sri.madona@fti.unand.ac.id");
 
         if (idDekan && idWadek1 && idWadek2 && idKaKantor && idKasiKeu && idKasiAdm && idTendikDewi && idTendikDiva) {
-            // 0. [Level 1 -> Level 2] Tugas dari Dekan (Dr. Eng. Lusi Susanti, S.T., M.Eng) ke Wakil Dekan II (Husnil Kamil, M.T.)
             const [res0] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, deskripsi, prioritas, tenggat, status, persen_progres, catatan_progres, tgl_penugasan)
                  VALUES (?, ?, ?, 'Tinggi', '2026-11-29', 'Dikerjakan', 65, 'Koordinasi rekapitulasi anggaran melalui Kepala Kantor sedang berjalan.', '2026-11-09')`,
@@ -489,7 +478,6 @@ async function seedDatabase(connection) {
                 [p0, idDekan, p0, idWadek2, p0, idWadek2]
             );
 
-            // 1. [Level 2 -> Level 3] Delegasi dari Wakil Dekan II (Husnil Kamil, M.T.) ke Kepala Kantor (Eka Arianti, S.Kom., M.M.)
             const [res1] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, id_penugasan_asal, deskripsi, prioritas, tenggat, status, persen_progres, catatan_progres, alasan_delegasi, tgl_penugasan)
                  VALUES (?, ?, ?, ?, 'Tinggi', '2026-11-28', 'Dikerjakan', 65, 'Koordinasi rekapitulasi anggaran lintas seksi sedang berjalan.', 'Mohon koordinasikan rekapitulasi serapan DIPA Triwulan IV bersama Kasi Keuangan dan Aset.', '2026-11-10')`,
@@ -515,7 +503,6 @@ async function seedDatabase(connection) {
                 [p1, idWadek2, p1, idKaKantor, p1, idKaKantor]
             );
 
-            // 2. [Level 2 -> Level 3] Delegasi dari Kepala Kantor (Eka Arianti, S.Kom., M.M.) ke Kasi Keuangan & Aset (Widya Astuti, SE., M.Si)
             const [res2] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, id_penugasan_asal, deskripsi, prioritas, tenggat, status, persen_progres, catatan_progres, alasan_delegasi, tgl_penugasan)
                  VALUES (?, ?, ?, ?, 'Tinggi', '2026-11-25', 'Dikerjakan', 70, 'Verifikasi SPJ belanja modal dan barang sudah mencapai 70%.', 'Mohon segera siapkan kertas kerja rincian realisasi anggaran Seksi Keuangan & Aset.', '2026-11-11')`,
@@ -541,7 +528,6 @@ async function seedDatabase(connection) {
                 [p2, idKaKantor, p2, idKasiKeu, p2, idKasiKeu]
             );
 
-            // 3. [Level 3 -> Level 4] Sub-delegasi dari Kasi Keuangan (Widya Astuti, SE., M.Si) ke Staff/Tendik (Dewi Herlina, A.Md)
             const [res3] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, id_penugasan_asal, deskripsi, prioritas, tenggat, status, persen_progres, catatan_progres, alasan_delegasi, tgl_penugasan)
                  VALUES (?, ?, ?, ?, 'Tinggi', '2026-11-23', 'Dikerjakan', 80, 'Telah memeriksa 32 dari 40 berkas kuitansi perjalanan dinas.', 'Lakukan pengecekan bukti pengeluaran riil dan kelengkapan kuitansi SPJ.', '2026-11-12')`,
@@ -567,7 +553,6 @@ async function seedDatabase(connection) {
                 [p3, idKasiKeu, p3, idTendikDewi, p3, idTendikDewi]
             );
 
-            // 4. [Level 1 -> Level 2] Tugas dari Wakil Dekan II (Husnil Kamil, M.T.) ke Kepala Kantor (Eka Arianti, S.Kom., M.M.), lalu didelegasikan [Level 2 -> Level 3] ke Kasi Keuangan & Aset (Widya Astuti, SE., M.Si)
             const [res4] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, deskripsi, prioritas, tenggat, status, persen_progres, catatan_progres, tgl_penugasan)
                  VALUES (?, ?, ?, 'Tinggi', '2026-11-26', 'Diterima', 20, 'Telah diterima oleh Kepala Kantor dan didelegasikan ke Kasi Keuangan dan Aset.', '2026-11-16')`,
@@ -587,7 +572,6 @@ async function seedDatabase(connection) {
                 [p4, idWadek2, p4, idKaKantor]
             );
 
-            // 5. [Level 2 -> Level 3] Delegasi Tugas #4 dari Kepala Kantor (Eka Arianti, S.Kom., M.M.) ke Kasi Keuangan & Aset (Widya Astuti, SE., M.Si)
             const [res5] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, id_penugasan_asal, deskripsi, prioritas, tenggat, status, persen_progres, alasan_delegasi, tgl_penugasan)
                  VALUES (?, ?, ?, ?, 'Tinggi', '2026-11-25', 'Ditugaskan', 0, 'Lakukan rekonsiliasi data aset laboratorium bersama teknisi lab di seksi Anda.', '2026-11-16')`,
@@ -605,7 +589,6 @@ async function seedDatabase(connection) {
                 [p5, idKaKantor]
             );
 
-            // 6. [Level 2 -> Level 3] Tugas Baru dari Kepala Kantor (Eka Arianti, S.Kom., M.M.) ke Kasi Administrasi dan Umum (Yuhendra, S.E., M.M.)
             const [res6] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, deskripsi, prioritas, tenggat, status, persen_progres, tgl_penugasan)
                  VALUES (?, ?, ?, 'Sedang', '2026-11-29', 'Ditugaskan', 0, '2026-11-17')`,
@@ -617,7 +600,6 @@ async function seedDatabase(connection) {
                 [res6.insertId, idKaKantor]
             );
 
-            // 7. [Level 1 -> Level 2] Tugas Baru dari Wakil Dekan I (Dr. Eng. Rian Ferdian, M.T.) ke Kepala Kantor (Eka Arianti, S.Kom., M.M.)
             const [res7] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, deskripsi, prioritas, tenggat, status, persen_progres, tgl_penugasan)
                  VALUES (?, ?, ?, 'Tinggi', '2026-11-24', 'Ditugaskan', 0, '2026-11-17')`,
@@ -629,7 +611,6 @@ async function seedDatabase(connection) {
                 [res7.insertId, idWadek1]
             );
 
-            // 8. [Level 3 -> Level 4] Tugas Baru dari Kasi Keuangan & Aset (Widya Astuti, SE., M.Si) ke Staff/Tendik (Dewi Herlina, A.Md)
             const [res8] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, deskripsi, prioritas, tenggat, status, persen_progres, tgl_penugasan)
                  VALUES (?, ?, ?, 'Sedang', '2026-11-27', 'Ditugaskan', 0, '2026-11-17')`,
@@ -641,7 +622,6 @@ async function seedDatabase(connection) {
                 [res8.insertId, idKasiKeu]
             );
 
-            // 9. [Level 3 -> Level 4] Tugas Selesai dari Kasi Keuangan & Aset (Widya Astuti, SE., M.Si) ke Diva Jannatul Makwa, A.Md.T
             const [res9] = await connection.execute(
                 `INSERT INTO penugasan (id_pemberi, id_penerima, deskripsi, prioritas, tenggat, status, persen_progres, catatan_progres, tgl_penugasan, tgl_selesai)
                  VALUES (?, ?, ?, 'Rendah', '2026-11-14', 'Selesai', 100, 'Seluruh daftar inventaris ruangan dan laboratorium telah diperbarui dan diserahkan ke Kasi.', '2026-11-05', '2026-11-13')`,
@@ -661,7 +641,6 @@ async function seedDatabase(connection) {
                 [res9.insertId, idKasiKeu, res9.insertId, idTendikDiva, res9.insertId, idTendikDiva]
             );
 
-            // 10 & 11. [Level 3 -> Level 4] Tugas dari Kasi Administrasi & Umum (Yuhendra, S.E., M.M.) ke Sri Madona, S.Kom & Afdal
             if (idTendikSriMadona && idTendikAfdal) {
                 const [res10] = await connection.execute(
                     `INSERT INTO penugasan (id_pemberi, id_penerima, deskripsi, prioritas, tenggat, status, persen_progres, catatan_progres, tgl_penugasan)
@@ -696,7 +675,6 @@ async function seedDatabase(connection) {
         }
     }
 
-    // Sinkronisasi tabel aturan_penugasan dengan Strict 1-Level Down RBAC
     await connection.execute("DELETE FROM aturan_penugasan");
     const assignments = [
         ["Dekan / Wakil Dekan", "Kepala Kantor", "tugas", true],
@@ -727,7 +705,6 @@ async function seedDatabase(connection) {
         `UPDATE tupoksi t JOIN jabatan j ON j.id_jabatan = t.id_jabatan
          SET t.aktif = FALSE WHERE j.untuk_jenis <> 'tendik' AND t.aktif = TRUE`,
     );
-    // Seed sample logbook data jika tabel kosong
     try {
         const { seedSampleLogbooks } = require('../models/logbookModel');
         await seedSampleLogbooks(connection);

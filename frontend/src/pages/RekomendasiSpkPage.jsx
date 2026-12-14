@@ -85,7 +85,6 @@ export default function RekomendasiSpkPage({ user, onSelectCandidateForAssignmen
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Kiri: Parameter SPK */}
         <form
           onSubmit={handleAnalyze}
           className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs flex flex-col gap-4"
@@ -146,7 +145,6 @@ export default function RekomendasiSpkPage({ user, onSelectCandidateForAssignmen
           </button>
         </form>
 
-        {/* Kanan: Peringkat SPK / Status Bawahan */}
         <div className="lg:col-span-7 flex flex-col gap-4">
           {hasilSpk ? (
             <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs flex flex-col gap-4">

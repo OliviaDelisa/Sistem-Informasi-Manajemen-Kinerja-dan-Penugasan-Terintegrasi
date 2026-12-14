@@ -40,11 +40,6 @@ const VALID_SORTS = new Set([
     "logbook_terbanyak",
 ]);
 
-/**
- * GET /api/rekap-kinerja/ranking-tendik
- * Tahap 7E: Pemeringkatan Tendik Terbaik & Filter Terbanyak-Tersedikit pada Monitoring Atasan
- * Role diizinkan: dekan (Dekan, Wadek I & II), kepalaKantor, kasi, superadmin
- */
 async function getRankingTendik(req, res) {
     try {
         const viewer = req.user;
@@ -57,7 +52,6 @@ async function getRankingTendik(req, res) {
 
         let effectiveKasiId = null;
         if (roleKey === "kasi") {
-            // Kasi hanya boleh melihat staf Tendik bawahan langsungnya sendiri
             effectiveKasiId = Number(viewer.id_pengguna);
         } else if (req.query.kasi_id && /^\d+$/.test(String(req.query.kasi_id).trim())) {
             effectiveKasiId = Number(req.query.kasi_id);
@@ -65,7 +59,6 @@ async function getRankingTendik(req, res) {
 
         const todayWib = getTodayWib();
 
-        // 1. Ambil daftar Tendik aktif sesuai cakupan hierarki
         const params = [];
         let whereClause = "r.nama_role = 'Tendik' AND p.status_akun = 'aktif'";
         if (effectiveKasiId !== null) {
@@ -114,7 +107,6 @@ async function getRankingTendik(req, res) {
         const tendikIds = tendikRows.map((t) => Number(t.id_pengguna));
         const placeholders = tendikIds.map(() => "?").join(",");
 
-        // Inisialisasi accumulator metrik per Tendik
         const metricsMap = new Map();
         for (const t of tendikRows) {
             metricsMap.set(Number(t.id_pengguna), {
@@ -140,7 +132,6 @@ async function getRankingTendik(req, res) {
             });
         }
 
-        // 2. Agregasi data Penugasan (kecuali status Dibatalkan & Ditolak)
         const [taskRows] = await db.execute(
             `SELECT id_penugasan, id_penerima, status, tenggat, tgl_penugasan, tgl_selesai
              FROM penugasan
@@ -178,7 +169,6 @@ async function getRankingTendik(req, res) {
             }
         }
 
-        // 3. Agregasi Logbook Disetujui
         try {
             const [logbookRows] = await db.execute(
                 `SELECT id_pengguna, tgl_kegiatan
@@ -199,7 +189,6 @@ async function getRankingTendik(req, res) {
             console.warn("Ranking Tendik - query logbook dilewati:", err.message);
         }
 
-        // 4. Agregasi Pelanggaran Logbook Fatal (discipline_records dari Tahap 7C)
         try {
             const [discRows] = await db.execute(
                 `SELECT user_id, event_date
@@ -220,7 +209,6 @@ async function getRankingTendik(req, res) {
             console.warn("Ranking Tendik - query discipline_records dilewati:", err.message);
         }
 
-        // 5. Agregasi Keterlambatan Presensi (opsional & fault-tolerant)
         try {
             const [presensiRows] = await db.execute(
                 `SELECT id_pengguna, tgl_sesi
@@ -242,7 +230,6 @@ async function getRankingTendik(req, res) {
             console.warn("Ranking Tendik - query presensi dilewati:", err.message);
         }
 
-        // 6. Agregasi total tugas & catatan disiplin tanpa rumus skor berbobot
         const computedList = Array.from(metricsMap.values()).map((m) => {
             m.tugas_terlambat = m.tugas_overdue + m.tugas_selesai_terlambat;
             m.total_catatan_disiplin =
@@ -255,7 +242,6 @@ async function getRankingTendik(req, res) {
             };
         });
 
-        // 7. Tentukan urutan dasar (original_rank) berdasarkan tugas selesai terbanyak
         const rankedByTasks = [...computedList].sort((a, b) => {
             if (b.tugas_selesai !== a.tugas_selesai) return b.tugas_selesai - a.tugas_selesai;
             if (b.tugas_tepat_waktu !== a.tugas_tepat_waktu) {
@@ -274,7 +260,6 @@ async function getRankingTendik(req, res) {
             item.is_top_3 = idx < 3 && item.tugas_selesai > 0;
         });
 
-        // 8. Terapkan filter pencarian nama/jabatan/kasi jika ada
         let filtered = rankedByTasks;
         if (search) {
             filtered = rankedByTasks.filter((item) =>
@@ -284,7 +269,6 @@ async function getRankingTendik(req, res) {
             );
         }
 
-        // 9. Terapkan pengurutan sesuai pilihan user (sort_by)
         const sorted = [...filtered].sort((a, b) => {
             if (sortBy === "tugas_tersedikit") {
                 if (a.tugas_selesai !== b.tugas_selesai) return a.tugas_selesai - b.tugas_selesai;
@@ -308,7 +292,6 @@ async function getRankingTendik(req, res) {
                 if (b.tugas_selesai !== a.tugas_selesai) return b.tugas_selesai - a.tugas_selesai;
                 return a.nama.localeCompare(b.nama, "id");
             }
-            // default: tugas_terbanyak
             return a.original_rank - b.original_rank;
         });
 
@@ -317,7 +300,6 @@ async function getRankingTendik(req, res) {
             rank: idx + 1,
         }));
 
-        // 10. Ringkasan kartu highlight
         const topPerformerObj = rankedByTasks[0]
             ? {
                   id_pengguna: rankedByTasks[0].id_pengguna,

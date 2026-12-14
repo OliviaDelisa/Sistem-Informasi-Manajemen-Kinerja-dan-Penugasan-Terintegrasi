@@ -40,7 +40,6 @@ export default function AuditTrailPage({ user }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Filters
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [idPengguna, setIdPengguna] = useState('semua');
@@ -48,7 +47,6 @@ export default function AuditTrailPage({ user }) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
 
-  // Detail modal
   const [selectedDetail, setSelectedDetail] = useState(null);
 
   const loadAudit = useCallback(async () => {
@@ -99,7 +97,6 @@ export default function AuditTrailPage({ user }) {
 
   return (
     <div className="admin-page-spacing p-4 md:p-6 max-w-7xl mx-auto w-full flex flex-col gap-5">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">Audit Trail</h1>
@@ -109,7 +106,6 @@ export default function AuditTrailPage({ user }) {
         </div>
       </div>
 
-      {/* Filter Bar */}
       <div className="bg-white rounded-2xl border border-gray-200 p-4 shadow-2xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
         <div className="flex flex-col gap-1">
           <label className="text-[11px] font-bold text-gray-500 uppercase">Tanggal Awal</label>
@@ -213,7 +209,6 @@ export default function AuditTrailPage({ user }) {
         </div>
       )}
 
-      {/* Table */}
       <div className="bg-white rounded-2xl border border-gray-200 shadow-2xs overflow-hidden">
         {loading ? (
           <div className="p-10 text-center text-sm text-gray-500">Memuat jurnal Audit Trail...</div>
@@ -267,7 +262,6 @@ export default function AuditTrailPage({ user }) {
           </div>
         )}
 
-        {/* Pagination */}
         {pagination.totalPages > 1 && (
           <div className="px-5 py-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600">
             <span>

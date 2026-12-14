@@ -141,9 +141,7 @@ function TambahKepanitiaanModal({ userId, onClose, onSaved }) {
       setError('Kepanitiaan harus memiliki tepat satu Ketua.')
       return
     }
-    // FR-02 (#26): Wakil Ketua, Sekretaris, dan Bendahara bersifat opsional (tidak wajib diisi)
     if (!members.some((member) => member.peran === 'Anggota')) { setError('Tambahkan minimal satu Anggota.'); return }
-    // FR-01 (#23): Tanggal mulai tidak boleh sebelum hari ini (tanggal lokal)
     if (form.periodeMulai < minStartDate) {
       setError('Tanggal mulai kepanitiaan tidak boleh sebelum tanggal hari ini.')
       return
@@ -408,7 +406,6 @@ export default function KepanitiaanPage({ user }) {
   const userId = user?.id ?? user?.id_pengguna
   const isSuperadmin = user?.roleKey === 'superadmin'
   const isKepalaKantor = user?.roleKey === 'kepalaKantor'
-  // Patch 7F: Hanya Kepala Kantor yang dapat mengelola/menambah kepanitiaan; Superadmin murni Read-Only
   const canCreate = isKepalaKantor
   const isDekan = getRoleDefinition(user)?.code === 'LEVEL_1_DEKAN'
   const today = useMemo(todayString, [])
@@ -509,7 +506,6 @@ export default function KepanitiaanPage({ user }) {
 
   if (!userId) return <div className="p-8 text-sm text-gray-500">Sesi login tidak ditemukan.</div>
 
-  // ─── Detail ───
   if (selectedId) {
     const countRespons = (status) => (detail?.anggota || []).filter((a) => a.statusRespons === status).length
     return (
@@ -565,7 +561,6 @@ export default function KepanitiaanPage({ user }) {
                 <p className="text-xs text-gray-400">Dokumen draf / SK belum diunggah.</p>
               )}
             </div>
-            {/* FR-03 (#53): Card statistik Ditolak dihapus agar selaras dengan aturan SK mengikat */}
             <div className={`grid gap-3 ${canCreate ? 'grid-cols-1 min-[400px]:grid-cols-2' : 'grid-cols-2'}`}>
               {['diterima', 'menunggu'].map((status) => (
                 <div key={status} className={`rounded-2xl border p-4 ${RESPONS_STYLE[status]}`}>
@@ -647,7 +642,6 @@ export default function KepanitiaanPage({ user }) {
     }
   }
 
-  // ─── Daftar ───
   return (
     <div data-work-page className="admin-page-spacing p-6 sm:p-8 space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">

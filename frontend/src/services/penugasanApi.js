@@ -59,10 +59,6 @@ export function resolveAttachmentUrl(attachmentUrl) {
   return `${serverRoot}${attachmentUrl.startsWith('/') ? '' : '/'}${attachmentUrl}`;
 }
 
-/**
- * FR-02 (#82): Ambil dokumen lampiran penugasan terautentikasi sebagai Blob
- * untuk kebutuhan Preview Modal maupun Download tanpa redirect ke /login.
- */
 export async function fetchPenugasanAttachmentBlob(idPenugasan, userId) {
   if (!idPenugasan) {
     throw new Error('ID penugasan tidak valid.');

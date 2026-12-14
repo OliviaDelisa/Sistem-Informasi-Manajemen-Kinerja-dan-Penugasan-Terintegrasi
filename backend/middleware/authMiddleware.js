@@ -42,10 +42,6 @@ function toRoleKey(roleName) {
     return ROLE_SLUG_MAP[String(roleName || "").trim()] || null;
 }
 
-/**
- * Middleware autentikasi berbasis header x-user-id (konsisten dengan modul penugasan, logbook, kepanitiaan).
- * Memverifikasi keberadaan akun aktif di database dan menempelkan profil lengkap pada req.user.
- */
 async function authenticate(req, res, next) {
     let userId = null;
 
@@ -132,9 +128,6 @@ async function authenticate(req, res, next) {
     }
 }
 
-/**
- * Middleware otorisasi RBAC berdasarkan daftar roleKey yang diizinkan.
- */
 function authorizeRoles(...allowedRoles) {
     return (req, res, next) => {
         if (!req.user) {

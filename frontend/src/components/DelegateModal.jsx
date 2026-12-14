@@ -34,7 +34,6 @@ export default function DelegateModal({
     [currentUser, subordinates]
   );
 
-  // FR-04 (#89): Ambil daftar calon penerima yang sudah difilter dari pengguna yang pernah menolak
   useEffect(() => {
     let active = true;
     if (!isOpen || !assignment?.id_penugasan || !userId) {
@@ -131,7 +130,6 @@ export default function DelegateModal({
   return (
     <div className="work-modal fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4 overflow-y-auto">
       <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-gray-100 overflow-hidden my-auto">
-        {/* Header */}
         <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-white">
           <div>
             <h2 className="text-base font-bold text-slate-900">
@@ -154,7 +152,6 @@ export default function DelegateModal({
             </div>
           )}
 
-          {/* Info Ringkas Tugas Asal */}
           <div className="p-4 rounded-xl bg-[#F8FAFC] border border-gray-200 flex flex-col gap-1.5">
             <div className="flex items-center justify-between text-[11px] font-bold text-[#0F5132]">
               <span>ID Penugasan Asal: #PN-{String(assignment.id_penugasan).padStart(3, '0')}</span>
@@ -175,7 +172,6 @@ export default function DelegateModal({
             </div>
           </div>
 
-          {/* Dropdown Pilih Bawahan Penerima Delegasi (Strict 1-Level Down) */}
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2">
               <label className="text-xs font-bold text-[#0B1C30]">
@@ -240,7 +236,6 @@ export default function DelegateModal({
             />
           )}
 
-          {/* Input Tenggat Selesai Bawahan (DATE) */}
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-bold text-[#0B1C30]">
               Tenggat Selesai Bawahan <span className="text-[#BA1A1A]">*</span>
@@ -255,7 +250,6 @@ export default function DelegateModal({
             />
           </div>
 
-          {/* Textarea Wajib Alasan Delegasi / Instruksi */}
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-bold text-[#0B1C30]">
               Alasan Delegasi / Instruksi <span className="text-[#BA1A1A]">*</span>
@@ -270,7 +264,6 @@ export default function DelegateModal({
             />
           </div>
 
-          {/* Tombol Batal dan Kirim Delegasi */}
           <div className="pt-3 border-t border-gray-100 flex items-center justify-end gap-2.5">
             <button
               type="button"

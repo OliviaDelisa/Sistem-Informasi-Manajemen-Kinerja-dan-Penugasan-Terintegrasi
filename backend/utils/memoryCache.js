@@ -1,7 +1,3 @@
-/**
- * Bounded in-memory TTL cache untuk optimasi konkurensi baca (Tahap 8).
- * Mendukung namespace prefix agar invalidasi per modul berjalan instan & aman dari memory leak.
- */
 class MemoryCache {
     constructor(maxEntries = 1000) {
         this.maxEntries = maxEntries;

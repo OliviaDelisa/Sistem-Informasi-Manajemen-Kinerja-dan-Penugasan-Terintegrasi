@@ -118,8 +118,6 @@ async function getAccountSupervisors(data, position, current, connection = db) {
     }
     const candidates = preferred.length ? preferred : supervisors;
 
-    // Hotfix 8B: Jika jabatan eksisting punya >1 calon atasan di jabatan_atasan (mis. 2 Kasi),
-    // cek apakah pemegang akun aktif jabatan yang sama saat ini semuanya merujuk ke 1 atasan yang sama.
     let inferredFromPeers = null;
     if (!requested && !existing && candidates.length > 1) {
         const [peerSupervisors] = await connection.execute(
@@ -176,7 +174,6 @@ async function resolveAccountPlacement(data, current = null, connection = db) {
     const role = roles.find((candidate) => candidate.nama_role === roleName);
     if (!role) throw new Error("Hak akses untuk jabatan ini belum tersedia.");
 
-    // Hotfix 8B: Proteksi single-seat khusus jabatan struktural tunggal; jabatan Tendik bebas multi-seat
     const isSingleSeat = SINGLE_SEAT_STRUCTURAL_POSITIONS.has(position.nama_jabatan.toLowerCase().trim());
     const willBeActive = (data.statusAkun || current?.status_akun || "aktif") === "aktif";
     if (isSingleSeat && willBeActive) {
@@ -263,10 +260,8 @@ async function createUser(req, res) {
             });
             return created;
         });
-        // Invalidate cache profil login, auth middleware, & daftar penugasan/bawahan
         invalidateHierarchyCaches(user.id_pengguna, user.username);
 
-        // Notifikasi email kredensial awal ke pengguna baru (non-blocking, fail-safe)
         emailService.sendNewAccountEmail({
             to: user.username,
             nama: user.nama,
@@ -358,7 +353,6 @@ async function resetUserPassword(req, res) {
         invalidateUserProfileCache(user.username);
         invalidateAuthCache(id);
 
-        // Reset sudah tersimpan. Hasil pengiriman email dilaporkan terpisah.
         const delivery = await emailService.sendResetPasswordEmail({
             to: user.username,
             nama: user.nama,
@@ -872,7 +866,6 @@ async function importTupoksi(req, res) {
             return res.status(400).json({ message: "File import kosong. Tidak ada baris yang dapat diproses." });
         }
 
-        // Deteksi header otomatis
         let startIndex = 0;
         let jabatanColIdx = -1;
         let uraianColIdx = 0;

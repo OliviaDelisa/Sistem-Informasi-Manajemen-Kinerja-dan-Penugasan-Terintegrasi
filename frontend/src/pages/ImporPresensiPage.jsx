@@ -105,7 +105,6 @@ function formatExcelCell(value, columnKey) {
 
   const trimmed = String(value).trim()
   if (columnKey === 'tanggal_sesi') {
-    // Support DD/MM/YYYY or DD-MM-YYYY -> YYYY-MM-DD
     const dmy = trimmed.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/)
     if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`
   }
@@ -226,14 +225,12 @@ function downloadExcelTemplate() {
 export default function ImporPresensiPage({ user }) {
   const fileInput = useRef(null)
 
-  // CSV preview & upload state
   const [fileName, setFileName] = useState('')
   const [previewRows, setPreviewRows] = useState([])
   const [previewFilter, setPreviewFilter] = useState('semua')
   const [isSaving, setIsSaving] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
 
-  // Saved database records state
   const [employees, setEmployees] = useState([])
   const [dbSummary, setDbSummary] = useState({
     totalPegawai: 0,
@@ -248,7 +245,6 @@ export default function ImporPresensiPage({ user }) {
   const [endDate, setEndDate] = useState('')
   const [completenessFilter, setCompletenessFilter] = useState('semua')
 
-  // Employee detail view state
   const [detailEmployee, setDetailEmployee] = useState(null)
   const [detailSessions, setDetailSessions] = useState([])
   const [detailStartDate, setDetailStartDate] = useState('')
@@ -256,7 +252,6 @@ export default function ImporPresensiPage({ user }) {
   const [detailFilter, setDetailFilter] = useState('semua')
   const [loadingDetail, setLoadingDetail] = useState(false)
 
-  // Feedback messages
   const { showSuccess, showError } = useNotification()
   const [error, setError] = useState('')
 
@@ -502,7 +497,6 @@ export default function ImporPresensiPage({ user }) {
   const previewValidCount = previewRows.filter((row) => row.issues.length === 0).length
   const previewInvalidCount = previewRows.length - previewValidCount
 
-  // === DETAIL VIEW PER EMPLOYEE ===
   if (detailEmployee) {
     const detailComplete = detailSessions.filter((s) => Number(s.event_selesai) >= Number(s.event_wajib)).length
     const detailIncomplete = detailSessions.length - detailComplete
@@ -648,7 +642,6 @@ export default function ImporPresensiPage({ user }) {
     )
   }
 
-  // === MAIN VIEW: IMPORT + EMPLOYEE SUMMARY TABLE FROM DATABASE ===
   return (
     <section className="page-section attendance-import-page">
       <div className="page-heading">
@@ -738,7 +731,6 @@ export default function ImporPresensiPage({ user }) {
         </div>
       </div>
 
-      {/* PREVIEW PANEL WHEN A CSV FILE IS SELECTED */}
       {previewRows.length > 0 && (
         <div className="data-panel attendance-table-panel attendance-preview-box">
           <div className="attendance-table-heading">
@@ -822,7 +814,6 @@ export default function ImporPresensiPage({ user }) {
         </div>
       )}
 
-      {/* DATABASE SUMMARY CARDS */}
       <div className="attendance-summary">
         <div><span>Pegawai tercatat</span><strong>{dbSummary.totalPegawai}</strong></div>
         <div><span>Total sesi presensi</span><strong>{dbSummary.totalSesi}</strong></div>
@@ -830,7 +821,6 @@ export default function ImporPresensiPage({ user }) {
         <div><span>Belum lengkap</span><strong className={dbSummary.sesiBelumLengkap ? 'attendance-warning-number' : ''}>{dbSummary.sesiBelumLengkap}</strong></div>
       </div>
 
-      {/* SAVED ATTENDANCE TABLE GROUPED BY EMPLOYEE */}
       <div className="data-panel attendance-table-panel">
         <div className="attendance-table-heading attendance-table-heading--stacked">
           <h2>Rekap Presensi ({filteredEmployees.length})</h2>

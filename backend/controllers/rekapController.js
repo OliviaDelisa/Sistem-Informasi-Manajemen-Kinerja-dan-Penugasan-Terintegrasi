@@ -43,10 +43,6 @@ function isCommitteeLogbook(logbook) {
     return logbook.id_kepanitiaan != null || logbook.kategori === "Kepanitiaan";
 }
 
-/**
- * GET /api/rekap?periode=...&startDate=...&endDate=...&unit=...&pegawai=...
- * UC-18: Rekap Kinerja, Beban Kerja & Presensi
- */
 async function getRekapKinerja(req, res) {
     const period = parseAndValidatePeriod({
         periode: req.query.periode,
@@ -63,7 +59,6 @@ async function getRekapKinerja(req, res) {
         const includeSelf = ["tendik", "dosen"].includes(actor.roleKey);
         const scopedEmployees = await getScopedEmployees(actor, { includeSelf });
 
-        // Filter opsional unit & pegawai dengan verifikasi RBAC
         const unitFilter = req.query.unit ? String(req.query.unit).trim() : "";
         const pegawaiFilter = req.query.pegawai ? Number(req.query.pegawai) : null;
 
@@ -113,7 +108,6 @@ async function getRekapKinerja(req, res) {
         const inEmp = buildInClause(empIds);
         const memberships = await getCommitteeMemberships(empIds, period);
 
-        // 1. Penugasan dalam periode + tugas aktif saat ini (untuk indeks beban kerja aktual)
         const taskWhere = [`pg.id_penerima IN ${inEmp.clause}`];
         const taskParams = [...inEmp.params];
         if (period.startDate && period.endDate) {
@@ -138,7 +132,6 @@ async function getRekapKinerja(req, res) {
             inEmp.params,
         );
 
-        // 2. Logbook dalam periode
         const lbWhere = [`l.id_pengguna IN ${inEmp.clause}`];
         const lbParams = [...inEmp.params];
         if (period.startDate && period.endDate) {
@@ -154,7 +147,6 @@ async function getRekapKinerja(req, res) {
             lbParams,
         );
 
-        // 3. Presensi dalam periode (cocokkan via id_pengguna atau email)
         const emails = filteredEmployees.map((e) => String(e.username || "").toLowerCase()).filter(Boolean);
         const inEmails = buildInClause(emails);
         const presWhere = [`(pr.id_pengguna IN ${inEmp.clause} OR LOWER(pr.email) IN ${inEmails.clause})`];
@@ -171,7 +163,6 @@ async function getRekapKinerja(req, res) {
             presParams,
         );
 
-        // 4. Pelanggaran disiplin dalam periode (tambahan indikator kepatuhan)
         const disWhere = [`pd.id_pegawai IN ${inEmp.clause}`];
         const disParams = [...inEmp.params];
         if (period.startDate && period.endDate) {
@@ -185,7 +176,6 @@ async function getRekapKinerja(req, res) {
             disParams,
         );
 
-        // 5. Gabungkan per pegawai
         const rows = filteredEmployees.map((emp) => {
             const pTasks = periodTasks.filter((t) => Number(t.id_penerima) === emp.id_pengguna);
             const activeTasks = allActiveTasks.filter((t) => Number(t.id_penerima) === emp.id_pengguna);
@@ -306,10 +296,6 @@ async function getRekapKinerja(req, res) {
     }
 }
 
-/**
- * GET /api/rekap/:idPegawai?periode=...&startDate=...&endDate=...
- * Drill-down detail per pegawai (dibatasi RBAC)
- */
 async function getDetailRekapPegawai(req, res) {
     const idPegawai = Number(req.params.idPegawai);
     if (!Number.isInteger(idPegawai) || idPegawai <= 0) {

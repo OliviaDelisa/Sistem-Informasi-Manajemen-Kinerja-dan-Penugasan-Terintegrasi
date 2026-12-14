@@ -20,11 +20,6 @@ function formatSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
 }
 
-/**
- * FR-01 & FR-02 (Tahap 7D): Modal Pengajuan Kepanitiaan Dekan -> Kepala Kantor
- * - Mendukung Jenis Dokumen: SK, Surat Tugas, Lainnya
- * - File dokumen bersifat OPSIONAL (bisa langsung kirim Nama + Konsideran ke Kepala Kantor)
- */
 export default function BuatPengajuanSkModal({
   userId,
   editSubmission = null,

@@ -4,12 +4,6 @@ import { fetchKasiUnits, fetchStaffByKasi } from '../services/hierarchyApi'
 const baseSelectClass =
   'w-full px-3 py-2 border border-gray-300 rounded-lg bg-white text-xs text-gray-800 focus:outline-none focus:border-[#0F5132] disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed'
 
-/**
- * FR-03 (Tahap 7A): Cascading Dropdown 3 Tingkat untuk Pemilihan Tendik
- * Langkah 1: Kategori Pegawai (Tendik vs Non-Tendik / Struktural & Dosen)
- * Langkah 2: Unit / Kasi Aktif (dinamis dari GET /api/users/kasi-units)
- * Langkah 3: Staf Bawahan Kasi Terpilih (dinamis dari GET /api/users/kasi/:kasiId/staff)
- */
 export default function TendikCascadeSelect({
   userId,
   selectedUserId = '',
@@ -96,7 +90,6 @@ export default function TendikCascadeSelect({
 
   const handleKasiChange = (nextKasiId) => {
     setSelectedKasiId(nextKasiId)
-    // Aturan Reset: wajib reset pilihan staf menjadi kosong ("") saat Kasi berubah
     onChange?.({ userId: '', user: null, kasiId: nextKasiId || null, category: 'tendik' })
   }
 

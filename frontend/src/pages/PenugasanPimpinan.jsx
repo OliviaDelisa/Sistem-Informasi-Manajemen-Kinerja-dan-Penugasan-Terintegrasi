@@ -208,7 +208,6 @@ export default function PenugasanPimpinan({
 
   return (
     <main data-work-page className="flex-1 p-6 md:p-8 flex flex-col gap-6 max-w-7xl mx-auto w-full">
-      {/* Clean Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
@@ -230,7 +229,6 @@ export default function PenugasanPimpinan({
         )}
       </div>
 
-      {/* Panel Peringatan Notifikasi Penolakan Tugas dari Bawahan (1-Level Up) */}
       {rejectionNotifications.length > 0 && (
         <div className="flex flex-col gap-2.5">
           {rejectionNotifications.map((n) => {
@@ -280,7 +278,6 @@ export default function PenugasanPimpinan({
         </div>
       )}
 
-      {/* 4 KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs">
           <span className="text-xs font-semibold text-slate-500">Total Aktif</span>
@@ -303,7 +300,6 @@ export default function PenugasanPimpinan({
         </div>
       </div>
 
-      {/* Search & Filters */}
       <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-2xs flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
         <input
           type="text"
@@ -368,7 +364,6 @@ export default function PenugasanPimpinan({
         </div>
       </div>
 
-      {/* Table */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
         <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Daftar penugasan">
           <table className="w-full text-left border-collapse max-sm:min-w-[600px]">
@@ -401,7 +396,6 @@ export default function PenugasanPimpinan({
                   const isClosed = ['Selesai', 'Dibatalkan'].includes(t.status);
                   return (
                     <tr key={t.id_penugasan} className="hover:bg-slate-50/70 transition-colors align-top">
-                      {/* FR-03 (#43): Kolom Tanggal Penugasan Dibuat menggantikan kolom ID */}
                       <td className="py-4 px-5 whitespace-nowrap">
                         <span className="font-bold text-slate-800">
                           {formatTanggalId(t.tgl_penugasan)}
@@ -456,7 +450,6 @@ export default function PenugasanPimpinan({
                         {t.tenggat ? String(t.tenggat).slice(0, 10) : '-'}
                       </td>
 
-                      {/* FR-03 (#41): Bersihkan area bawah progress bar agar tabel rapi */}
                       <td className="py-4 px-4 w-44">
                         <div className="flex items-center justify-between gap-2 mb-1.5">
                           <StatusBadge status={t.status} />

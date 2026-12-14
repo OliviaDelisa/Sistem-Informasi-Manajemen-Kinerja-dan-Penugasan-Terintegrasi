@@ -106,8 +106,6 @@ async function login(req, res) {
             });
         }
 
-        // Jalankan pembersihan gagal_login (hanya jika perlu) secara non-blocking
-        // dan catat audit login via buffered bulk insert + deduplikasi singkat (< 3 detik).
         if (Number(user.gagal_login || 0) > 0 || user.terkunci_sampai) {
             invalidateUserProfileCache(username);
             penggunaModel.clearLoginFailures(user.id_pengguna).catch((err) => {
@@ -212,7 +210,6 @@ async function requestPasswordReset(req, res) {
             keterangan: `${user.nama} (${user.username}) mengajukan permintaan reset password.${catatan ? ` Catatan: ${catatan}` : ""}`,
         });
 
-        // Ambil seluruh Superadmin aktif untuk notifikasi in-app dan email
         const [admins] = await db.execute(
             `SELECT p.id_pengguna, p.nama, p.username
              FROM pengguna p
@@ -235,7 +232,6 @@ async function requestPasswordReset(req, res) {
             }
         }
 
-        // Kirim notifikasi email ke seluruh Superadmin aktif (non-blocking, fail-safe)
         (async () => {
             for (const admin of admins) {
                 emailService.sendForgotPasswordRequestToAdminEmail({

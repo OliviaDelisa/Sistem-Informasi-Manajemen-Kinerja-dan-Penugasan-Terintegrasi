@@ -1,11 +1,9 @@
 const { getRoleDefinition } = require("../config/rbacConfig");
 
-// Helper: daftar ID pengguna yang pernah menolak tugas ini (kumulatif) untuk FR-04 (#89)
 async function getRejectedUserIdsForTask(connection, idPenugasan) {
     const targetId = Number(idPenugasan);
     if (!targetId) return [];
 
-    // Kumpulkan ID tugas ini + seluruh anak langsungnya (jika re-delegasi dipicu dari tugas induk)
     const [children] = await connection.execute(
         "SELECT id_penugasan FROM penugasan WHERE id_penugasan_asal = ?",
         [targetId]
@@ -22,7 +20,6 @@ async function getRejectedUserIdsForTask(connection, idPenugasan) {
     return rows.map((r) => Number(r.id_penerima));
 }
 
-// Helper terpusat: evaluasi Global Delegation Lock (#86 perluasan + #85) untuk semua role pendelegasi
 function evaluateDelegationState(task, actor, directChildren = []) {
     if (!task || !actor) {
         return {
@@ -55,7 +52,6 @@ function evaluateDelegationState(task, actor, directChildren = []) {
     const isGiver = Number(task.id_pemberi) === actorId && Number(task.id_penerima) !== actorId;
     const isReceiver = Number(task.id_penerima) === actorId;
 
-    // Perspektif A: Aktor adalah pemberi tugas langsung (halaman dikelola / Manajemen Penugasan)
     if (isGiver) {
         if (task.status === "Ditugaskan") {
             return {
@@ -71,7 +67,6 @@ function evaluateDelegationState(task, actor, directChildren = []) {
                 lock_reason: null,
             };
         }
-        // Status Diterima / Dikerjakan / Selesai / Dibatalkan
         return {
             can_delegate: false,
             delegation_ui_state: "LOCKED_HIDE",
@@ -79,9 +74,7 @@ function evaluateDelegationState(task, actor, directChildren = []) {
         };
     }
 
-    // Perspektif B: Aktor adalah penerima tugas masuk (halaman Penugasan Masuk — Wadek, Kepala Kantor, Kasi)
     if (isReceiver) {
-        // FR-01 (#85): Belum menerima tugas -> tombol delegasi disembunyikan
         if (task.status === "Ditugaskan") {
             return {
                 can_delegate: false,
@@ -97,7 +90,6 @@ function evaluateDelegationState(task, actor, directChildren = []) {
             };
         }
 
-        // Status Diterima / Dikerjakan: cek status anak delegasi langsung (id_penugasan_asal = task.id_penugasan)
         const nonCancelledChildren = (directChildren || []).filter(
             (c) => c.status !== "Dibatalkan"
         );

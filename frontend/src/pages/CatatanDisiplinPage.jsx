@@ -48,14 +48,12 @@ export default function CatatanDisiplinPage({ user }) {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Filter states
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('Semua');
   const [roleFilter, setRoleFilter] = useState('Semua');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
-  // View-only detail modal
   const [detailItem, setDetailItem] = useState(null);
 
   const userDef = useMemo(() => getRoleDefinition(user), [user]);
@@ -119,7 +117,6 @@ export default function CatatanDisiplinPage({ user }) {
 
   return (
     <main data-work-page className="flex-1 p-6 md:p-8 flex flex-col gap-6 max-w-7xl mx-auto w-full">
-      {/* Header Read-Only */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -144,7 +141,6 @@ export default function CatatanDisiplinPage({ user }) {
         </div>
       )}
 
-      {/* 5 Kartu Ringkasan KPI */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs">
           <span className="text-xs font-semibold text-slate-500">Total Catatan Disiplin</span>
@@ -189,7 +185,6 @@ export default function CatatanDisiplinPage({ user }) {
         </div>
       </div>
 
-      {/* Filter Bar */}
       <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-2xs flex flex-col gap-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <input
@@ -258,7 +253,6 @@ export default function CatatanDisiplinPage({ user }) {
         </div>
       </div>
 
-      {/* Tabel Catatan Disiplin (Read-Only) */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
         <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Daftar catatan disiplin pegawai">
           <table className="w-full text-left border-collapse max-sm:min-w-[600px]">
@@ -337,7 +331,6 @@ export default function CatatanDisiplinPage({ user }) {
         </div>
       </div>
 
-      {/* Modal Lihat Detail (View-Only) */}
       {detailItem && (
         <div
           className="work-modal fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4 overflow-y-auto"

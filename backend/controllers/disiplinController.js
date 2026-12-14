@@ -17,10 +17,6 @@ function removeUploadedFile(relPath) {
     } catch (_) {}
 }
 
-/**
- * GET /api/disiplin
- * UC-21: Khusus Kepala Kantor — daftar pelanggaran disiplin pegawai di bawah pengawasannya.
- */
 async function listDisiplin(req, res) {
     try {
         const bawahan = await getScopedEmployees(req.user, { includeSelf: false });
@@ -84,10 +80,6 @@ async function listDisiplin(req, res) {
     }
 }
 
-/**
- * POST /api/disiplin
- * UC-21: Mencatat pelanggaran disiplin baru (bukti opsional) + catat ke AUDIT_TRAIL.
- */
 async function createDisiplin(req, res) {
     const body = req.body || {};
     const idPegawai = Number(body.id_pegawai);
@@ -115,7 +107,6 @@ async function createDisiplin(req, res) {
     }
 
     try {
-        // Pastikan pegawai berada di bawah pengawasan Kepala Kantor
         const bawahan = await getScopedEmployees(req.user, { includeSelf: false });
         const targetPegawai = bawahan.find((b) => b.id_pengguna === idPegawai);
         if (!targetPegawai) {
@@ -183,10 +174,6 @@ async function createDisiplin(req, res) {
     }
 }
 
-/**
- * PUT /api/disiplin/:id
- * UC-21: Memperbarui catatan pelanggaran disiplin + catat data_sebelum & data_sesudah ke AUDIT_TRAIL.
- */
 async function updateDisiplin(req, res) {
     const idPelanggaran = Number(req.params.id);
     const uploadedFile = req.file || null;
@@ -312,10 +299,6 @@ async function updateDisiplin(req, res) {
     }
 }
 
-/**
- * GET /api/disiplin/:id/bukti
- * Mengunduh berkas bukti pendukung pelanggaran disiplin.
- */
 async function downloadBuktiDisiplin(req, res) {
     const idPelanggaran = Number(req.params.id);
     if (!Number.isInteger(idPelanggaran) || idPelanggaran <= 0) {

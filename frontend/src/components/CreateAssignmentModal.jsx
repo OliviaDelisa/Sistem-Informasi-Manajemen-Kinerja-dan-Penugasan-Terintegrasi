@@ -178,7 +178,6 @@ export default function CreateAssignmentModal({
   return (
     <div className="work-modal fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4 overflow-y-auto">
       <div className="bg-white w-full max-w-xl rounded-2xl shadow-2xl border border-gray-100 overflow-hidden my-auto">
-        {/* Header */}
         <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-white">
           <div>
             <h2 className="text-base font-bold text-slate-900">
@@ -201,7 +200,6 @@ export default function CreateAssignmentModal({
             </div>
           )}
 
-          {/* Dropdown Penerima Penugasan (Strict 1-Level Down) + Pintasan Rekomendasi SPK (UC-19) */}
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-[#0B1C30]">
@@ -216,7 +214,6 @@ export default function CreateAssignmentModal({
                 </span>
               </div>
             )}
-            {/* FR-03 (Tahap 7B): Opsi Mode Bypass khusus Wakil Dekan I & II */}
             {!isEditMode && isWadek && (
               <div className="p-3 rounded-xl border border-amber-200 bg-amber-50/70 space-y-2">
                 <label className="flex items-center gap-2 text-xs font-bold text-amber-900 cursor-pointer">
@@ -299,7 +296,6 @@ export default function CreateAssignmentModal({
               </p>
             )}
 
-            {/* Pengalihan pelaksana terintegrasi dalam modal Ubah */}
             {requireTransferReason && (
               <div className="mt-1 p-3 rounded-xl border border-amber-200 bg-amber-50/75 space-y-1.5">
                 <label className="block text-[11px] font-bold text-amber-900">
@@ -334,7 +330,6 @@ export default function CreateAssignmentModal({
             />
           )}
 
-          {/* Prioritas & Tenggat Waktu (DATE) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="flex flex-col gap-1.5">
               <label className="text-xs font-bold text-[#0B1C30]">
@@ -378,7 +373,6 @@ export default function CreateAssignmentModal({
             </div>
           </div>
 
-          {/* Deskripsi / Uraian Penugasan */}
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-bold text-[#0B1C30]">
               Deskripsi / Uraian Penugasan <span className="text-[#BA1A1A]">*</span>
@@ -393,7 +387,6 @@ export default function CreateAssignmentModal({
             />
           </div>
 
-          {/* Unggah / Ganti File Pendukung (Opsional) untuk seluruh role pemberi tugas */}
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-bold text-[#0B1C30]">
               {isEditMode ? 'File Pendukung (Tambah / Ganti)' : 'Upload File Pendukung'}{' '}
@@ -464,7 +457,6 @@ export default function CreateAssignmentModal({
             </div>
           </div>
 
-          {/* Tombol Batal & Tugaskan / Simpan Perubahan */}
           <div className="pt-3 border-t border-gray-100 flex items-center justify-end gap-2.5">
             <button
               type="button"

@@ -4,7 +4,6 @@ const { authenticate, authorizeRoles } = require("../middleware/authMiddleware")
 const rekapController = require("../controllers/rekapController");
 const rankingTendikController = require("../controllers/rankingTendikController");
 
-// Tahap 7E: Pemeringkatan Tendik Terbaik & Filter Terbanyak-Tersedikit (khusus atasan & superadmin)
 router.get(
     "/rekap-kinerja/ranking-tendik",
     authenticate,

@@ -23,7 +23,6 @@ const OFFICIAL_TENDIK_POSITIONS = [
     { name: "Staff A&K FTI Unand", type: "tendik" },
 ];
 
-// 19 Tenaga Kependidikan Resmi FTI Universitas Andalas
 const OFFICIAL_TENDIK_ACCOUNTS = [
     {
         nama: "Eka Arianti, S.Kom., M.M.",
@@ -267,8 +266,6 @@ async function ensureOfficialPositionsAndHierarchy(connection) {
         .map((p) => p.name)
         .filter((n) => !["Kepala Kantor Sekretariat", "Kasi Administrasi dan Umum", "Kasi Keuangan dan Aset"].includes(n));
 
-    // Petakan setiap jabatan Tendik resmi ke Kasi atasan utamanya sesuai struktur FTI aktual
-    // (hindari mendaftarkan kedua Kasi sekaligus pada jabatan yang hanya berada di bawah 1 Kasi agar auto-fill atasan tidak ambigu)
     const primaryKasiByPosition = new Map();
     for (const acc of OFFICIAL_TENDIK_ACCOUNTS) {
         if (acc.role !== "Tendik") continue;
@@ -320,7 +317,6 @@ async function migrateLegacyRikiBasra(connection) {
     const oldId = riki.id_pengguna;
     const newId = widya.id_pengguna;
 
-    // Alihkan seluruh relasi atasan & transaksi dari Riki Basra ke Widya Astuti secara aman
     const fkUpdates = [
         ["pengguna", "id_atasan"],
         ["penugasan", "id_pemberi"],
@@ -350,11 +346,9 @@ async function migrateLegacyRikiBasra(connection) {
                 [newId, oldId]
             );
         } catch {
-            // Abaikan jika tabel/kolom opsional tidak ada
         }
     }
 
-    // Khusus anggota_kepanitiaan (bisa ada unique constraint id_kepanitiaan + id_pengguna)
     try {
         await connection.execute(
             `UPDATE IGNORE anggota_kepanitiaan SET id_pengguna = ? WHERE id_pengguna = ?`,
@@ -365,7 +359,6 @@ async function migrateLegacyRikiBasra(connection) {
             [oldId]
         );
     } catch {
-        // Abaikan jika tabel tidak ada
     }
 
     try {
@@ -414,10 +407,8 @@ async function mergeDuplicatePosition(connection, oldName, canonicalName) {
     const oldId = Number(oldPos.id_jabatan);
     const newId = Number(targetPos.id_jabatan);
 
-    // Pastikan jabatan kanonis aktif sebelum menyalin aturan hierarki
     await connection.execute("UPDATE jabatan SET aktif = TRUE WHERE id_jabatan = ?", [newId]);
 
-    // 1. Salin aturan jabatan_atasan terlebih dahulu (sebelum memindahkan pengguna agar trigger trg_pengguna_bu lolos)
     await connection.execute(
         `INSERT IGNORE INTO jabatan_atasan (id_jabatan, id_jabatan_atasan, wajib_unit_sama)
          SELECT ?, ja.id_jabatan_atasan, ja.wajib_unit_sama
@@ -435,7 +426,6 @@ async function mergeDuplicatePosition(connection, oldName, canonicalName) {
         [newId, oldId, newId]
     );
 
-    // 2. Putuskan id_atasan yang tidak cocok dengan aturan jabatan kanonis agar trigger pengguna tidak menolak pemindahan
     await connection.execute(
         `UPDATE pengguna child
          LEFT JOIN pengguna parent ON parent.id_pengguna = child.id_atasan
@@ -463,13 +453,11 @@ async function mergeDuplicatePosition(connection, oldName, canonicalName) {
         [newId, oldId]
     );
 
-    // 3. Pindahkan seluruh pengguna ke jabatan kanonis
     await connection.execute(
         "UPDATE pengguna SET id_jabatan = ?, jenis_pengguna = ? WHERE id_jabatan = ?",
         [newId, targetPos.untuk_jenis, oldId]
     );
 
-    // 4. Pindahkan tupoksi secara aman (hindari duplikat uraian di jabatan tujuan)
     const [targetTupoksi] = await connection.execute(
         "SELECT id_tupoksi, uraian_tupoksi FROM tupoksi WHERE id_jabatan = ?",
         [newId]
@@ -496,7 +484,6 @@ async function mergeDuplicatePosition(connection, oldName, canonicalName) {
         }
     }
 
-    // 5. Bersihkan aturan jabatan_atasan lama lalu hapus jabatan duplikat
     await connection.execute(
         "DELETE FROM jabatan_atasan WHERE id_jabatan = ? OR id_jabatan_atasan = ?",
         [oldId, oldId]
@@ -515,7 +502,6 @@ async function syncOfficialTendik(connection, { passwordHash = DEFAULT_PASSWORD_
     await ensureTendikColumns(connection);
     await ensureOfficialPositionsAndHierarchy(connection);
 
-    // Gabungkan & hapus jabatan duplikat Kasi/Seksi/Kepala Seksi sebelum menyinkronkan akun
     const mergedKepalaSeksi = await mergeDuplicatePosition(
         connection,
         "Kepala Seksi Keuangan dan Aset",
@@ -532,7 +518,6 @@ async function syncOfficialTendik(connection, { passwordHash = DEFAULT_PASSWORD_
         "Kasi Administrasi dan Umum"
     );
 
-    // 1. Upsert 19 Tendik resmi FTI Unand (tanpa menyentuh Pimpinan & Superadmin)
     for (const item of OFFICIAL_TENDIK_ACCOUNTS) {
         const [[unitRow]] = await connection.execute(
             "SELECT id_unit FROM unit_kerja WHERE nama_unit = ? LIMIT 1",
@@ -621,7 +606,6 @@ async function syncOfficialTendik(connection, { passwordHash = DEFAULT_PASSWORD_
         }
     }
 
-    // 2. Perbarui relasi id_atasan 1-level-down untuk seluruh 19 Tendik (cek hierarki agar tidak melanggar trigger)
     for (const item of OFFICIAL_TENDIK_ACCOUNTS) {
         if (!item.atasanEmail) continue;
         const [[child]] = await connection.execute(
@@ -653,7 +637,6 @@ async function syncOfficialTendik(connection, { passwordHash = DEFAULT_PASSWORD_
         );
     }
 
-    // 3. Tangani akun lama Riki Basra secara aman (migrasi FK ke Widya Astuti lalu hapus/nonaktifkan)
     const rikiResult = await migrateLegacyRikiBasra(connection);
 
     return {

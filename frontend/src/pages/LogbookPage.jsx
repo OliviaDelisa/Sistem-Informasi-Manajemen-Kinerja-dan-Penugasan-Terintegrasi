@@ -4,10 +4,10 @@ import LogbookFatalRejectModal from '../components/LogbookFatalRejectModal';
 import UnifiedLogbookMonitoring from '../components/UnifiedLogbookMonitoring';
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { API_BASE_URL } from '../services/apiConfig';
-import { 
-  fetchLogbooks, 
+import {
+  fetchLogbooks,
   fetchLogbookAssignments,
-  saveLogbook, 
+  saveLogbook,
   submitLogbookRevision,
   saveLogbookRevisionDraft,
   fetchSubordinates,
@@ -330,7 +330,6 @@ function LastPageEvidencePreview({
         </div>
       )}
 
-      {/* Cap Approval ditempatkan di bawah bukti/kegiatan, bukan overlay di atas foto (#70) */}
       <div className="w-full px-3 py-2.5 bg-emerald-50/95 border-t-2 border-[#0F5132]/35 flex items-center justify-between gap-2 text-left">
         <div className="min-w-0">
           <div className="text-[10px] font-black tracking-wider text-[#0F5132] uppercase">APPROVED · TERVALIDASI</div>
@@ -354,24 +353,20 @@ export default function LogbookPage({ user, onQueueCountChange }) {
   const isKepalaKantor = roleSlug === 'kepalakantor';
   const isDekan = roleSlug === 'dekan';
   const isWakilDekan = /wakil dekan/i.test(user?.position || user?.jabatan || '');
-  // Patch 7F: Pisahkan Dekan (pure monitoring read-only) dengan Wakil Dekan I/II (validator Kepala Kantor & Kasi bypass)
   const isDekanOnly = isDekan && !isWakilDekan;
   const [fatalRejectOpen, setFatalRejectOpen] = useState(false);
   const hasTupoksi = user?.jenisPengguna === 'tendik' || isTendik || isKasi || isKepalaKantor;
   const isManualSourceRole = isDekan || isKepalaKantor || isKasi || isTendik;
   const isSupervisorRole = isKasi || isKepalaKantor || isDekan;
 
-  
   const [activeTab, setActiveTab] = useState(isDekan ? 'bawahan' : 'saya');
 
-  // ─── DATA STATE LOGBOOK SAYA ────────────────────────────────────────────────
   const [logbooks, setLogbooks] = useState([]);
   const [summary, setSummary] = useState({ total: 0, sah: 0, review: 0, revisi: 0 });
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState(null);
   const [isExportingPersonalLogbooks, setIsExportingPersonalLogbooks] = useState(false);
 
-  // ─── STATE TAB LOGBOOK BAWAHAN ───────────────────────────────────────────────
   const [subordinates, setSubordinates] = useState([]);
   const [selectedSubordinateId, setSelectedSubordinateId] = useState(null);
   const [subordinateLogbooks, setSubordinateLogbooks] = useState([]);
@@ -391,7 +386,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
   const [dekanPeriodFilter, setDekanPeriodFilter] = useState('');
   const [dekanOwnerFilter, setDekanOwnerFilter] = useState('Semua');
 
-  // Modal Review & Validasi Bawahan
   const [reviewingLogbook, setReviewingLogbook] = useState(null);
   const [reviewDecision, setReviewDecision] = useState('validasi');
   const [reviewNotes, setReviewNotes] = useState('');
@@ -407,7 +401,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
   const [worksheetTargetUserId, setWorksheetTargetUserId] = useState(null);
   const [worksheetCanValidate, setWorksheetCanValidate] = useState(false);
 
-  // ─── STATE DETAIL LOGBOOK BAWAHAN ────────────────────────────────────────────
   const [selectedSubordinateLogbookId, setSelectedSubordinateLogbookId] = useState(null);
   const [subordinateDetailData, setSubordinateDetailData] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -424,23 +417,19 @@ export default function LogbookPage({ user, onQueueCountChange }) {
   useEffect(() => {
     if (typeof onQueueCountChange !== 'function') return;
 
-    // Modul 6 (#50): Dekan tidak memvalidasi logbook sehingga badge antrean selalu 0
     const queueCount = isDekan ? 0 : Number(subordinateSummary?.antrean ?? 0);
     onQueueCountChange(queueCount);
   }, [isDekan, subordinateSummary, onQueueCountChange]);
 
-  // ─── FILTER STATE ───────────────────────────────────────────────────────────
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('Semua');
   const [selectedStatusTab, setSelectedStatusTab] = useState('Semua');
   const [periode, setPeriode] = useState('Semua Periode');
   const [showPeriodeDropdown, setShowPeriodeDropdown] = useState(false);
 
-  // ─── PAGINATION STATE ────────────────────────────────────────────────────────
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 8;
 
-  // Generate dynamic periode options
   const periodeOptions = useMemo(() => {
     const now = new Date();
     const monthsId = [
@@ -460,7 +449,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
     ]));
   }, []);
 
-  // ─── MODAL STATE ────────────────────────────────────────────────────────────
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isWorksheetOpen, setIsWorksheetOpen] = useState(false);
   const [worksheetDate, setWorksheetDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -473,7 +461,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
   const [isSubmittingRevision, setIsSubmittingRevision] = useState(false);
   const [isSavingRevisionDraft, setIsSavingRevisionDraft] = useState(false);
 
-  // ─── FORM STATE (Tambah Logbook) ────────────────────────────────────────────
   const [formTanggal, setFormTanggal] = useState(() => getTodayWibDateStr());
   const [formDurasi, setFormDurasi] = useState('3');
   const [formKategori, setFormKategori] = useState(isDosen ? 'Kepanitiaan' : hasTupoksi ? 'Penugasan Tupoksi' : 'Penugasan Tambahan');
@@ -488,7 +475,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
   const [formUraian, setFormUraian] = useState('');
   const [formTarget, setFormTarget] = useState('');
 
-  // ─── EVIDEN UPLOAD STATE ─────────────────────────────────────────────────────
   const [evidenFile, setEvidenFile] = useState(null);
   const [evidenTitle, setEvidenTitle] = useState('');
   const [isDragging, setIsDragging] = useState(false);
@@ -505,7 +491,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
     return () => URL.revokeObjectURL(previewUrl);
   }, [evidenFile]);
 
-  // ─── REVISI FORM STATE ───────────────────────────────────────────────────────
   const [revisionDraft, setRevisionDraft] = useState(null);
   const [revisionEvidenceFile, setRevisionEvidenceFile] = useState(null);
   const [revisionEvidenceAction, setRevisionEvidenceAction] = useState('keep');
@@ -553,7 +538,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
               try {
                 const errorData = await response.json();
                 if (errorData.message?.toLowerCase().includes('belum tersedia')) message = 'File lama tidak tersedia secara fisik. Silakan unggah kembali file ini.';
-              } catch { /* Respons bukan JSON; gunakan pesan standar. */ }
+              } catch {  }
               throw new Error(message);
             }
             if (!contentType.startsWith('image/') && contentType !== 'application/pdf') {
@@ -617,12 +602,10 @@ export default function LogbookPage({ user, onQueueCountChange }) {
     }
   }, [selectedLogbookDetail]);
 
-  // ─── HELPERS ─────────────────────────────────────────────────────────────────
   const showToast = (msg) => {
     showSuccess(String(msg).replace(/^✓\s*/, ''));
   };
 
-  // ─── LOAD DATA DARI API ───────────────────────────────────────────────────────
   const loadLogbooks = useCallback(async () => {
     if (!currentUserId) return;
     setLoading(true);
@@ -655,8 +638,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
     if (!currentUserId || isExportingPersonalLogbooks) return;
     setIsExportingPersonalLogbooks(true);
     try {
-      // Ekspor selalu meminta ulang data tervalidasi milik akun aktif dari database,
-      // tanpa terpengaruh tab status yang sedang dipilih pada daftar.
       const res = await fetchLogbooks(currentUserId, {
         periode: periode && periode !== 'Semua Periode' ? periode : undefined,
         kategori: selectedCategory !== 'Semua' ? selectedCategory : undefined,
@@ -678,7 +659,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
     loadLogbooks();
   }, [loadLogbooks]);
 
-  // ─── LOAD DATA BAWAHAN (Untuk Role Atasan) ──────────────────────────────────
   const loadSubordinates = useCallback(async () => {
     if (!currentUserId || !isSupervisorRole) return;
     try {
@@ -686,7 +666,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
       if (res.success && res.data) {
         setSubordinates(res.data);
         if (!res.data.some((item) => Number(item.id_pengguna) === Number(selectedSubordinateId))) {
-          // Utamakan bawahan yang sedang memiliki logbook menunggu pemeriksaan.
           setSelectedSubordinateId(res.data[0]?.id_pengguna || null);
         }
       }
@@ -753,8 +732,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
     }
   }, [isSupervisorRole, isDekan, selectedSubordinateId, activeTab, loadSubordinateEntries]);
 
-  // Refresh antrean selama tab Bawahan terbuka agar pengiriman ulang dari
-  // pegawai segera muncul tanpa atasan perlu memuat ulang halaman.
   useEffect(() => {
     if (activeTab !== 'bawahan') return undefined;
 
@@ -778,7 +755,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
   }, [activeTab, isDekan, isSupervisorRole, selectedSubordinateId,
     loadDekanLogbooks, loadSubordinates, loadSubordinateEntries]);
 
-  // Handler eksekusi review oleh atasan
   const handleReviewSubmit = async (e) => {
     e.preventDefault();
     if (!reviewingLogbook) return;
@@ -817,7 +793,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
     }
   };
 
-  // ─── HANDLER DETAIL LOGBOOK BAWAHAN (Tampilan Gambar 1) ──────────────────────
   const loadSubordinateLogbookDetail = useCallback(async (idLogbook) => {
     if (!idLogbook || !currentUserId) return;
     setDetailLoading(true);
@@ -933,7 +908,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
     }
   };
 
-  // Parsing bullet items target (> item 1, > item 2)
   const targetBulletList = useMemo(() => {
     if (!subordinateDetailData?.logbook?.target) return [];
     const raw = subordinateDetailData.logbook.target;
@@ -944,14 +918,12 @@ export default function LogbookPage({ user, onQueueCountChange }) {
       .map(line => line.replace(/^[>\-\*•]\s*/, ''));
   }, [subordinateDetailData?.logbook?.target]);
 
-  // Persentase realisasi dari hasil
   const realisasiPercent = useMemo(() => {
     if (!subordinateDetailData?.logbook?.hasil) return '100';
     const match = subordinateDetailData.logbook.hasil.match(/(\d{1,3})%/);
     return match ? match[1] : '100';
   }, [subordinateDetailData?.logbook?.hasil]);
 
-  // ─── FILTER LOKAL (search + tab, sudah dikirim ke API, ini sebagai safety net) ─
   const filteredLogbooks = useMemo(() => {
     return logbooks.filter((item) => {
       const matchSearch =
@@ -1029,7 +1001,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
     return filteredLogbooks.slice(currentStartIndex, currentStartIndex + itemsPerPage);
   }, [filteredLogbooks, currentStartIndex, itemsPerPage]);
 
-  // ─── HITUNGAN KARTU — murni dari API summary (data real DB) ─────────────────
   const sahCount = summary.sah ?? logbooks.filter((l) => l.statusKey === 'sah').length;
   const reviewCount = summary.review ?? logbooks.filter((l) => l.statusKey === 'review').length;
   const revisiCount = summary.revisi ?? logbooks.filter((l) => l.statusKey === 'revisi').length;
@@ -1053,7 +1024,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
     setEvidenTitle(file.name.replace(/\.[^/.]+$/, ''));
   };
 
-  // ─── HANDLER: SIMPAN LOGBOOK BARU KE DB ──────────────────────────────────────
   const handleCreateLogbook = async (e) => {
     e.preventDefault();
     if (!formJudul.trim() || !formUraian.trim()) {
@@ -1112,7 +1082,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
       setSelectedCategory('Semua');
       setSelectedStatusTab('Semua');
       setSearchTerm('');
-      await loadLogbooks(); 
+      await loadLogbooks();
     } catch (err) {
       console.error('saveLogbook error:', err);
       showError('Gagal menyimpan logbook: ' + err.message);
@@ -1153,7 +1123,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
     setFormIdPenugasan((current) => matches.some((row) => String(row.id) === String(current)) ? current : String(matches[0]?.id || ''));
   }, [formKategori, logbookAssignments]);
 
-  // ─── HANDLER: KIRIM ULANG REVISI KE DB ───────────────────────────────────────
   const buildRevisionPayload = async () => ({
     idPengguna: currentUserId,
     evidenceAction: revisionEvidenceAction,
@@ -1215,7 +1184,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
       setRevisionEvidenceAction('keep');
 
       showToast('✓ Revisi logbook berhasil dikirim ulang ke peninjau!');
-      await loadLogbooks(); 
+      await loadLogbooks();
     } catch (err) {
       console.error('submitRevision error:', err);
       showError('Gagal mengirim revisi: ' + err.message);
@@ -1289,7 +1258,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
   return (
     <div data-work-page className="flex-1 bg-[#F8FAFC] min-h-screen p-6 sm:p-8">
 
-      {/* Tab Switcher */}
       {isSupervisorRole && (
         <div className="inline-flex items-center gap-1.5 mb-6 bg-white p-1.5 rounded-2xl border border-slate-200/80 shadow-2xs">
           {!isDekan && (
@@ -1338,7 +1306,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
         </div>
       )}
 
-      {/* API Error Banner */}
       {apiError && (
         <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
           <span>⚠️</span>
@@ -1352,14 +1319,11 @@ export default function LogbookPage({ user, onQueueCountChange }) {
         </div>
       )}
 
-      {/* ─── KONTEN TAB: MONITORING & VALIDASI LOGBOOK BAWAHAN TERPADU (Refactor 7F-2 Single Source of Truth) ─── */}
       {isSupervisorRole && activeTab === 'bawahan' ? (
         <UnifiedLogbookMonitoring user={user} onQueueCountChange={onQueueCountChange} />
       ) : false ? (
         selectedSubordinateLogbookId ? (
-          /* JIKA MEMILIH SALAH SATU LOGBOOK BAWAHAN: TAMPILKAN HALAMAN DETAIL (SESUAI GAMBAR 1) */
           <div className="space-y-6">
-            {/* Top Bar Navigasi Kembali */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-gray-200 shadow-2xs">
               <div className="flex items-center gap-3">
                 <button
@@ -1395,7 +1359,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
               )}
             </div>
 
-            {/* Detail Body */}
             {detailLoading ? (
               <div className="bg-white rounded-3xl p-8 border border-gray-200 animate-pulse space-y-6">
                 <div className="h-8 bg-gray-100 rounded-xl w-3/4" />
@@ -1419,7 +1382,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
               </div>
             ) : subordinateDetailData?.logbook ? (
               <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 shadow-2xs space-y-6">
-                {/* Strip Metadata Pegawai Bawahan */}
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-gray-100">
                   <div className="flex items-center gap-3.5">
                     <div className="w-12 h-12 rounded-full bg-[#EBF3FE] text-[#1E3A8A] flex items-center justify-center font-black text-sm shrink-0 border border-blue-100">
@@ -1469,7 +1431,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                   </div>
                 </div>
 
-                {/* Rincian kegiatan logbook */}
                 <div className="bg-white border border-gray-200 rounded-2xl p-5">
                   <div className="text-[11px] font-extrabold tracking-wider text-gray-400 uppercase">INFORMASI KEGIATAN</div>
                   <h2 className="text-lg sm:text-xl font-bold text-[#0B1C30] mt-1.5 leading-snug">
@@ -1483,9 +1444,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                   </div>
                 </div>
 
-                {/* SECTION: TWO SIDE-BY-SIDE BOXES (Target Kinerja vs Realisasi & Ketercapaian) */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  {/* Box 1 (Kiri): TARGET KINERJA DISETUJUI */}
                   <div className="bg-[#EEF5FF] border border-[#D5E5FA] rounded-2xl p-5 flex flex-col justify-between">
                     <div>
                       <div className="flex items-center gap-2 text-xs font-black tracking-wider text-gray-700 uppercase mb-3">
@@ -1513,7 +1472,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                     </div>
                   </div>
 
-                  {/* Box 2 (Kanan): REALISASI & KETERCAPAIAN */}
                   <div className="bg-[#F2FAF4] border border-[#DCFCE7] rounded-2xl p-5 flex flex-col justify-between">
                     <div>
                       <div className="flex items-center gap-2 text-xs font-black tracking-wider text-gray-700 uppercase mb-3">
@@ -1544,7 +1502,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                   </div>
                 </div>
 
-                {/* SECTION: BERKAS PENDUKUNG / EVIDEN DIGITAL */}
                 <div>
                   <div className="text-[11px] font-extrabold tracking-wider text-gray-400 uppercase mb-3">
                     BERKAS PENDUKUNG / EVIDEN DIGITAL
@@ -1643,7 +1600,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                   );
                 })()}
 
-                {/* SECTION: ACTION BUTTONS (Minta Perbaikan / Revisi & Validasi dengan TTE Digital) */}
                 {!subordinateDetailData.logbook.canReview && subordinateDetailData.logbook.status === 'perlu_revisi' && (
                   <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
                     Permintaan revisi telah dikirim. Logbook menunggu perbaikan dari pemiliknya.
@@ -1654,7 +1610,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                     Logbook sedang menunggu pemeriksaan dari {subordinateDetailData.logbook.nama_peninjau_aktif}.
                   </p>
                 )}
-                {/* Modul 6 (#50 & #61) & Tahap 7C/7F: Tombol Validasi / Tolak Fatal untuk atasan langsung 1 tingkat & Wakil Dekan I/II (khusus logbook Kepala Kantor) */}
                 {((!isDekan && subordinateProfile?.canValidate !== false) || (isWakilDekan && subordinateDetailData.logbook.role_pemilik === 'Kepala Kantor')) ? (
                 <div className="flex flex-wrap items-center justify-end gap-2.5 pt-4 border-t border-gray-100">
                   <button
@@ -1749,7 +1704,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                   </div>
                 )}
 
-                {/* SECTION: RIWAYAT REVIEW & VALIDASI DARI DATABASE */}
                 {(subordinateDetailData.riwayatReview?.length > 0 || subordinateDetailData.riwayatValidasi?.length > 0) && (
                   <div className="mt-6 pt-5 border-t border-gray-100">
                     <div className="text-xs font-bold text-gray-700 uppercase tracking-wider mb-3 flex items-center gap-2">
@@ -1782,9 +1736,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
             ) : null}
           </div>
         ) : (
-          /* JIKA BELUM MEMILIH LOGBOOK: TAMPILKAN DAFTAR ANTREAN LOGBOOK BAWAHAN */
           <div className="space-y-6">
-            {/* Header */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
                 {isDekanOnly ? 'Monitoring Logbook Bawahan' : 'Validasi Logbook Bawahan'}
@@ -1796,7 +1748,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
               )}
             </div>
 
-            {/* Bar Antrean Otorisasi & Periode */}
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div className="flex items-center gap-3">
                 <h2 className="text-base font-bold text-[#0B1C30]">
@@ -1859,7 +1810,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
               </div>
             )}
 
-            {/* Pemilih / Info Bawahan (1 tingkat: Dapat Validasi | >1 tingkat: Read-Only) (#61) */}
             {!isDekan && (
             <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="flex items-center gap-3.5">
@@ -1920,7 +1870,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
             </div>
             )}
 
-            {/* Filter status validasi logbook bawahan */}
             {!isDekanOnly && (
             <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-gray-200 bg-white p-2 shadow-2xs" role="tablist" aria-label="Filter status validasi logbook bawahan">
               {[
@@ -1938,7 +1887,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
             </div>
             )}
 
-            {/* Daftar Kartu Logbook Bawahan (Sesuai Desain Gambar User) */}
             {(isDekan ? dekanLogbookLoading : subordinateLoading) ? (
               <div className="space-y-4">
                 {[1, 2].map((i) => (
@@ -2035,7 +1983,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                       onClick={() => openSubordinateDetail(item.id)}
                       className="bg-white rounded-2xl p-5 sm:p-6 border border-gray-200 shadow-2xs border-l-4 border-l-[#0F5132] transition-all hover:shadow-md hover:border-gray-300 cursor-pointer group"
                     >
-                      {/* Baris 1: Avatar, Nama, Jabatan, Badge Realisasi % */}
                       <div className="flex items-start justify-between gap-3 mb-3">
                         <div className="flex items-center gap-3">
                           <div className="w-11 h-11 rounded-full bg-[#EBF3FE] text-[#1E3A8A] flex items-center justify-center font-black text-xs sm:text-sm shrink-0 border border-blue-100">
@@ -2058,7 +2005,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                         </div>
                       </div>
 
-                      {/* Baris 2: Beban Kerja / Judul & Uraian */}
                       <div className="my-2.5">
                         <div className="text-xs font-bold text-gray-800 leading-snug group-hover:text-[#0F5132] transition-colors">
                           {item.judul}
@@ -2073,7 +2019,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                         )}
                       </div>
 
-                      {/* Baris 3: Horizontal Progress Bar Hijau */}
                       {!isDekan && <div className="my-3">
                         <div className="flex items-center justify-between text-[11px] font-semibold text-gray-500 mb-1">
                           <span>Beban Kerja &amp; Kelengkapan Eviden</span>
@@ -2084,7 +2029,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                         </div>
                       </div>}
 
-                      {/* Baris 4: Footer Kartu (Diterima, Lampiran, Status, Tombol Aksi) */}
                       <div className="pt-3 border-t border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                         <div className="flex flex-wrap items-center gap-3 text-gray-500">
                           <span>Diterima: <strong>{item.tanggal}</strong> {item.waktu ? `(${item.waktu})` : ''}</span>
@@ -2160,9 +2104,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
           </div>
         )
       ) : (
-        /* ─── KONTEN TAB: LOGBOOK SAYA (PRIBADI) ─── */
         <>
-          {/* Page Header */}
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-5">
             <div>
               <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
@@ -2171,7 +2113,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {/* Periode Dropdown */}
               <div className="relative">
                 <button
                   onClick={() => setShowPeriodeDropdown(!showPeriodeDropdown)}
@@ -2209,7 +2150,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
             </div>
           </div>
 
-          {/* Summary Metric Cards (3 Modern Cards) */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
             <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs">
               <div className="flex items-center justify-between">
@@ -2264,9 +2204,7 @@ export default function LogbookPage({ user, onQueueCountChange }) {
             </div>
           </div>
 
-          {/* Main Content Card: Filter & Table */}
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
-            {/* Section Header */}
             <div className="px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100">
               <div className="flex items-center gap-3">
                 <h2 className="text-sm font-bold text-slate-900">Daftar Logbook Kegiatan</h2>
@@ -2300,7 +2238,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
               </button>
             </div>
 
-            {/* Filter and Search Bar */}
             <div className="px-6 py-3.5 border-b border-slate-100 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 bg-slate-50/30">
               <div className="relative flex-1">
                 <input
@@ -2340,7 +2277,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
               </div>
             </div>
 
-            {/* Daftar Logbook Harian (#70) atau Rincian Item */}
             {listViewMode === 'harian' ? (
               <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Daftar logbook harian">
                 {(() => {
@@ -2569,7 +2505,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
             </div>
             )}
 
-            {/* Footer & Pagination */}
             <div className="px-6 py-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
               <div>
                 {loading ? (
@@ -2623,9 +2558,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
         </>
       )}
 
-      {/* ═══════════════════════════════════════════════════════════════════════
-          MODAL 1: Tambah Logbook Kegiatan
-      ═══════════════════════════════════════════════════════════════════════ */}
       {isAddModalOpen && (
         <div className="work-modal fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-2xl sm:max-w-3xl shadow-2xl border border-gray-100 overflow-hidden animate-scale-up">
@@ -2635,7 +2567,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
             </div>
 
             <form onSubmit={handleCreateLogbook} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
-              {/* Info Pengguna Login */}
               <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 text-xs">
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
@@ -2726,14 +2657,12 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                 <input type="text" placeholder="Misal: BAP & Presensi Mahasiswa, 1 Berita Acara, Draf Bab 4" value={formTarget} onChange={(e) => setFormTarget(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs" />
               </div>
 
-              {/* Unggah Bukti Pendukung Kinerja (Eviden) */}
               <div>
                 <label className="block text-xs font-bold text-gray-800 mb-2">
                   Unggah Bukti Pendukung Kinerja (Opsional)
                 </label>
 
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
-                  {/* Left Column: Dropzone Box */}
                   <div
                     onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
                     onDragLeave={() => setIsDragging(false)}
@@ -2767,7 +2696,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                     <p className="text-[11px] text-gray-400 mt-1">Format JPG, JPEG, PNG, PDF • Maksimal 5 MB</p>
                   </div>
 
-                  {/* Right Column: File Details & Active File Card */}
                   <div className="md:col-span-5 bg-[#F4F8FC] rounded-2xl p-3.5 flex flex-col justify-between border border-[#E2ECF8]">
                     <div>
                       <label className="block text-xs font-semibold text-gray-800 mb-1.5">Keterangan / Judul Eviden</label>
@@ -2780,7 +2708,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                       />
                     </div>
 
-                    {/* Preview gambar sebelum disimpan */}
                     {evidenFile ? (
                       <div className="mt-3 bg-white rounded-xl p-2.5 border border-gray-100 shadow-2xs">
                         {evidenPreviewUrl && (getEvidenceMimeType(evidenFile) === 'application/pdf'
@@ -2825,9 +2752,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
         </div>
       )}
 
-      {/* ═══════════════════════════════════════════════════════════════════════
-          MODAL 2: Detail Logbook & Penanganan Revisi
-      ═══════════════════════════════════════════════════════════════════════ */}
       {selectedLogbookDetail?.statusKey === 'revisi' && (
         <div className="work-modal fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
           <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-2xl animate-scale-up sm:max-w-3xl">
@@ -2948,7 +2872,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
             </div>
 
             <div className={`min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 ${isRevisionDetail ? 'space-y-4 text-sm' : 'space-y-4 text-xs'}`}>
-              {/* Alert jika butuh perbaikan */}
               {selectedLogbookDetail.statusKey === 'revisi' && (
                 <div className="p-4 rounded-xl bg-red-50 border border-red-200">
                   <div className="flex items-center gap-2 text-red-800 font-bold mb-1">
@@ -3055,7 +2978,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                 </div>
               </div>
 
-              {/* Pemilik hanya dapat mengubah isi logbook ketika status revisi. */}
               {selectedLogbookDetail.statusKey === 'revisi' && (
                 <form onSubmit={handleResubmitRevision} className="mt-4 pt-4 border-t border-gray-200">
                   <h4 className="font-bold text-gray-800 mb-3">Perbaiki logbook sebelum dikirim ulang:</h4>
@@ -3241,9 +3163,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
         </div>
       )}
 
-      {/* ═══════════════════════════════════════════════════════════════════════
-          MODAL 3: Ekspor Rekap BKD / SKP
-      ═══════════════════════════════════════════════════════════════════════ */}
       {isExportModalOpen && (
         <div className="work-modal fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-gray-100 overflow-hidden animate-scale-up">
@@ -3282,9 +3201,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
         </div>
       )}
 
-      {/* ═══════════════════════════════════════════════════════════════════════
-          MODAL 4: Review & Validasi Logbook Bawahan (Untuk Role Atasan)
-      ═══════════════════════════════════════════════════════════════════════ */}
       {reviewingLogbook && (
         <div className="work-modal fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl border border-gray-100 overflow-hidden animate-scale-up">
@@ -3305,7 +3221,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
             </div>
 
             <form onSubmit={handleReviewSubmit} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto text-xs">
-              {/* Detail Logbook Bawahan */}
               <div className="grid grid-cols-2 gap-3 bg-gray-50 p-3.5 rounded-xl border border-gray-200">
                 <div>
                   <span className="text-[10px] font-bold text-gray-400 uppercase block">Tanggal & Waktu</span>
@@ -3347,7 +3262,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                 </div>
               </div>
 
-              {/* Form Keputusan Atasan */}
               <div className="pt-3 border-t border-gray-200 space-y-3">
                 <label className="block text-xs font-bold text-gray-800">
                   Keputusan Atasan Langsung <span className="text-red-500">*</span>
@@ -3449,9 +3363,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
         </div>
       )}
 
-      {/* ═══════════════════════════════════════════════════════════════════════
-          MODAL 4: Review & Validasi Logbook Bawahan (Untuk Role Atasan)
-      ═══════════════════════════════════════════════════════════════════════ */}
       {reviewingLogbook && (
         <div className="work-modal fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl border border-gray-100 overflow-hidden animate-scale-up">
@@ -3472,7 +3383,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
             </div>
 
             <form onSubmit={handleReviewSubmit} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto text-xs">
-              {/* Detail Logbook Bawahan */}
               <div className="grid grid-cols-2 gap-3 bg-gray-50 p-3.5 rounded-xl border border-gray-200">
                 <div>
                   <span className="text-[10px] font-bold text-gray-400 uppercase block">Tanggal & Waktu</span>
@@ -3514,7 +3424,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                 </div>
               </div>
 
-              {/* Form Keputusan Atasan */}
               <div className="pt-3 border-t border-gray-200 space-y-3">
                 <label className="block text-xs font-bold text-gray-800">
                   Keputusan Atasan Langsung <span className="text-red-500">*</span>
@@ -3643,7 +3552,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
               </div>
 
               <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-4 items-start text-xs text-gray-700">
-                {/* Preview Halaman Akhir Bukti Logbook */}
                 <div>
                   <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700 mb-1.5">
                     <span>Preview Halaman Akhir</span>
@@ -3666,7 +3574,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
                   />
                 </div>
 
-                {/* Kontrol Geser & Info */}
                 <div className="space-y-3">
                   <p className="leading-relaxed">
                     Logbook milik <strong>{subordinateDetailData.logbook.nama_pegawai}</strong> akan disahkan dan stempel approval dibubuhkan pada berkas bukti terbaru.
@@ -3815,7 +3722,6 @@ export default function LogbookPage({ user, onQueueCountChange }) {
           </form>
         </div>
       )}
-
 
       <DailyWorksheetModal
         isOpen={isWorksheetOpen}

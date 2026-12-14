@@ -1,14 +1,5 @@
 import React from 'react';
 
-/**
- * Komponen Tombol Delegasi Terpadu (Global Delegation Lock — #86 perluasan).
- * Membaca langsung `task.delegation_ui_state` dari backend agar perilaku tombol
- * seragam di seluruh role (Dekan, Wadek 1 & 2, Kepala Kantor, Kasi):
- * - CAN_DELEGATE      -> Tombol aktif "Delegasikan"
- * - CAN_REDELEGATE    -> Tombol aktif "↱ Delegasikan Ulang" (hanya setelah bawahan menolak)
- * - WAITING_RESPONSE  -> Tombol disabled dengan tooltip alasan menunggu respon bawahan
- * - LOCKED_HIDE       -> Disembunyikan (return null)
- */
 export default function DelegationActionButton({ task, onClick }) {
   if (!task) return null;
 

@@ -60,7 +60,6 @@ export default function RejectAssignmentModal({
             </div>
           )}
 
-          {/* Informasi Tugas yang Akan Ditolak */}
           <div className="p-4 rounded-xl bg-[#F8FAFC] border border-gray-200 flex flex-col gap-1.5">
             <div className="text-xs font-bold text-[#BA1A1A]">
               ID Penugasan: #PN-{String(assignment.id_penugasan).padStart(3, '0')}
@@ -78,7 +77,6 @@ export default function RejectAssignmentModal({
             </div>
           </div>
 
-          {/* Textarea Wajib Alasan Penolakan */}
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-bold text-[#0B1C30]">
               Alasan Penolakan <span className="text-[#BA1A1A]">*</span>
@@ -93,7 +91,6 @@ export default function RejectAssignmentModal({
             />
           </div>
 
-          {/* Tombol Batal dan Kirim Alasan Penolakan */}
           <div className="pt-3 border-t border-gray-100 flex items-center justify-end gap-2.5">
             <button
               type="button"

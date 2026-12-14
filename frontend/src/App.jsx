@@ -8,7 +8,6 @@ import { fetchJumlahMenunggu } from './services/kepanitiaanApi'
 import { fetchSubordinates } from './services/logbookApi'
 import { useNotification } from './context/NotificationContext'
 
-// Code-splitting (Lighthouse Optimization): hanya LoginPage yang dimuat awal; seluruh halaman internal dimuat on-demand
 const DashboardPage = lazy(() => import('./pages/DashboardPage'))
 const AccountManagementPage = lazy(() => import('./pages/AccountManagementPage'))
 const PositionManagementPage = lazy(() => import('./pages/PositionManagementPage'))
@@ -91,7 +90,6 @@ function saveStoredUser(nextUser) {
       window.localStorage.removeItem(AUTH_STORAGE_KEY)
     }
   } catch {
-    // abaikan jika storage penuh / mode privat
   }
 }
 
@@ -181,17 +179,14 @@ function App() {
     }
   }, [])
 
-  // Sinkronkan URL awal saat sesi dipulihkan dari localStorage (misal saat refresh di '/')
   useEffect(() => {
     if (!loggedIn || !user || typeof window === 'undefined') return
     const expectedPath = getPathForMenu(activeMenu, selectedRiwayatId)
     if (window.location.pathname === '/' || window.location.pathname === '/login') {
       window.history.replaceState({ menu: activeMenu, riwayatId: selectedRiwayatId }, '', expectedPath)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loggedIn])
 
-  // Dengarkan tombol Back (←) dan Forward (→) browser agar halaman ikut berpindah
   useEffect(() => {
     if (!loggedIn || !user || typeof window === 'undefined') return undefined
     const handlePopState = () => {
@@ -263,7 +258,6 @@ function App() {
       const res = await fetchJumlahMenunggu(uid)
       setKepanitiaanPending(Math.max(0, Number(res?.data?.jumlah) || 0))
     } catch {
-      // badge boleh gagal diam-diam
     }
   }, [user])
 

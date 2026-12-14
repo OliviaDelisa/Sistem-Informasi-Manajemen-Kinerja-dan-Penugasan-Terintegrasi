@@ -18,9 +18,6 @@ function formatTanggalWibIndonesia(date = new Date()) {
     return `${Number(d)} ${BULAN_ID[Number(m) - 1] || m} ${y}`;
 }
 
-/**
- * FR-03 (Tahap 7D): Generator PDF Monokrom Resmi FTI Universitas Andalas untuk Dokumen Tupoksi
- */
 function streamTupoksiPdf(res, { positions = [], signerName = "Eka Arianti, S.Kom., M.M.", signerNip = "198002282002122001", filename = "Tupoksi_FTI_Unand.pdf" }) {
     const doc = new PDFDocument({
         size: "A4",
@@ -42,7 +39,6 @@ function streamTupoksiPdf(res, { positions = [], signerName = "Eka Arianti, S.Ko
     const contentWidth = right - left;
     const tanggalCetak = formatTanggalWibIndonesia(new Date());
 
-    // Kop Surat Resmi Monokrom FTI Universitas Andalas
     doc.fillColor("#000000");
     doc.font("Helvetica-Bold").fontSize(10.5).text("KEMENTERIAN PENDIDIKAN TINGGI, SAINS, DAN TEKNOLOGI", left, 42, {
         width: contentWidth,
@@ -61,12 +57,10 @@ function streamTupoksiPdf(res, { positions = [], signerName = "Eka Arianti, S.Ko
         align: "center",
     });
 
-    // Garis pemisah ganda hitam-putih
     const lineY = doc.y + 8;
     doc.lineWidth(1.8).moveTo(left, lineY).lineTo(right, lineY).stroke("#000000");
     doc.lineWidth(0.6).moveTo(left, lineY + 3).lineTo(right, lineY + 3).stroke("#000000");
 
-    // Judul Dokumen
     doc.y = lineY + 18;
     doc.font("Helvetica-Bold").fontSize(12).text("URAIAN TUGAS POKOK DAN FUNGSI (TUPOKSI)", left, doc.y, {
         width: contentWidth,
@@ -87,7 +81,6 @@ function streamTupoksiPdf(res, { positions = [], signerName = "Eka Arianti, S.Ko
                 doc.addPage();
             }
 
-            // Header Jabatan (monokrom tegas)
             const boxY = doc.y;
             doc.lineWidth(0.75).rect(left, boxY, contentWidth, 22).stroke("#000000");
             doc.font("Helvetica-Bold").fontSize(10).text(
@@ -122,7 +115,6 @@ function streamTupoksiPdf(res, { positions = [], signerName = "Eka Arianti, S.Ko
         });
     }
 
-    // Blok Pengesahan (kanan bawah)
     if (doc.y > doc.page.height - 150) {
         doc.addPage();
     }

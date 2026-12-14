@@ -33,9 +33,6 @@ async function parseJsonResponse(res, fallbackError) {
   return body;
 }
 
-// ======================================================
-// UC-03: Dashboard Monitoring Kinerja
-// ======================================================
 export async function fetchDashboardData(userId, params = {}) {
   const res = await fetch(`${API_BASE_URL}/dashboard${buildQuery(params)}`, {
     headers: buildHeaders(userId),
@@ -43,9 +40,6 @@ export async function fetchDashboardData(userId, params = {}) {
   return parseJsonResponse(res, 'Data dashboard gagal dimuat');
 }
 
-// ======================================================
-// UC-18: Rekap Kinerja, Beban Kerja & Presensi
-// ======================================================
 export async function fetchRekapKinerja(userId, params = {}) {
   const res = await fetch(`${API_BASE_URL}/rekap${buildQuery(params)}`, {
     headers: buildHeaders(userId),
@@ -60,9 +54,6 @@ export async function fetchRekapDetailPegawai(userId, idPegawai, params = {}) {
   return parseJsonResponse(res, 'Gagal memuat detail kinerja pegawai');
 }
 
-// ======================================================
-// UC-19: Rekomendasi Penerima Tugas (SPK)
-// ======================================================
 export async function fetchCalonRekomendasi(userId) {
   const res = await fetch(`${API_BASE_URL}/rekomendasi/calon`, {
     headers: buildHeaders(userId),
@@ -80,9 +71,6 @@ export async function hitungRekomendasiSpk(userId, payload, signal) {
   return parseJsonResponse(res, 'Gagal menghitung rekomendasi SPK');
 }
 
-// ======================================================
-// UC-21: Mencatat Pelanggaran Disiplin (Kepala Kantor)
-// ======================================================
 export async function fetchDaftarDisiplin(userId, params = {}) {
   const res = await fetch(`${API_BASE_URL}/disiplin${buildQuery(params)}`, {
     headers: buildHeaders(userId),
@@ -131,9 +119,6 @@ export async function downloadBuktiDisiplinApi(userId, idPelanggaran, fallbackNa
   URL.revokeObjectURL(url);
 }
 
-// ======================================================
-// UC-20: Unduh Laporan Kinerja & Logbook
-// ======================================================
 export async function fetchOpsiLaporan(userId) {
   const res = await fetch(`${API_BASE_URL}/laporan/opsi`, {
     headers: buildHeaders(userId),
@@ -175,9 +160,6 @@ export async function downloadLaporanApi(userId, payload) {
   return { filename };
 }
 
-// ======================================================
-// UC-25: Audit Trail (Superadmin, Read-Only)
-// ======================================================
 export async function fetchAuditTrail(userId, params = {}) {
   const res = await fetch(`${API_BASE_URL}/audit${buildQuery(params)}`, {
     headers: buildHeaders(userId),
