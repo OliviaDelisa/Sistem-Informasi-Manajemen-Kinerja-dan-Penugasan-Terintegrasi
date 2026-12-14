@@ -2606,6 +2606,7 @@ async function listNotifikasi(req, res) {
         const [rows] = await connection.execute(
             `SELECT n.*,
                     pengirim.nama AS nama_pengirim,
+                    pengirim.username AS username_pengirim,
                     jpengirim.nama_jabatan AS jabatan_pengirim,
                     pg.deskripsi AS deskripsi_penugasan,
                     pg.status AS status_penugasan

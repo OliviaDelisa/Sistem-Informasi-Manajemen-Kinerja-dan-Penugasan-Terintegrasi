@@ -529,10 +529,11 @@ async function tugasSaya(req, res) {
         const isKetua = saya.peran === "Ketua";
         const tugas = await kepanitiaanModel.findTugas(id, isKetua ? null : user.id_pengguna);
         const selesai = await kepanitiaanModel.isSelesai(id);
+        const logbookBelumValidasi = isKetua ? await kepanitiaanModel.countUnvalidatedLogbooks(id) : 0;
         const anggotaAktif = isKetua
             ? (await kepanitiaanModel.findAcceptedMembers(id)).filter((a) => a.idPengguna !== Number(user.id_pengguna))
             : [];
-        res.json({ success: true, data: { peran: saya.peran, isKetua, selesai, tugas, anggotaAktif } });
+        res.json({ success: true, data: { peran: saya.peran, isKetua, selesai, logbookBelumValidasi, tugas, anggotaAktif } });
     } catch (error) {
         sendError(res, error);
     }

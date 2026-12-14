@@ -1,11 +1,136 @@
 const { GoogleGenAI, Type } = require("@google/genai");
 
-function createGeminiClient(apiKey) {
-    const trimmed = String(apiKey || "").trim();
-    if (trimmed.startsWith("AQ.")) {
-        return new GoogleGenAI({ vertexai: true, apiKey: trimmed });
+function normalizeApiKey(rawKey) {
+    let trimmed = String(rawKey || "").trim();
+    if (/^GEMINI_API_KEY\s*=/i.test(trimmed)) {
+        trimmed = trimmed.replace(/^GEMINI_API_KEY\s*=\s*/i, "").trim();
     }
-    return new GoogleGenAI({ apiKey: trimmed });
+    if (
+        (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+        (trimmed.startsWith("'") && trimmed.endsWith("'"))
+    ) {
+        trimmed = trimmed.slice(1, -1).trim();
+    }
+    return trimmed;
+}
+
+function buildClientConfigs(rawKey) {
+    const apiKey = normalizeApiKey(rawKey);
+    if (!apiKey) return [];
+    if (String(process.env.GEMINI_USE_VERTEXAI || "").toLowerCase() === "true") {
+        return [{ vertexai: true, apiKey }];
+    }
+    return [{ apiKey, httpOptions: { apiVersion: "v1beta" } }];
+}
+
+function getOcrModelCandidates() {
+    return Array.from(
+        new Set(
+            [
+                (process.env.GEMINI_OCR_MODEL || process.env.GEMINI_MODEL || "").trim(),
+                "gemini-2.5-flash",
+                "gemini-2.5-flash-lite",
+                "gemini-2.0-flash",
+            ].filter(Boolean)
+        )
+    );
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function parseJsonSafe(raw) {
+    const cleaned = String(raw || "")
+        .trim()
+        .replace(/^```(?:json)?\s*/i, "")
+        .replace(/\s*```$/i, "")
+        .trim();
+    return JSON.parse(cleaned);
+}
+
+async function generateJsonWithGemini({ apiKey, prompt, fileBuffer, mimeType, responseSchema }) {
+    const clientConfigs = buildClientConfigs(apiKey);
+    const modelCandidates = getOcrModelCandidates();
+    const safeMime =
+        mimeType === "image/jpg"
+            ? "image/jpeg"
+            : mimeType && mimeType !== "application/octet-stream"
+              ? mimeType
+              : "application/pdf";
+    const base64Data = fileBuffer.toString("base64");
+
+    let lastError = null;
+    const normalizedKey = normalizeApiKey(apiKey);
+    const keyHint = normalizedKey
+        ? `${normalizedKey.slice(0, 4)}...${normalizedKey.slice(-4)}`
+        : "EMPTY";
+
+    for (const clientConfig of clientConfigs) {
+        const ai = new GoogleGenAI(clientConfig);
+        const endpointMode = clientConfig.vertexai ? "vertexai" : "gemini-v1beta";
+        for (const modelName of modelCandidates) {
+            for (let attempt = 1; attempt <= 2; attempt += 1) {
+                try {
+                    const response = await ai.models.generateContent({
+                        model: modelName,
+                        contents: [
+                            {
+                                role: "user",
+                                parts: [
+                                    { text: prompt },
+                                    {
+                                        inlineData: {
+                                            mimeType: safeMime,
+                                            data: base64Data,
+                                        },
+                                    },
+                                ],
+                            },
+                        ],
+                        config: {
+                            responseMimeType: "application/json",
+                            responseSchema,
+                            temperature: 0.1,
+                        },
+                    });
+                    const rawText = typeof response?.text === "function" ? response.text() : response?.text;
+                    if (!rawText) {
+                        throw new Error("Respons kosong dari Gemini API.");
+                    }
+                    return parseJsonSafe(rawText);
+                } catch (err) {
+                    lastError = err;
+                    const msg = String(err?.message || err || "");
+                    console.warn(
+                        `[Gemini OCR] mode=${endpointMode} model=${modelName} attempt=${attempt} key=${keyHint} error:`,
+                        msg
+                    );
+                    const isFatalAuth =
+                        msg.includes("API_KEY_INVALID") ||
+                        msg.includes("ACCESS_TOKEN_TYPE_UNSUPPORTED") ||
+                        msg.includes("401") ||
+                        msg.includes("403") ||
+                        msg.includes("PERMISSION_DENIED");
+                    if (isFatalAuth) {
+                        throw err;
+                    }
+                    const isModelMissing =
+                        msg.includes("404") ||
+                        msg.includes("NOT_FOUND") ||
+                        msg.includes("not found") ||
+                        msg.includes("INVALID_ARGUMENT") ||
+                        msg.includes("400");
+                    if (isModelMissing) {
+                        break;
+                    }
+                    if (attempt < 2) {
+                        await sleep(900);
+                    }
+                }
+            }
+        }
+    }
+
+    throw lastError || new Error("Respons kosong dari Gemini API.");
 }
 
 const ACADEMIC_TITLE_PATTERNS = [
@@ -191,7 +316,7 @@ const OCR_RESPONSE_SCHEMA = {
 };
 
 async function extractSkWithGemini(fileBuffer, mimeType) {
-    const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+    const apiKey = normalizeApiKey(process.env.GEMINI_API_KEY);
     if (!apiKey) {
         const err = new Error(
             "GEMINI_API_KEY belum dikonfigurasi pada server. Silakan isi form secara manual sambil melihat preview dokumen."
@@ -200,7 +325,6 @@ async function extractSkWithGemini(fileBuffer, mimeType) {
         throw err;
     }
 
-    const ai = createGeminiClient(apiKey);
     const prompt = `Anda adalah asisten OCR dokumen resmi kepanitiaan/penugasan di Fakultas Teknologi Informasi (FTI), Universitas Andalas.
 Dokumen yang dilampirkan dapat berupa Surat Keputusan (SK), Surat Tugas, Nota Dinas, atau surat penunjukan panitia lainnya (dengan frasa seperti "Menugaskan kepada:", "Menimbang:", daftar tabel lampiran, atau daftar bernomor di badan surat).
 Ekstrak informasi berikut secara akurat:
@@ -212,100 +336,13 @@ Ekstrak informasi berikut secara akurat:
 6. anggota: Seluruh daftar pengurus dan anggota panitia (termasuk Ketua, Wakil Ketua, Sekretaris, Bendahara, Koordinator, dan Anggota). Untuk setiap orang, tulis nama_di_sk (persis seperti di dokumen), nama_tanpa_gelar (hanya nama inti tanpa gelar akademik/profesi), dan jabatan_kepanitiaan.
 Kembalikan hasil hanya dalam format JSON sesuai skema.`;
 
-    const modelCandidates = Array.from(
-        new Set(
-            [
-                (process.env.GEMINI_OCR_MODEL || "").trim(),
-                "gemini-3.5-flash-lite",
-                "gemini-3.8-flash",
-                "gemini-2.5-flash",
-            ].filter(Boolean)
-        )
-    );
-
-    const safeMime =
-        mimeType === "image/jpg"
-            ? "image/jpeg"
-            : mimeType && mimeType !== "application/octet-stream"
-              ? mimeType
-              : "application/pdf";
-    const base64Data = fileBuffer.toString("base64");
-
-    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-    const parseJsonSafe = (raw) => {
-        const cleaned = String(raw || "")
-            .trim()
-            .replace(/^```(?:json)?\s*/i, "")
-            .replace(/\s*```$/i, "")
-            .trim();
-        return JSON.parse(cleaned);
-    };
-
-    let parsed = null;
-    let lastError = null;
-
-    outer: for (const modelName of modelCandidates) {
-        for (let attempt = 1; attempt <= 2; attempt += 1) {
-            try {
-                const response = await ai.models.generateContent({
-                    model: modelName,
-                    contents: [
-                        {
-                            role: "user",
-                            parts: [
-                                { text: prompt },
-                                {
-                                    inlineData: {
-                                        mimeType: safeMime,
-                                        data: base64Data,
-                                    },
-                                },
-                            ],
-                        },
-                    ],
-                    config: {
-                        responseMimeType: "application/json",
-                        responseSchema: OCR_RESPONSE_SCHEMA,
-                        temperature: 0.1,
-                    },
-                });
-                const rawText = typeof response?.text === "function" ? response.text() : response?.text;
-                if (!rawText) {
-                    throw new Error("Respons kosong dari Gemini API.");
-                }
-                parsed = parseJsonSafe(rawText);
-                lastError = null;
-                break outer;
-            } catch (err) {
-                lastError = err;
-                const msg = String(err?.message || "");
-                const isFatalAuth =
-                    msg.includes("API_KEY_INVALID") ||
-                    msg.includes("401") ||
-                    msg.includes("403") ||
-                    msg.includes("PERMISSION_DENIED");
-                if (isFatalAuth) {
-                    throw err;
-                }
-                const isModelMissing =
-                    msg.includes("404") ||
-                    msg.includes("NOT_FOUND") ||
-                    msg.includes("INVALID_ARGUMENT") ||
-                    msg.includes("400");
-                if (isModelMissing) {
-                    // Langsung pindah ke model cadangan
-                    break;
-                }
-                // Transient error (cold-start, 503, 500, 429, network, JSON glitch): retry 1x sebelum pindah model
-                if (attempt < 2) {
-                    await sleep(900);
-                }
-            }
-        }
-    }
-    if (lastError || !parsed) {
-        throw lastError || new Error("Respons kosong dari Gemini API.");
-    }
+    const parsed = await generateJsonWithGemini({
+        apiKey,
+        prompt,
+        fileBuffer,
+        mimeType,
+        responseSchema: OCR_RESPONSE_SCHEMA,
+    });
     const normalizeDate = (val) => {
         const s = String(val || "").trim();
         return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : "";
@@ -338,14 +375,10 @@ Kembalikan hasil hanya dalam format JSON sesuai skema.`;
  * menggunakan Gemini API (multimodal structured JSON output).
  */
 async function extractTupoksiWithGemini(fileBuffer, mimeType, targetJabatanName = "") {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey || !apiKey.trim()) {
+    const apiKey = normalizeApiKey(process.env.GEMINI_API_KEY);
+    if (!apiKey) {
         throw new Error("GEMINI_API_KEY belum dikonfigurasi pada server backend (.env).");
     }
-
-    const ai = createGeminiClient(apiKey);
-    const base64Data = fileBuffer.toString("base64");
-    const safeMime = mimeType === "image/jpg" ? "image/jpeg" : (mimeType || "application/pdf");
 
     const focusInstruction = targetJabatanName
         ? `Jika dokumen memuat tupoksi untuk beberapa jabatan, utamakan mengekstrak butir tugas/fungsi untuk jabatan "${targetJabatanName}". Jika dokumen hanya memuat satu daftar tugas/fungsi umum, ekstrak seluruh butir tugas yang ada.`
@@ -373,60 +406,13 @@ Aturan:
         required: ["items"],
     };
 
-    const candidateModels = [
-        (process.env.GEMINI_OCR_MODEL || process.env.GEMINI_MODEL || "").trim(),
-        "gemini-3.5-flash-lite",
-        "gemini-3.8-flash",
-    ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
-
-    let response = null;
-    let lastError = null;
-    for (const modelName of candidateModels) {
-        try {
-            response = await ai.models.generateContent({
-                model: modelName,
-                contents: [
-                    {
-                        role: "user",
-                        parts: [
-                            { text: prompt },
-                            {
-                                inlineData: {
-                                    mimeType: safeMime,
-                                    data: base64Data,
-                                },
-                            },
-                        ],
-                    },
-                ],
-                config: {
-                    responseMimeType: "application/json",
-                    responseSchema,
-                    temperature: 0.1,
-                },
-            });
-            lastError = null;
-            break;
-        } catch (err) {
-            lastError = err;
-            const msg = String(err?.message || "");
-            const isModelIssue =
-                msg.includes("404") ||
-                msg.includes("not found") ||
-                msg.includes("NOT_FOUND") ||
-                msg.includes("INVALID_ARGUMENT") ||
-                msg.includes("400");
-            if (!isModelIssue) throw err;
-        }
-    }
-    if (lastError) throw lastError;
-
-    const rawText = typeof response?.text === "function" ? response.text() : response?.text;
-    if (!rawText) {
-        throw new Error("Respons kosong dari layanan pembacaan dokumen.");
-    }
-
-    const parsed = JSON.parse(rawText);
+    const parsed = await generateJsonWithGemini({
+        apiKey,
+        prompt,
+        fileBuffer,
+        mimeType,
+        responseSchema,
+    });
     const cleaned = (Array.isArray(parsed.items) ? parsed.items : [])
         .map((s) => String(s || "").replace(/^\s*(?:\d+[.)]|[a-zA-Z][.)]|[-•*])\s*/, "").trim())
         .filter((s) => s.length >= 3);
@@ -446,6 +432,8 @@ Aturan:
 }
 
 module.exports = {
+    normalizeApiKey,
+    buildClientConfigs,
     stripAcademicTitles,
     normalizeJabatanKepanitiaan,
     matchMembersToCandidates,

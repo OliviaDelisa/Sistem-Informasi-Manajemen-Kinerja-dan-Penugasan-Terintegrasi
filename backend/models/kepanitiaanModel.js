@@ -2,6 +2,7 @@ const db = require("../config/database");
 const { appCache } = require("../utils/memoryCache");
 const { catatAudit } = require("../services/auditService");
 const { syncCompletedCommitteeTaskToLogbook } = require("./logbookModel");
+const path = require("path");
 const fs = require("fs/promises");
 
 const EXCLUDED_ROLES = ["Superadmin", "Dekan / Wakil Dekan"];
@@ -622,6 +623,7 @@ async function createTugas({ idKepanitiaan, idPemberi, namaPemberi, idPenerima, 
 async function updateProgresTugas({ idPenugasan, idKepanitiaan, idPengguna, persen, catatan, bukti }) {
     const connection = await db.getConnection();
     let syncedLogbook = null;
+    let savedProof = null;
     try {
         await connection.beginTransaction();
         const [[task]] = await connection.execute(
@@ -637,7 +639,6 @@ async function updateProgresTugas({ idPenugasan, idKepanitiaan, idPengguna, pers
         }
         const statusBaru = persen === 100 ? "Selesai" : "Dikerjakan";
 
-        let savedProof = null;
         if (bukti?.berkasDataBase64 && bukti?.jenisBerkas) {
             const mimeMap = {
                 "application/pdf": ".pdf",
@@ -753,6 +754,15 @@ async function isSelesai(idKepanitiaan) {
     return row ? row.status_kepanitiaan === "selesai" : null;
 }
 
+async function countUnvalidatedLogbooks(idKepanitiaan) {
+    const [[row]] = await db.execute(
+        `SELECT COUNT(*) AS jumlah FROM logbook
+         WHERE id_kepanitiaan = ? AND status <> 'divalidasi'`,
+        [idKepanitiaan],
+    );
+    return Number(row?.jumlah || 0);
+}
+
 async function tutup({ idKepanitiaan, idPengguna, namaPenutup }) {
     const connection = await db.getConnection();
     try {
@@ -772,6 +782,19 @@ async function tutup({ idKepanitiaan, idPengguna, namaPenutup }) {
         const belum = Number(hitung.jumlah);
         if (belum > 0) {
             throw statusError(409, `Masih ada ${belum} tugas yang belum selesai. Selesaikan semua tugas terlebih dahulu.`);
+        }
+
+        const [[hitungLogbook]] = await connection.execute(
+            `SELECT COUNT(*) AS jumlah FROM logbook
+             WHERE id_kepanitiaan = ? AND status <> 'divalidasi'`,
+            [idKepanitiaan],
+        );
+        const logbookBelumValidasi = Number(hitungLogbook.jumlah);
+        if (logbookBelumValidasi > 0) {
+            throw statusError(
+                409,
+                `Masih ada ${logbookBelumValidasi} logbook kepanitiaan yang belum divalidasi atau masih dalam proses revisi. Selesaikan validasi seluruh logbook terlebih dahulu.`,
+            );
         }
 
         await connection.execute(
@@ -835,5 +858,5 @@ module.exports = {
     createPengajuanSk, listPengajuanSk, findPengajuanSkById, updatePengajuanSk, deletePengajuanSk,
     findForUser, findMember, countPending, respond,
     addMember, findAcceptedMembers, findTugas, findTugasById, createTugas, updateProgresTugas,
-    isSelesai, tutup,
+    isSelesai, countUnvalidatedLogbooks, tutup,
 };

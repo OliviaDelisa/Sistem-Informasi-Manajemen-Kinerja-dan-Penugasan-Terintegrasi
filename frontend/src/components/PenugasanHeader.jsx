@@ -149,7 +149,7 @@ export default function PenugasanHeader({
               aria-expanded={openDropdown}
               className="relative size-11 md:size-8 rounded-full flex items-center justify-center text-slate-600 bg-slate-100 hover:bg-slate-200/70 transition-colors cursor-pointer"
             >
-              <span className="text-xs">🔔</span>
+              <Icon name="bell" size={16} />
               {unreadCount > 0 && (
                 <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-bold flex items-center justify-center border border-white">
                   {unreadCount}

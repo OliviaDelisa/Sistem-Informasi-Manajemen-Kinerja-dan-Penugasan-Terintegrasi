@@ -212,14 +212,31 @@ async function requestPasswordReset(req, res) {
             keterangan: `${user.nama} (${user.username}) mengajukan permintaan reset password.${catatan ? ` Catatan: ${catatan}` : ""}`,
         });
 
+        // Ambil seluruh Superadmin aktif untuk notifikasi in-app dan email
+        const [admins] = await db.execute(
+            `SELECT p.id_pengguna, p.nama, p.username
+             FROM pengguna p
+             INNER JOIN \`role\` r ON r.id_role = p.id_role
+             WHERE r.nama_role = 'Superadmin' AND p.status_akun = 'aktif'`
+        );
+
+        const detailPengirim = `${user.nama} (${user.username}${user.nama_jabatan ? ` · ${user.nama_jabatan}` : ""})`;
+        const pesanNotif = `${detailPengirim} mengajukan permintaan reset password.${catatan ? ` Catatan: ${catatan}` : ""}`;
+
+        for (const admin of admins) {
+            try {
+                await db.execute(
+                    `INSERT INTO notifikasi (id_penerima, id_pengirim, jenis, judul, pesan)
+                     VALUES (?, ?, 'REQUEST_RESET_PASSWORD', 'Permintaan Reset Password', ?)`,
+                    [admin.id_pengguna, user.id_pengguna, pesanNotif]
+                );
+            } catch (notifErr) {
+                console.warn("Gagal menyimpan notifikasi reset password:", notifErr.message);
+            }
+        }
+
         // Kirim notifikasi email ke seluruh Superadmin aktif (non-blocking, fail-safe)
         (async () => {
-            const [admins] = await db.execute(
-                `SELECT p.nama, p.username
-                 FROM pengguna p
-                 INNER JOIN \`role\` r ON r.id_role = p.id_role
-                 WHERE r.nama_role = 'Superadmin' AND p.status_akun = 'aktif'`
-            );
             for (const admin of admins) {
                 emailService.sendForgotPasswordRequestToAdminEmail({
                     to: admin.username,

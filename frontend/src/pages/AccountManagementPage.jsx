@@ -20,7 +20,7 @@ const roleBadgeColors = new Map([
   ['Tendik', 'border-rose-200 bg-rose-50 text-rose-800'],
 ])
 
-export default function AccountManagementPage({ actorId }) {
+export default function AccountManagementPage({ actorId, initialSearch = null }) {
   const [users, setUsers] = useState([])
   const [units, setUnits] = useState([])
   const [positions, setPositions] = useState([])
@@ -40,6 +40,15 @@ export default function AccountManagementPage({ actorId }) {
   useEffect(() => {
     if (resetTarget && !resetDialog.current?.open) resetDialog.current?.showModal()
   }, [resetTarget])
+
+  useEffect(() => {
+    if (initialSearch?.seq && initialSearch?.query) {
+      setSearch(initialSearch.query)
+      setRoleFilter('all')
+      setUnitFilter('all')
+      setUnassignedFilter(false)
+    }
+  }, [initialSearch?.seq, initialSearch?.query])
 
   useEffect(() => {
     Promise.all([getUsers(), getUnits(), getPositions()])

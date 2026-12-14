@@ -12,6 +12,7 @@ const config = {
 const db = mysql.createPool({
     ...config,
     database: process.env.DB_NAME,
+    charset: "utf8mb4_unicode_ci",
     waitForConnections: true,
     connectionLimit: Number(process.env.DB_CONNECTION_LIMIT || 8),
     queueLimit: 0,
@@ -534,8 +535,8 @@ async function initializeDatabase() {
         for (const statement of statements) {
             await connection.query(statement);
         }
-        await require("./seed").seedDatabase(connection);
         await require("./triggers").installTriggers(connection);
+        await require("./seed").seedDatabase(connection);
     } finally {
         connection.release();
     }

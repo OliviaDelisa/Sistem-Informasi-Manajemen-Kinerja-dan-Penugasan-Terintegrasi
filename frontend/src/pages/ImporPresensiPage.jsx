@@ -235,7 +235,6 @@ export default function ImporPresensiPage({ user }) {
 
   // Saved database records state
   const [employees, setEmployees] = useState([])
-  const [periods, setPeriods] = useState([])
   const [dbSummary, setDbSummary] = useState({
     totalPegawai: 0,
     totalSesi: 0,
@@ -245,14 +244,15 @@ export default function ImporPresensiPage({ user }) {
   })
   const [loadingDb, setLoadingDb] = useState(true)
   const [search, setSearch] = useState('')
-  const [selectedPeriod, setSelectedPeriod] = useState('')
-  const [selectedDate, setSelectedDate] = useState('')
+  const [startDate, setStartDate] = useState('')
+  const [endDate, setEndDate] = useState('')
   const [completenessFilter, setCompletenessFilter] = useState('semua')
 
   // Employee detail view state
   const [detailEmployee, setDetailEmployee] = useState(null)
   const [detailSessions, setDetailSessions] = useState([])
-  const [detailPeriod, setDetailPeriod] = useState('')
+  const [detailStartDate, setDetailStartDate] = useState('')
+  const [detailEndDate, setDetailEndDate] = useState('')
   const [detailFilter, setDetailFilter] = useState('semua')
   const [loadingDetail, setLoadingDetail] = useState(false)
 
@@ -261,14 +261,14 @@ export default function ImporPresensiPage({ user }) {
   const [error, setError] = useState('')
 
   const loadPresensi = useCallback(async () => {
+    setError('')
     setLoadingDb(true)
     try {
       const payload = await getPresensi({
-        periode: selectedDate ? '' : selectedPeriod,
-        tanggal: selectedDate,
+        tanggalMulai: startDate,
+        tanggalSelesai: endDate,
       })
       setEmployees(payload.employees || [])
-      setPeriods(payload.periods || [])
       setDbSummary(payload.summary || {
         totalPegawai: 0,
         totalSesi: 0,
@@ -281,7 +281,7 @@ export default function ImporPresensiPage({ user }) {
     } finally {
       setLoadingDb(false)
     }
-  }, [selectedPeriod, selectedDate])
+  }, [startDate, endDate])
 
   useEffect(() => {
     loadPresensi()
@@ -290,14 +290,16 @@ export default function ImporPresensiPage({ user }) {
   async function openEmployeeDetail(employee) {
     setError('')
     setDetailEmployee(employee)
-    setDetailPeriod(selectedPeriod)
+    setDetailStartDate(startDate)
+    setDetailEndDate(endDate)
     setDetailFilter('semua')
     setLoadingDetail(true)
     try {
       const payload = await getPresensiByEmployee(employee.nomor_pegawai, {
-        periode: selectedPeriod,
+        tanggalMulai: startDate,
+        tanggalSelesai: endDate,
       })
-      setDetailEmployee(payload.employee || employee)
+      if (payload.employee) setDetailEmployee(payload.employee)
       setDetailSessions(payload.sessions || [])
     } catch (requestError) {
       setError(requestError.message)
@@ -306,20 +308,42 @@ export default function ImporPresensiPage({ user }) {
     }
   }
 
-  async function handleDetailPeriodChange(nextPeriod) {
-    setDetailPeriod(nextPeriod)
+  async function reloadDetailSessions(nextStartDate, nextEndDate) {
     if (!detailEmployee) return
+    setError('')
     setLoadingDetail(true)
     try {
       const payload = await getPresensiByEmployee(detailEmployee.nomor_pegawai, {
-        periode: nextPeriod,
+        tanggalMulai: nextStartDate,
+        tanggalSelesai: nextEndDate,
       })
+      if (payload.employee) setDetailEmployee(payload.employee)
       setDetailSessions(payload.sessions || [])
     } catch (requestError) {
       setError(requestError.message)
     } finally {
       setLoadingDetail(false)
     }
+  }
+
+  function handleDetailStartDateChange(nextStart) {
+    const adjustedEnd = detailEndDate && nextStart && nextStart > detailEndDate ? nextStart : detailEndDate
+    setDetailStartDate(nextStart)
+    setDetailEndDate(adjustedEnd)
+    reloadDetailSessions(nextStart, adjustedEnd)
+  }
+
+  function handleDetailEndDateChange(nextEnd) {
+    const adjustedStart = detailStartDate && nextEnd && nextEnd < detailStartDate ? nextEnd : detailStartDate
+    setDetailStartDate(adjustedStart)
+    setDetailEndDate(nextEnd)
+    reloadDetailSessions(adjustedStart, nextEnd)
+  }
+
+  function resetDetailDates() {
+    setDetailStartDate('')
+    setDetailEndDate('')
+    reloadDetailSessions('', '')
   }
 
   async function handleFileChange(event) {
@@ -491,7 +515,13 @@ export default function ImporPresensiPage({ user }) {
             <button
               type="button"
               className="attendance-back-link"
-              onClick={() => { setDetailEmployee(null); setDetailSessions([]) }}
+              onClick={() => {
+                setDetailEmployee(null)
+                setDetailSessions([])
+                setDetailStartDate('')
+                setDetailEndDate('')
+                setError('')
+              }}
             >
               ← Kembali
             </button>
@@ -513,29 +543,51 @@ export default function ImporPresensiPage({ user }) {
         </div>
 
         <div className="data-panel attendance-table-panel">
-          <div className="attendance-table-heading">
+          <div className="attendance-table-heading attendance-table-heading--stacked">
             <h2>Riwayat Sesi ({filteredDetailSessions.length})</h2>
-            <div className="attendance-table-tools">
-              <select
-                value={detailPeriod}
-                onChange={(event) => handleDetailPeriodChange(event.target.value)}
-                aria-label="Filter periode"
-              >
-                <option value="">Semua periode</option>
-                {periods.map((period) => (
-                  <option key={period} value={period}>{period}</option>
-                ))}
-              </select>
+            <div className="attendance-table-tools attendance-filter-bar">
+              <div className="attendance-date-range" role="group" aria-label="Filter rentang tanggal">
+                <label className="attendance-date-field">
+                  <span>Dari</span>
+                  <input
+                    type="date"
+                    value={detailStartDate}
+                    max={detailEndDate || undefined}
+                    onChange={(event) => handleDetailStartDateChange(event.target.value)}
+                    aria-label="Tanggal mulai"
+                  />
+                </label>
+                <label className="attendance-date-field">
+                  <span>Sampai</span>
+                  <input
+                    type="date"
+                    value={detailEndDate}
+                    min={detailStartDate || undefined}
+                    onChange={(event) => handleDetailEndDateChange(event.target.value)}
+                    aria-label="Tanggal selesai"
+                  />
+                </label>
+                {(detailStartDate || detailEndDate) && (
+                  <button
+                    type="button"
+                    className="attendance-reset-dates"
+                    onClick={resetDetailDates}
+                    title="Hapus rentang tanggal"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
               <select
                 value={detailFilter}
                 onChange={(event) => setDetailFilter(event.target.value)}
                 aria-label="Filter kelengkapan detail"
               >
                 <option value="semua">Semua sesi</option>
-                <option value="lengkap">Presensi lengkap</option>
-                <option value="belum_lengkap">Belum lengkap</option>
-                <option value="open">Status OPEN</option>
-                <option value="closed">Status CLOSED</option>
+                <option value="lengkap">Lengkap (scan terpenuhi)</option>
+                <option value="belum_lengkap">Belum lengkap (scan kurang)</option>
+                <option value="open">Status OPEN (belum ditutup)</option>
+                <option value="closed">Status CLOSED (sudah ditutup)</option>
               </select>
             </div>
           </div>
@@ -780,56 +832,73 @@ export default function ImporPresensiPage({ user }) {
 
       {/* SAVED ATTENDANCE TABLE GROUPED BY EMPLOYEE */}
       <div className="data-panel attendance-table-panel">
-        <div className="attendance-table-heading">
+        <div className="attendance-table-heading attendance-table-heading--stacked">
           <h2>Rekap Presensi ({filteredEmployees.length})</h2>
-          <div className="attendance-table-tools">
+          <div className="attendance-table-tools attendance-filter-bar">
             <input
               type="search"
+              className="attendance-search-input"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Cari nama, nomor pegawai, email..."
+              placeholder="Cari nama, nomor pegawai, email, atau unit..."
+              aria-label="Cari pegawai presensi"
             />
-            <select
-              value={selectedPeriod}
-              onChange={(event) => {
-                setSelectedPeriod(event.target.value)
-                setSelectedDate('')
-              }}
-              aria-label="Filter periode"
-            >
-              <option value="">Semua periode</option>
-              {periods.map((period) => (
-                <option key={period} value={period}>{period}</option>
-              ))}
-            </select>
-            <div className="attendance-date-filter">
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(event) => setSelectedDate(event.target.value)}
-                aria-label="Filter tanggal spesifik"
-                title="Saring berdasarkan tanggal tertentu"
-              />
-              {selectedDate && (
+            <div className="attendance-date-range" role="group" aria-label="Filter rentang tanggal">
+              <label className="attendance-date-field">
+                <span>Dari</span>
+                <input
+                  type="date"
+                  value={startDate}
+                  max={endDate || undefined}
+                  onChange={(event) => {
+                    const nextStart = event.target.value
+                    setStartDate(nextStart)
+                    if (endDate && nextStart && nextStart > endDate) {
+                      setEndDate(nextStart)
+                    }
+                  }}
+                  aria-label="Tanggal mulai"
+                />
+              </label>
+              <label className="attendance-date-field">
+                <span>Sampai</span>
+                <input
+                  type="date"
+                  value={endDate}
+                  min={startDate || undefined}
+                  onChange={(event) => {
+                    const nextEnd = event.target.value
+                    setEndDate(nextEnd)
+                    if (startDate && nextEnd && nextEnd < startDate) {
+                      setStartDate(nextEnd)
+                    }
+                  }}
+                  aria-label="Tanggal selesai"
+                />
+              </label>
+              {(startDate || endDate) && (
                 <button
                   type="button"
-                  className="attendance-clear-date"
-                  onClick={() => setSelectedDate('')}
-                  title="Hapus filter tanggal"
+                  className="attendance-reset-dates"
+                  onClick={() => {
+                    setStartDate('')
+                    setEndDate('')
+                  }}
+                  title="Hapus filter rentang tanggal"
                 >
-                  ×
+                  Reset
                 </button>
               )}
             </div>
             <select
               value={completenessFilter}
               onChange={(event) => setCompletenessFilter(event.target.value)}
-              aria-label="Filter kelengkapan"
+              aria-label="Filter status presensi"
             >
               <option value="semua">Semua status</option>
-              <option value="lengkap">Semua sesi lengkap</option>
-              <option value="belum_lengkap">Ada sesi belum lengkap</option>
-              <option value="open">Ada sesi OPEN</option>
+              <option value="lengkap">Lengkap (scan terpenuhi)</option>
+              <option value="belum_lengkap">Belum lengkap (scan kurang)</option>
+              <option value="open">Sesi OPEN (belum ditutup)</option>
             </select>
           </div>
         </div>
@@ -840,7 +909,7 @@ export default function ImporPresensiPage({ user }) {
               <tr>
                 <th>Pegawai</th>
                 <th>Unit & Status</th>
-                <th>{selectedDate ? 'Tanggal' : 'Tanggal Terbaru'}</th>
+                <th>{startDate && startDate === endDate ? 'Tanggal' : 'Tanggal Terbaru'}</th>
                 <th>Jam Mulai</th>
                 <th>Jam Akhir</th>
                 <th>Rekap Sesi</th>

@@ -165,6 +165,7 @@ function App() {
   const [loginError, setLoginError] = useState('')
   const [SubordinateSummary, setSubordinateSummary] = useState(0)
   const [kepanitiaanPending, setKepanitiaanPending] = useState(0)
+  const [accountSearchHint, setAccountSearchHint] = useState({ query: '', seq: 0 })
 
   const navigateMenu = useCallback((nextMenu, { riwayatId = null, replace = false } = {}) => {
     setActiveMenu(nextMenu)
@@ -467,9 +468,19 @@ function App() {
     )
   }
 
+  const handleAdminNotificationClick = useCallback((notif) => {
+    if (notif?.jenis === 'REQUEST_RESET_PASSWORD') {
+      const targetQuery = String(notif.username_pengirim || notif.nama_pengirim || '').trim()
+      if (targetQuery) {
+        setAccountSearchHint({ query: targetQuery, seq: Date.now() })
+      }
+      navigateMenu('Manajemen Akun & Hak Akses')
+    }
+  }, [navigateMenu])
+
   let page
   if (activeMenu === 'Dashboard') page = <DashboardKinerjaPage user={user} onNavigate={(menuId) => navigateMenu(menuId)} />
-  if (activeMenu === 'Manajemen Akun & Hak Akses') page = <AccountManagementPage actorId={user.id} />
+  if (activeMenu === 'Manajemen Akun & Hak Akses') page = <AccountManagementPage actorId={user.id} initialSearch={accountSearchHint} />
   if (activeMenu === 'Jabatan, Unit Kerja & Tupoksi') page = <PositionManagementPage actorId={user.id} />
   if (activeMenu === 'Impor Presensi') page = <ImporPresensiPage user={user} />
   if (activeMenu === 'Kepanitiaan') page = <KepanitiaanPage user={user} />
@@ -486,9 +497,11 @@ function App() {
     <Suspense fallback={<PageLoader />}>
       <DashboardPage
         role={role}
+        userId={user.id}
         activeMenu={activeMenu}
         setActiveMenu={(menuId) => navigateMenu(menuId)}
         onLogout={handleLogout}
+        onSelectNotification={handleAdminNotificationClick}
         page={<Suspense fallback={<PageLoader />}>{page}</Suspense>}
       />
     </Suspense>

@@ -195,6 +195,7 @@ async function seedHierarchy(connection) {
              SELECT child.id_jabatan, parent.id_jabatan, ?
              FROM jabatan child CROSS JOIN jabatan parent
              WHERE child.nama_jabatan = ? AND parent.nama_jabatan = ?
+               AND child.aktif = TRUE AND parent.aktif = TRUE
              ON DUPLICATE KEY UPDATE wajib_unit_sama = VALUES(wajib_unit_sama)`,
             [sameUnit, child, parent],
         );
@@ -211,8 +212,8 @@ async function assignLegacyUsers(connection, unitIds) {
     const officeMarks = officeJobs.map(() => "?").join(", ");
     await connection.execute(
         `UPDATE pengguna p INNER JOIN jabatan j ON j.id_jabatan = p.id_jabatan
-         SET p.id_unit = ? WHERE j.nama_jabatan IN (${facultyMarks})`,
-        [unitIds.get("Kantor FTI"), ...facultyJobs],
+         SET p.id_unit = ? WHERE j.nama_jabatan IN (${facultyMarks}) AND p.id_unit <> ?`,
+        [unitIds.get("Kantor FTI"), ...facultyJobs, unitIds.get("Kantor FTI")],
     );
     await connection.execute(
         `UPDATE pengguna p INNER JOIN jabatan j ON j.id_jabatan = p.id_jabatan
@@ -243,7 +244,9 @@ async function assignLegacyUsers(connection, unitIds) {
     await connection.execute(
         `UPDATE pengguna p INNER JOIN jabatan j ON j.id_jabatan = p.id_jabatan
          SET p.jenis_pengguna = j.untuk_jenis,
-             p.nidn = CASE WHEN j.untuk_jenis = 'dosen' THEN p.nidn ELSE NULL END`,
+             p.nidn = CASE WHEN j.untuk_jenis = 'dosen' THEN p.nidn ELSE NULL END
+         WHERE p.jenis_pengguna <> j.untuk_jenis
+            OR (j.untuk_jenis <> 'dosen' AND p.nidn IS NOT NULL)`,
     );
 }
 

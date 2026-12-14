@@ -7,7 +7,7 @@ import { getDashboardSummary } from '../services/managementApi'
 
 const emptySummary = { totalUsers: 0, totalUnits: 0, totalRoles: 0, totalPositions: 0, usersByRole: [] }
 
-export default function DashboardPage({ role, activeMenu, setActiveMenu, onLogout, page }) {
+export default function DashboardPage({ role, userId = null, activeMenu, setActiveMenu, onLogout, onSelectNotification = null, page }) {
   const [collapsed, setCollapsed] = useState(false)
   const mobileMenu = useRef(null)
   const [summary, setSummary] = useState(emptySummary)
@@ -35,7 +35,7 @@ export default function DashboardPage({ role, activeMenu, setActiveMenu, onLogou
         <Sidebar role={role} collapsed={collapsed} setCollapsed={setCollapsed} activeMenu={activeMenu} setActiveMenu={setActiveMenu} onLogout={onLogout} />
       </div>
       <div className="main-area pb-20 md:pb-0">
-        <Topbar role={role} activeMenu={activeMenu} onLogout={onLogout} />
+        <Topbar role={role} userId={userId} activeMenu={activeMenu} onLogout={onLogout} onSelectNotification={onSelectNotification} />
         <main className="dashboard-content">
           {page || (
             <section className="page-section">
