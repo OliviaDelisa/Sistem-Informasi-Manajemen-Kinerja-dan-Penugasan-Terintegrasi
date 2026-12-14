@@ -1,7 +1,10 @@
 const db = require("../config/database");
 
-async function findByJabatanId(idJabatan, { includeInactive = true } = {}) {
-    const [rows] = await db.execute(
+async function findByJabatanId(idJabatan, optionsOrConnection = {}, maybeConnection = db) {
+    const isConnection = typeof optionsOrConnection?.execute === "function";
+    const includeInactive = isConnection ? true : (optionsOrConnection?.includeInactive ?? true);
+    const connection = isConnection ? optionsOrConnection : maybeConnection;
+    const [rows] = await connection.execute(
         `SELECT t.id_tupoksi, t.id_jabatan, t.uraian_tupoksi, t.aktif,
                 COUNT(l.id_logbook) AS jumlah_logbook
          FROM tupoksi t
@@ -12,6 +15,25 @@ async function findByJabatanId(idJabatan, { includeInactive = true } = {}) {
         [idJabatan],
     );
     return rows;
+}
+
+async function findAllGroupedByJabatan({ includeInactive = true } = {}, connection = db) {
+    const [rows] = await connection.execute(
+        `SELECT t.id_tupoksi, t.id_jabatan, t.uraian_tupoksi, t.aktif,
+                COUNT(l.id_logbook) AS jumlah_logbook
+         FROM tupoksi t
+         LEFT JOIN logbook l ON l.id_tupoksi = t.id_tupoksi
+         ${includeInactive ? "" : "WHERE t.aktif = TRUE"}
+         GROUP BY t.id_tupoksi, t.id_jabatan, t.uraian_tupoksi, t.aktif
+         ORDER BY t.id_jabatan, t.id_tupoksi`,
+    );
+    const grouped = new Map();
+    for (const row of rows) {
+        const key = Number(row.id_jabatan);
+        if (!grouped.has(key)) grouped.set(key, []);
+        grouped.get(key).push(row);
+    }
+    return grouped;
 }
 
 async function create({ idJabatan, uraianTupoksi }, connection = db) {
@@ -72,4 +94,4 @@ async function countUsedByLogbook(id) {
     return Number(row.total);
 }
 
-module.exports = { findById, findByJabatanId, create, createMany, update, setActive, countUsedByLogbook };
+module.exports = { findById, findByJabatanId, findAllGroupedByJabatan, create, createMany, update, setActive, countUsedByLogbook };

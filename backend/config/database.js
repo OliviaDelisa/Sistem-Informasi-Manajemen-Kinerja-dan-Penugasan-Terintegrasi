@@ -13,8 +13,9 @@ const db = mysql.createPool({
     ...config,
     database: process.env.DB_NAME,
     waitForConnections: true,
-    connectionLimit: Number(process.env.DB_CONNECTION_LIMIT || 45),
+    connectionLimit: Number(process.env.DB_CONNECTION_LIMIT || 8),
     queueLimit: 0,
+    connectTimeout: 15000,
     enableKeepAlive: true,
     keepAliveInitialDelay: 10000,
 });

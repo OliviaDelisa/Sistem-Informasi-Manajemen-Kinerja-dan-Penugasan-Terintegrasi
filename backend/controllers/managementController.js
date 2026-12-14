@@ -412,9 +412,12 @@ async function listPositions(req, res) {
             jenisPengguna: req.query.jenisPengguna,
             includeInactive: req.query.includeInactive !== "false",
         });
-        const withTupoksi = await Promise.all(positions.map(async (position) => {
+        const tupoksiByJabatan = positions.some((position) => position.untuk_jenis === "tendik")
+            ? await tupoksiModel.findAllGroupedByJabatan()
+            : new Map();
+        const withTupoksi = positions.map((position) => {
             const tupoksi = position.untuk_jenis === "tendik"
-                ? await tupoksiModel.findByJabatanId(position.id_jabatan)
+                ? (tupoksiByJabatan.get(Number(position.id_jabatan)) || [])
                 : [];
             return {
                 ...position,
@@ -423,7 +426,7 @@ async function listPositions(req, res) {
                 tupoksi,
                 uraian_tupoksi: tupoksi.map((item) => item.uraian_tupoksi).join("\n"),
             };
-        }));
+        });
         return res.json({ positions: withTupoksi });
     } catch (error) {
         console.error("Gagal mengambil jabatan:", error);
