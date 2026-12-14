@@ -2,6 +2,7 @@ const db = require("../config/database");
 const { appCache } = require("../utils/memoryCache");
 const { catatAudit } = require("../services/auditService");
 const { syncCompletedCommitteeTaskToLogbook } = require("./logbookModel");
+const path = require("path");
 const fs = require("fs/promises");
 
 const EXCLUDED_ROLES = ["Superadmin", "Dekan / Wakil Dekan"];
@@ -622,6 +623,7 @@ async function createTugas({ idKepanitiaan, idPemberi, namaPemberi, idPenerima, 
 async function updateProgresTugas({ idPenugasan, idKepanitiaan, idPengguna, persen, catatan, bukti }) {
     const connection = await db.getConnection();
     let syncedLogbook = null;
+    let savedProof = null;
     try {
         await connection.beginTransaction();
         const [[task]] = await connection.execute(
@@ -637,7 +639,6 @@ async function updateProgresTugas({ idPenugasan, idKepanitiaan, idPengguna, pers
         }
         const statusBaru = persen === 100 ? "Selesai" : "Dikerjakan";
 
-        let savedProof = null;
         if (bukti?.berkasDataBase64 && bukti?.jenisBerkas) {
             const mimeMap = {
                 "application/pdf": ".pdf",
