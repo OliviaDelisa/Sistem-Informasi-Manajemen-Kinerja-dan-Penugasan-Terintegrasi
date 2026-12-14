@@ -7,7 +7,7 @@ const DEFAULT_PASSWORD_HASH =
 const OFFICIAL_TENDIK_POSITIONS = [
     { name: "Kepala Kantor Sekretariat", type: "tendik" },
     { name: "Kasi Administrasi dan Umum", type: "tendik" },
-    { name: "Kepala Seksi Keuangan dan Aset", type: "tendik" },
+    { name: "Kasi Keuangan dan Aset", type: "tendik" },
     { name: "Pengadministrasi Persuratan", type: "tendik" },
     { name: "Keamanan", type: "tendik" },
     { name: "Pengelola Keuangan", type: "tendik" },
@@ -48,7 +48,7 @@ const OFFICIAL_TENDIK_ACCOUNTS = [
     {
         nama: "Widya Astuti, SE., M.Si",
         role: "Kasi",
-        jabatan: "Kepala Seksi Keuangan dan Aset",
+        jabatan: "Kasi Keuangan dan Aset",
         unit: "Kantor FTI",
         statusKepegawaian: "PNS",
         nip: "198404202010122004",
@@ -257,20 +257,18 @@ async function ensureOfficialPositionsAndHierarchy(connection) {
         ["Kepala Kantor Sekretariat", "Dekan", false],
         ["Kepala Kantor Sekretariat", "Wakil Dekan I", false],
         ["Kepala Kantor Sekretariat", "Wakil Dekan II", false],
-        ["Kepala Seksi Keuangan dan Aset", "Kepala Kantor Sekretariat", false],
-        ["Kepala Seksi Keuangan dan Aset", "Kepala Kantor", false],
         ["Kasi Administrasi dan Umum", "Kepala Kantor Sekretariat", false],
         ["Kasi Administrasi dan Umum", "Kepala Kantor", false],
         ["Kasi Keuangan dan Aset", "Kepala Kantor Sekretariat", false],
+        ["Kasi Keuangan dan Aset", "Kepala Kantor", false],
     ];
 
     const tendikPosNames = OFFICIAL_TENDIK_POSITIONS
         .map((p) => p.name)
-        .filter((n) => !["Kepala Kantor Sekretariat", "Kasi Administrasi dan Umum", "Kepala Seksi Keuangan dan Aset"].includes(n));
+        .filter((n) => !["Kepala Kantor Sekretariat", "Kasi Administrasi dan Umum", "Kasi Keuangan dan Aset"].includes(n));
 
     for (const childPos of tendikPosNames) {
         hierarchyRules.push([childPos, "Kasi Administrasi dan Umum", false]);
-        hierarchyRules.push([childPos, "Kepala Seksi Keuangan dan Aset", false]);
         hierarchyRules.push([childPos, "Kasi Keuangan dan Aset", false]);
     }
 
@@ -360,38 +358,157 @@ async function migrateLegacyRikiBasra(connection) {
     }
 }
 
-async function cleanupKasiUmumPosition(connection) {
-    const [[oldPos]] = await connection.execute(
-        "SELECT id_jabatan FROM jabatan WHERE nama_jabatan = 'Kasi Umum' LIMIT 1"
+async function isSupervisorAllowed(connection, childJobId, childUnitId, parentJobId, parentUnitId) {
+    if (!childJobId || !parentJobId) return false;
+    const [[rule]] = await connection.execute(
+        `SELECT wajib_unit_sama
+         FROM jabatan_atasan
+         WHERE id_jabatan = ? AND id_jabatan_atasan = ?
+         LIMIT 1`,
+        [childJobId, parentJobId]
     );
-    if (!oldPos) return { status: "not_found" };
+    if (!rule) return false;
+    if (Boolean(rule.wajib_unit_sama) && Number(childUnitId) !== Number(parentUnitId)) {
+        return false;
+    }
+    return true;
+}
+
+async function mergeDuplicatePosition(connection, oldName, canonicalName) {
+    const [[oldPos]] = await connection.execute(
+        "SELECT id_jabatan, untuk_jenis FROM jabatan WHERE nama_jabatan = ? LIMIT 1",
+        [oldName]
+    );
+    if (!oldPos) return { status: "not_found", oldName };
 
     const [[targetPos]] = await connection.execute(
-        "SELECT id_jabatan FROM jabatan WHERE nama_jabatan = 'Kasi Administrasi dan Umum' LIMIT 1"
+        "SELECT id_jabatan, untuk_jenis FROM jabatan WHERE nama_jabatan = ? LIMIT 1",
+        [canonicalName]
     );
-    if (!targetPos) return { status: "skipped_no_target" };
+    if (!targetPos || Number(oldPos.id_jabatan) === Number(targetPos.id_jabatan)) {
+        return { status: "skipped", oldName, canonicalName };
+    }
 
-    const oldId = oldPos.id_jabatan;
-    const newId = targetPos.id_jabatan;
+    const oldId = Number(oldPos.id_jabatan);
+    const newId = Number(targetPos.id_jabatan);
 
-    await connection.execute("UPDATE pengguna SET id_jabatan = ? WHERE id_jabatan = ?", [newId, oldId]);
-    await connection.execute("UPDATE tupoksi SET id_jabatan = ? WHERE id_jabatan = ?", [newId, oldId]);
-    await connection.execute("UPDATE IGNORE jabatan_atasan SET id_jabatan = ? WHERE id_jabatan = ?", [newId, oldId]);
-    await connection.execute("UPDATE IGNORE jabatan_atasan SET id_jabatan_atasan = ? WHERE id_jabatan_atasan = ?", [newId, oldId]);
-    await connection.execute("DELETE FROM jabatan_atasan WHERE id_jabatan = ? OR id_jabatan_atasan = ?", [oldId, oldId]);
+    // Pastikan jabatan kanonis aktif sebelum menyalin aturan hierarki
+    await connection.execute("UPDATE jabatan SET aktif = TRUE WHERE id_jabatan = ?", [newId]);
+
+    // 1. Salin aturan jabatan_atasan terlebih dahulu (sebelum memindahkan pengguna agar trigger trg_pengguna_bu lolos)
+    await connection.execute(
+        `INSERT IGNORE INTO jabatan_atasan (id_jabatan, id_jabatan_atasan, wajib_unit_sama)
+         SELECT ?, ja.id_jabatan_atasan, ja.wajib_unit_sama
+         FROM jabatan_atasan ja
+         INNER JOIN jabatan parent ON parent.id_jabatan = ja.id_jabatan_atasan AND parent.aktif = TRUE
+         WHERE ja.id_jabatan = ? AND ja.id_jabatan_atasan <> ?`,
+        [newId, oldId, newId]
+    );
+    await connection.execute(
+        `INSERT IGNORE INTO jabatan_atasan (id_jabatan, id_jabatan_atasan, wajib_unit_sama)
+         SELECT ja.id_jabatan, ?, ja.wajib_unit_sama
+         FROM jabatan_atasan ja
+         INNER JOIN jabatan child ON child.id_jabatan = ja.id_jabatan AND child.aktif = TRUE
+         WHERE ja.id_jabatan_atasan = ? AND ja.id_jabatan <> ?`,
+        [newId, oldId, newId]
+    );
+
+    // 2. Putuskan id_atasan yang tidak cocok dengan aturan jabatan kanonis agar trigger pengguna tidak menolak pemindahan
+    await connection.execute(
+        `UPDATE pengguna child
+         LEFT JOIN pengguna parent ON parent.id_pengguna = child.id_atasan
+         LEFT JOIN jabatan_atasan allowed
+           ON allowed.id_jabatan = ?
+          AND allowed.id_jabatan_atasan = parent.id_jabatan
+         SET child.id_atasan = NULL
+         WHERE child.id_jabatan = ?
+           AND child.id_atasan IS NOT NULL
+           AND (parent.id_pengguna IS NULL OR parent.status_akun <> 'aktif'
+                OR allowed.id_jabatan IS NULL
+                OR (allowed.wajib_unit_sama = TRUE AND child.id_unit <> parent.id_unit))`,
+        [newId, oldId]
+    );
+    await connection.execute(
+        `UPDATE pengguna sub
+         INNER JOIN pengguna sup ON sup.id_pengguna = sub.id_atasan
+         LEFT JOIN jabatan_atasan allowed
+           ON allowed.id_jabatan = sub.id_jabatan
+          AND allowed.id_jabatan_atasan = ?
+         SET sub.id_atasan = NULL
+         WHERE sup.id_jabatan = ?
+           AND (allowed.id_jabatan IS NULL
+                OR (allowed.wajib_unit_sama = TRUE AND sub.id_unit <> sup.id_unit))`,
+        [newId, oldId]
+    );
+
+    // 3. Pindahkan seluruh pengguna ke jabatan kanonis
+    await connection.execute(
+        "UPDATE pengguna SET id_jabatan = ?, jenis_pengguna = ? WHERE id_jabatan = ?",
+        [newId, targetPos.untuk_jenis, oldId]
+    );
+
+    // 4. Pindahkan tupoksi secara aman (hindari duplikat uraian di jabatan tujuan)
+    const [targetTupoksi] = await connection.execute(
+        "SELECT id_tupoksi, uraian_tupoksi FROM tupoksi WHERE id_jabatan = ?",
+        [newId]
+    );
+    const existingUraianMap = new Map(
+        targetTupoksi.map((t) => [String(t.uraian_tupoksi || "").trim().toLowerCase(), t.id_tupoksi])
+    );
+    const [oldTupoksi] = await connection.execute(
+        "SELECT id_tupoksi, uraian_tupoksi FROM tupoksi WHERE id_jabatan = ?",
+        [oldId]
+    );
+    for (const item of oldTupoksi) {
+        const key = String(item.uraian_tupoksi || "").trim().toLowerCase();
+        const duplicateTargetId = existingUraianMap.get(key);
+        if (duplicateTargetId) {
+            await connection.execute(
+                "UPDATE logbook SET id_tupoksi = ? WHERE id_tupoksi = ?",
+                [duplicateTargetId, item.id_tupoksi]
+            );
+            await connection.execute("DELETE FROM tupoksi WHERE id_tupoksi = ?", [item.id_tupoksi]);
+        } else {
+            await connection.execute("UPDATE tupoksi SET id_jabatan = ? WHERE id_tupoksi = ?", [newId, item.id_tupoksi]);
+            existingUraianMap.set(key, item.id_tupoksi);
+        }
+    }
+
+    // 5. Bersihkan aturan jabatan_atasan lama lalu hapus jabatan duplikat
+    await connection.execute(
+        "DELETE FROM jabatan_atasan WHERE id_jabatan = ? OR id_jabatan_atasan = ?",
+        [oldId, oldId]
+    );
 
     try {
         await connection.execute("DELETE FROM jabatan WHERE id_jabatan = ?", [oldId]);
-        return { status: "remapped_and_deleted", oldId, newId };
+        return { status: "remapped_and_deleted", oldName, canonicalName, oldId, newId };
     } catch {
         await connection.execute("UPDATE jabatan SET aktif = FALSE WHERE id_jabatan = ?", [oldId]);
-        return { status: "remapped_and_deactivated", oldId, newId };
+        return { status: "remapped_and_deactivated", oldName, canonicalName, oldId, newId };
     }
 }
 
 async function syncOfficialTendik(connection, { passwordHash = DEFAULT_PASSWORD_HASH } = {}) {
     await ensureTendikColumns(connection);
     await ensureOfficialPositionsAndHierarchy(connection);
+
+    // Gabungkan & hapus jabatan duplikat Kasi/Seksi/Kepala Seksi sebelum menyinkronkan akun
+    const mergedKepalaSeksi = await mergeDuplicatePosition(
+        connection,
+        "Kepala Seksi Keuangan dan Aset",
+        "Kasi Keuangan dan Aset"
+    );
+    const mergedSeksiAdm = await mergeDuplicatePosition(
+        connection,
+        "Seksi Administrasi dan Umum",
+        "Kasi Administrasi dan Umum"
+    );
+    const mergedKasiUmum = await mergeDuplicatePosition(
+        connection,
+        "Kasi Umum",
+        "Kasi Administrasi dan Umum"
+    );
 
     // 1. Upsert 19 Tendik resmi FTI Unand (tanpa menyentuh Pimpinan & Superadmin)
     for (const item of OFFICIAL_TENDIK_ACCOUNTS) {
@@ -414,11 +531,31 @@ async function syncOfficialTendik(connection, { passwordHash = DEFAULT_PASSWORD_
         }
 
         const [[existing]] = await connection.execute(
-            "SELECT id_pengguna FROM pengguna WHERE username = ? OR (nip IS NOT NULL AND nip = ?) LIMIT 1",
+            "SELECT id_pengguna, id_atasan FROM pengguna WHERE username = ? OR (nip IS NOT NULL AND nip = ?) LIMIT 1",
             [item.email, item.nip]
         );
 
         if (existing) {
+            let keepSupervisor = Boolean(existing.id_atasan);
+            if (existing.id_atasan) {
+                const [[currentSup]] = await connection.execute(
+                    "SELECT id_pengguna, id_jabatan, id_unit, status_akun FROM pengguna WHERE id_pengguna = ? LIMIT 1",
+                    [existing.id_atasan]
+                );
+                keepSupervisor = Boolean(
+                    currentSup &&
+                    currentSup.status_akun === "aktif" &&
+                    Number(currentSup.id_pengguna) !== Number(existing.id_pengguna) &&
+                    (await isSupervisorAllowed(
+                        connection,
+                        jabatanRow.id_jabatan,
+                        unitRow.id_unit,
+                        currentSup.id_jabatan,
+                        currentSup.id_unit
+                    ))
+                );
+            }
+
             await connection.execute(
                 `UPDATE pengguna
                  SET nama = ?,
@@ -430,7 +567,7 @@ async function syncOfficialTendik(connection, { passwordHash = DEFAULT_PASSWORD_
                      status_akun = 'aktif',
                      id_unit = ?,
                      id_jabatan = ?,
-                     id_role = ?
+                     id_role = ?${keepSupervisor ? "" : ", id_atasan = NULL"}
                  WHERE id_pengguna = ?`,
                 [
                     item.nama,
@@ -462,28 +599,46 @@ async function syncOfficialTendik(connection, { passwordHash = DEFAULT_PASSWORD_
         }
     }
 
-    // 2. Perbarui relasi id_atasan 1-level-down untuk seluruh 19 Tendik
+    // 2. Perbarui relasi id_atasan 1-level-down untuk seluruh 19 Tendik (cek hierarki agar tidak melanggar trigger)
     for (const item of OFFICIAL_TENDIK_ACCOUNTS) {
         if (!item.atasanEmail) continue;
+        const [[child]] = await connection.execute(
+            "SELECT id_pengguna, id_jabatan, id_unit FROM pengguna WHERE username = ? LIMIT 1",
+            [item.email]
+        );
         const [[sup]] = await connection.execute(
-            "SELECT id_pengguna FROM pengguna WHERE username = ? AND status_akun = 'aktif' LIMIT 1",
+            "SELECT id_pengguna, id_jabatan, id_unit FROM pengguna WHERE username = ? AND status_akun = 'aktif' LIMIT 1",
             [item.atasanEmail]
         );
-        if (sup) {
-            await connection.execute(
-                "UPDATE pengguna SET id_atasan = ? WHERE username = ?",
-                [sup.id_pengguna, item.email]
+        if (!child || !sup || Number(child.id_pengguna) === Number(sup.id_pengguna)) continue;
+
+        const allowed = await isSupervisorAllowed(
+            connection,
+            child.id_jabatan,
+            child.id_unit,
+            sup.id_jabatan,
+            sup.id_unit
+        );
+        if (!allowed) {
+            console.warn(
+                `[syncOfficialTendik] Lewati id_atasan untuk ${item.email} -> ${item.atasanEmail}: aturan jabatan_atasan tidak cocok.`
             );
+            continue;
         }
+        await connection.execute(
+            "UPDATE pengguna SET id_atasan = ? WHERE id_pengguna = ?",
+            [sup.id_pengguna, child.id_pengguna]
+        );
     }
 
     // 3. Tangani akun lama Riki Basra secara aman (migrasi FK ke Widya Astuti lalu hapus/nonaktifkan)
     const rikiResult = await migrateLegacyRikiBasra(connection);
 
-    // 4. Hapus jabatan lama "Kasi Umum" dan alihkan seluruh referensi FK ke "Kasi Administrasi dan Umum" (FR-02 Tahap 7A)
-    const kasiUmumResult = await cleanupKasiUmumPosition(connection);
-
-    return { syncedCount: OFFICIAL_TENDIK_ACCOUNTS.length, rikiResult, kasiUmumResult };
+    return {
+        syncedCount: OFFICIAL_TENDIK_ACCOUNTS.length,
+        rikiResult,
+        mergedDuplicates: [mergedKepalaSeksi, mergedSeksiAdm, mergedKasiUmum],
+    };
 }
 
 if (require.main === module) {

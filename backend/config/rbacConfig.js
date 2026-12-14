@@ -85,7 +85,7 @@ const ROLE_HIERARCHY = Object.freeze({
         allowedTargetDbRoles: Object.freeze(["Kasi"]),
         allowedTargetPositions: KASI_POSITIONS,
         requireDirectSubordinate: false,
-        targetLabel: "Kasi Administrasi & Umum / Kepala Seksi Keuangan & Aset",
+        targetLabel: "Kasi Administrasi & Umum / Kasi Keuangan & Aset",
     }),
     LEVEL_4_KASI: Object.freeze({
         level: 4,

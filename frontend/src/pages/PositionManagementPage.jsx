@@ -1,12 +1,10 @@
 import { useNotification } from '../context/NotificationContext'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  bulkCreateTupoksi,
   createPosition,
   createTupoksi,
   createUnit,
   downloadTupoksiImportTemplate,
-  extractTupoksiFromDocument,
   getPositions,
   getUnits,
   importTupoksiFile,
@@ -26,9 +24,10 @@ const positionParents = {
   'Wakil Dekan II': ['Dekan'],
   'Kepala Departemen': ['Wakil Dekan I', 'Wakil Dekan II'],
   Dosen: ['Kepala Departemen'],
-  'Kepala Kantor': ['Wakil Dekan I', 'Wakil Dekan II'],
-  'Kasi Keuangan dan Aset': ['Kepala Kantor'],
-  'Kasi Administrasi dan Umum': ['Kepala Kantor'],
+  'Kepala Kantor': ['Dekan', 'Wakil Dekan I', 'Wakil Dekan II'],
+  'Kepala Kantor Sekretariat': ['Dekan', 'Wakil Dekan I', 'Wakil Dekan II'],
+  'Kasi Keuangan dan Aset': ['Kepala Kantor Sekretariat', 'Kepala Kantor'],
+  'Kasi Administrasi dan Umum': ['Kepala Kantor Sekretariat', 'Kepala Kantor'],
   'Staf Keuangan dan Aset': ['Kasi Keuangan dan Aset'],
   'Staf Administrasi dan Umum': ['Kasi Administrasi dan Umum'],
   'Staf Kepegawaian': [],
@@ -78,14 +77,10 @@ export default function PositionManagementPage({ actorId }) {
   const [importing, setImporting] = useState(false)
   const [importResult, setImportResult] = useState(null)
   const [importError, setImportError] = useState('')
-  const [scannedItems, setScannedItems] = useState(null)
-  const [savingScanned, setSavingScanned] = useState(false)
   const [statusModal, setStatusModal] = useState(null)
   const [statusBusy, setStatusBusy] = useState(false)
-
-  const isDocumentScanFile = Boolean(
-    importFile && /\.(pdf|jpe?g|png)$/i.test(importFile.name || '')
-  )
+  const [positionSearch, setPositionSearch] = useState('')
+  const [tupoksiPositionSearch, setTupoksiPositionSearch] = useState('')
 
   async function handleDownloadTemplate() {
     try {
@@ -101,54 +96,20 @@ export default function PositionManagementPage({ actorId }) {
     setImportError('')
     setImportResult(null)
     if (!importFile) {
-      setImportError('Pilih file PDF, JPG, PNG, XLSX, atau CSV terlebih dahulu.')
+      setImportError('Pilih file Excel (.xlsx / .xls) atau CSV (.csv) terlebih dahulu.')
       return
     }
     setImporting(true)
     try {
-      if (isDocumentScanFile) {
-        const res = await extractTupoksiFromDocument(importFile, selectedPosition?.nama_jabatan || '', actorId)
-        setScannedItems(Array.isArray(res.items) ? res.items : [])
-        if (!res.items?.length) {
-          setImportError(res.message || 'Tidak ada butir Tupoksi yang terbaca dari file. Anda bisa menambahkannya manual.')
-        }
-      } else {
-        const res = await importTupoksiFile(importFile, selectedPosition?.id_jabatan || null, actorId)
-        setImportResult(res.summary || null)
-        showSuccess(res.message || 'Import Tupoksi berhasil.')
-        setImportFile(null)
-        await loadData()
-      }
+      const res = await importTupoksiFile(importFile, selectedPosition?.id_jabatan || null, actorId)
+      setImportResult(res.summary || null)
+      showSuccess(res.message || 'Import Tupoksi berhasil.')
+      setImportFile(null)
+      await loadData()
     } catch (err) {
       setImportError(err.message || 'Gagal memproses file Tupoksi.')
     } finally {
       setImporting(false)
-    }
-  }
-
-  async function handleSaveScannedItems() {
-    if (!selectedPosition?.id_jabatan) {
-      setImportError('Pilih jabatan Tendik terlebih dahulu sebelum menyimpan.')
-      return
-    }
-    const validItems = (scannedItems || []).map((s) => String(s || '').trim()).filter(Boolean)
-    if (validItems.length === 0) {
-      setImportError('Minimal satu butir uraian Tupoksi wajib diisi.')
-      return
-    }
-    setSavingScanned(true)
-    setImportError('')
-    try {
-      const res = await bulkCreateTupoksi(selectedPosition.id_jabatan, validItems, actorId)
-      setImportResult(res.summary || null)
-      setScannedItems(null)
-      setImportFile(null)
-      showSuccess(res.message || 'Daftar Tupoksi berhasil disimpan.')
-      await loadData()
-    } catch (err) {
-      setImportError(err.message || 'Gagal menyimpan daftar Tupoksi.')
-    } finally {
-      setSavingScanned(false)
     }
   }
 
@@ -171,6 +132,23 @@ export default function PositionManagementPage({ actorId }) {
     () => positions.find((position) => position.untuk_jenis === 'tendik' && Number(position.id_jabatan) === Number(selectedPositionId)),
     [positions, selectedPositionId],
   )
+
+  const filteredPositions = useMemo(() => {
+    const query = positionSearch.trim().toLowerCase()
+    if (!query) return positions
+    return positions.filter((position) =>
+      position.nama_jabatan.toLowerCase().includes(query)
+    )
+  }, [positions, positionSearch])
+
+  const filteredTendikPositions = useMemo(() => {
+    const query = tupoksiPositionSearch.trim().toLowerCase()
+    return positions.filter((position) => {
+      if (position.untuk_jenis !== 'tendik') return false
+      if (!query) return true
+      return position.nama_jabatan.toLowerCase().includes(query)
+    })
+  }, [positions, tupoksiPositionSearch])
 
   function openUnitForm(unit = null) {
     setFormError('')
@@ -259,6 +237,7 @@ export default function PositionManagementPage({ actorId }) {
         mode: 'blocked',
         kind: 'Unit Kerja',
         name: unit.nama_unit,
+        subtitle: 'Unit Kerja',
         reasonsText: reasons.join(' dan '),
       })
       return
@@ -267,6 +246,7 @@ export default function PositionManagementPage({ actorId }) {
       mode: 'confirm',
       kind: 'Unit Kerja',
       name: unit.nama_unit,
+      subtitle: 'Unit Kerja',
       nextActive,
       onConfirm: async () => {
         await setUnitActive(unit.id_unit, nextActive, actorId)
@@ -279,11 +259,13 @@ export default function PositionManagementPage({ actorId }) {
   function changePositionStatus(position) {
     const nextActive = !position.aktif
     const activeAccounts = Number(position.akun_aktif || 0)
+    const subtitle = position.untuk_jenis === 'dosen' ? 'Jabatan Dosen' : 'Jabatan Tendik'
     if (!nextActive && activeAccounts > 0) {
       setStatusModal({
         mode: 'blocked',
         kind: 'Jabatan',
         name: position.nama_jabatan,
+        subtitle,
         reasonsText: `${activeAccounts} akun aktif`,
       })
       return
@@ -292,6 +274,7 @@ export default function PositionManagementPage({ actorId }) {
       mode: 'confirm',
       kind: 'Jabatan',
       name: position.nama_jabatan,
+      subtitle,
       nextActive,
       onConfirm: async () => {
         await setPositionActive(position.id_jabatan, nextActive, actorId)
@@ -337,28 +320,25 @@ export default function PositionManagementPage({ actorId }) {
     }
   }
 
-  async function toggleTupoksi(item) {
-    if (item.aktif && item.jumlah_logbook) {
-      setStatusModal({
-        mode: 'confirm',
-        kind: 'Tupoksi',
-        name: item.uraian_tupoksi,
-        nextActive: false,
-        customNote: `Butir ini dipakai di ${item.jumlah_logbook} logbook. Logbook lama tetap utuh, dan tupoksi tidak akan muncul untuk logbook baru.`,
-        onConfirm: async () => {
-          await setTupoksiActive(item.id_tupoksi, false, actorId)
-          await loadData()
-          showSuccess('Butir tupoksi berhasil dinonaktifkan.')
-        },
-      })
-      return
-    }
-    try {
-      await setTupoksiActive(item.id_tupoksi, !item.aktif, actorId)
-      await loadData()
-    } catch (error) {
-      showError(error.message)
-    }
+  function toggleTupoksi(item) {
+    const nextActive = !item.aktif
+    setStatusModal({
+      mode: 'confirm',
+      kind: 'Tupoksi',
+      name: item.uraian_tupoksi,
+      subtitle: selectedPosition?.nama_jabatan ? `Jabatan: ${selectedPosition.nama_jabatan}` : 'Butir Tupoksi',
+      nextActive,
+      customNote: !nextActive
+        ? (item.jumlah_logbook
+          ? `Butir ini dipakai di ${item.jumlah_logbook} logbook. Logbook lama tetap utuh, dan tupoksi tidak akan muncul untuk logbook baru.`
+          : 'Butir tupoksi yang dinonaktifkan tidak akan muncul pada logbook baru. Riwayat data sebelumnya tetap tersimpan.')
+        : '',
+      onConfirm: async () => {
+        await setTupoksiActive(item.id_tupoksi, nextActive, actorId)
+        await loadData()
+        showSuccess(`Butir tupoksi berhasil ${nextActive ? 'diaktifkan' : 'dinonaktifkan'}.`)
+      },
+    })
   }
 
   const editedPosition = drawer === 'position' ? editing : null
@@ -438,11 +418,20 @@ export default function PositionManagementPage({ actorId }) {
             <h2>Jabatan</h2>
             <button type="button" className="primary-button" onClick={() => openPositionForm()}>+ Tambah Jabatan</button>
           </div>
+          <div className="org-filter-bar">
+            <input
+              type="search"
+              value={positionSearch}
+              onChange={(event) => setPositionSearch(event.target.value)}
+              aria-label="Cari nama jabatan"
+              placeholder="Cari nama jabatan..."
+            />
+          </div>
           <div className="table-scroll" tabIndex={0} role="region" aria-label="Tabel jabatan">
             <table>
               <thead><tr><th>Nama jabatan</th><th>Jenis pegawai</th><th>Atasan langsung</th><th>Akun aktif</th><th>Aksi</th></tr></thead>
               <tbody>
-                {positions.map((position) => (
+                {filteredPositions.map((position) => (
                   <tr key={position.id_jabatan}>
                     <td><strong>{position.nama_jabatan}</strong></td>
                     <td><span className={`org-type ${position.untuk_jenis}`}>{position.untuk_jenis === 'dosen' ? 'Dosen' : 'Tendik'}</span></td>
@@ -468,7 +457,15 @@ export default function PositionManagementPage({ actorId }) {
                     </td>
                   </tr>
                 ))}
-                {!positions.length && <tr><td className="table-empty" colSpan="5">Belum ada jabatan. Tambahkan jabatan setelah memeriksa unit kerja.</td></tr>}
+                {!filteredPositions.length && (
+                  <tr>
+                    <td className="table-empty" colSpan="5">
+                      {!positions.length
+                        ? 'Belum ada jabatan. Tambahkan jabatan setelah memeriksa unit kerja.'
+                        : 'Tidak ada jabatan yang cocok dengan pencarian.'}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -479,7 +476,16 @@ export default function PositionManagementPage({ actorId }) {
         <div className="data-panel org-tupoksi-layout">
           <aside className="org-position-list">
             <h2>Jabatan</h2>
-            {positions.filter((position) => position.untuk_jenis === 'tendik').map((position) => (
+            <div className="org-position-search">
+              <input
+                type="search"
+                value={tupoksiPositionSearch}
+                onChange={(event) => setTupoksiPositionSearch(event.target.value)}
+                aria-label="Cari jabatan tendik"
+                placeholder="Cari jabatan..."
+              />
+            </div>
+            {filteredTendikPositions.map((position) => (
               <button
                 type="button"
                 key={position.id_jabatan}
@@ -490,6 +496,9 @@ export default function PositionManagementPage({ actorId }) {
                 <b>{position.tupoksi.length}</b>
               </button>
             ))}
+            {!filteredTendikPositions.length && (
+              <p className="org-position-empty">Jabatan tidak ditemukan.</p>
+            )}
           </aside>
           <div className="org-tupoksi-list">
             <div className="org-panel-heading">
@@ -501,11 +510,10 @@ export default function PositionManagementPage({ actorId }) {
                   setImportError('')
                   setImportResult(null)
                   setImportFile(null)
-                  setScannedItems(null)
                   setImportModalOpen(true)
                 }}
               >
-                📥 Import Tupoksi
+                Import Tupoksi
               </button>
             </div>
             {selectedPosition?.tupoksi.length ? selectedPosition.tupoksi.map((item) => (
@@ -586,34 +594,26 @@ export default function PositionManagementPage({ actorId }) {
         </SidePanel>
       )}
 
-      {/* FR-01 (Patch 7G): Modal Import Tupoksi (PDF / JPG / PNG via Scan + XLSX / CSV) */}
+      {/* Modal Import Tupoksi (Khusus Excel / CSV) */}
       {importModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-4 overflow-y-auto"
-          onClick={() => !importing && !savingScanned && setImportModalOpen(false)}
+          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[1px] flex items-center justify-center p-4 overflow-y-auto"
+          onClick={() => !importing && setImportModalOpen(false)}
         >
           <div
-            className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto"
+            role="dialog"
+            aria-modal="true"
+            className="bg-white rounded-2xl w-full max-w-lg shadow-xl border border-slate-200 overflow-hidden my-auto"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-6 py-4 bg-[#0F5132] text-white flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-base">Import Tupoksi</h3>
-                <p className="text-xs text-emerald-100 mt-0.5">
-                  Jabatan tujuan: <strong>{selectedPosition?.nama_jabatan || 'Pilih jabatan Tendik'}</strong>
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={importing || savingScanned}
-                onClick={() => setImportModalOpen(false)}
-                className="text-white/80 hover:text-white text-lg font-bold px-2 py-0.5 rounded-lg hover:bg-white/10 cursor-pointer"
-              >
-                ✕
-              </button>
+            <div className="px-6 py-4 bg-[#0F5132] text-white">
+              <h3 className="font-bold text-base">Import Tupoksi</h3>
+              <p className="text-xs text-emerald-100 mt-0.5">
+                Jabatan tujuan: <strong>{selectedPosition?.nama_jabatan || 'Pilih jabatan Tendik'}</strong>
+              </p>
             </div>
 
-            <form onSubmit={handleSubmitImport} className="p-6 space-y-4 text-xs max-h-[80vh] overflow-y-auto">
+            <form onSubmit={handleSubmitImport} className="p-6 space-y-4 text-xs">
               {importError && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-semibold">
                   {importError}
@@ -625,14 +625,14 @@ export default function PositionManagementPage({ actorId }) {
                   <div className="font-bold text-slate-900">Ringkasan Hasil Import:</div>
                   <div className="flex flex-wrap gap-2">
                     <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">
-                      ✓ {importResult.inserted} Ditambahkan
+                      {importResult.inserted} Ditambahkan
                     </span>
                     <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">
-                      ↷ {importResult.skipped} Duplikat / Kosong Dilewati
+                      {importResult.skipped} Duplikat / Kosong Dilewati
                     </span>
                     {importResult.errors?.length > 0 && (
                       <span className="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold">
-                        ✕ {importResult.errors.length} Gagal
+                        {importResult.errors.length} Gagal
                       </span>
                     )}
                   </div>
@@ -646,162 +646,92 @@ export default function PositionManagementPage({ actorId }) {
                 </div>
               )}
 
+              <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80 text-slate-700 space-y-1">
+                <div className="font-bold text-[#0F5132]">Ketentuan Format File Excel</div>
+                <p className="text-[11.5px] leading-relaxed">
+                  Gunakan berkas <strong>Excel (.xlsx / .xls)</strong> atau <strong>.csv</strong> dengan dua kolom:{' '}
+                  <strong>Nama Jabatan</strong> <em>(opsional — jika kosong otomatis masuk ke jabatan yang dipilih)</em> dan{' '}
+                  <strong>Uraian Tupoksi</strong>.
+                </p>
+              </div>
+
               <div className="space-y-1.5">
-                <label className="block font-bold text-slate-800">Pilih File Dokumen / Tabel *</label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="block font-bold text-slate-800">Pilih File Excel (.xlsx / .csv) *</label>
+                  <button
+                    type="button"
+                    onClick={handleDownloadTemplate}
+                    className="text-[11px] font-semibold text-[#0F5132] hover:underline cursor-pointer"
+                  >
+                    Unduh Template Excel
+                  </button>
+                </div>
                 <input
                   type="file"
-                  accept=".pdf,.jpg,.jpeg,.png,.xlsx,.csv"
+                  accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
                   onChange={(e) => {
                     setImportError('')
                     setImportResult(null)
-                    setScannedItems(null)
                     setImportFile(e.target.files?.[0] || null)
                   }}
                   className="w-full p-2.5 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-xs text-slate-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-[#0F5132] hover:file:bg-emerald-100 cursor-pointer"
                 />
               </div>
 
-              {/* Pratinjau & Edit Butir Hasil Scan Dokumen PDF/Gambar */}
-              {scannedItems !== null && (
-                <div className="space-y-2.5 p-4 rounded-xl bg-slate-50 border border-slate-200">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="font-bold text-slate-900">
-                      Hasil Pembacaan File ({scannedItems.length} butir — bebas diedit sebelum disimpan)
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setScannedItems((prev) => [...(prev || []), ''])}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[#0F5132] font-bold text-[11px] hover:bg-emerald-100 cursor-pointer"
-                    >
-                      + Tambah Baris
-                    </button>
-                  </div>
-
-                  <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                    {scannedItems.map((text, idx) => (
-                      <div key={idx} className="flex items-start gap-2">
-                        <span className="w-6 pt-2 text-center font-bold text-slate-400 shrink-0">
-                          {idx + 1}.
-                        </span>
-                        <textarea
-                          rows={2}
-                          value={text}
-                          onChange={(e) =>
-                            setScannedItems((prev) =>
-                              prev.map((val, i) => (i === idx ? e.target.value : val))
-                            )
-                          }
-                          placeholder="Tuliskan uraian tupoksi..."
-                          className="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#0F5132]"
-                        />
-                        <button
-                          type="button"
-                          title="Hapus baris"
-                          onClick={() =>
-                            setScannedItems((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          className="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 font-bold text-[11px] shrink-0 cursor-pointer"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
               <div className="pt-2 border-t border-slate-100 flex flex-wrap justify-end gap-2">
                 <button
                   type="button"
-                  disabled={importing || savingScanned}
+                  disabled={importing}
                   onClick={() => setImportModalOpen(false)}
                   className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 font-semibold cursor-pointer"
                 >
                   Tutup
                 </button>
-                {scannedItems !== null ? (
-                  <>
-                    <button
-                      type="submit"
-                      disabled={importing || savingScanned || !importFile}
-                      className="px-4 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-[#0F5132] hover:bg-emerald-100 font-bold disabled:opacity-50 cursor-pointer"
-                    >
-                      {importing ? 'Memindai...' : 'Scan Ulang File'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={savingScanned || scannedItems.filter((s) => s.trim()).length === 0}
-                      onClick={handleSaveScannedItems}
-                      className="px-5 py-2 rounded-xl bg-[#0F5132] hover:bg-[#14532D] text-white font-bold disabled:opacity-50 cursor-pointer"
-                    >
-                      {savingScanned
-                        ? 'Menyimpan...'
-                        : `Simpan ${scannedItems.filter((s) => s.trim()).length} Butir Tupoksi`}
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="submit"
-                    disabled={importing || !importFile}
-                    className="px-5 py-2 rounded-xl bg-[#0F5132] hover:bg-[#14532D] text-white font-bold disabled:opacity-50 cursor-pointer"
-                  >
-                    {importing
-                      ? isDocumentScanFile
-                        ? 'Memindai File...'
-                        : 'Mengimpor...'
-                      : isDocumentScanFile
-                        ? 'Scan Dokumen'
-                        : 'Proses Import'}
-                  </button>
-                )}
+                <button
+                  type="submit"
+                  disabled={importing || !importFile}
+                  className="px-5 py-2 rounded-xl bg-[#0F5132] hover:bg-[#14532D] text-white font-bold disabled:opacity-50 cursor-pointer"
+                >
+                  {importing ? 'Mengimpor...' : 'Proses Import'}
+                </button>
               </div>
             </form>
           </div>
         </div>
       )}
 
-      {/* FR-03 (Patch 7G): Pop-up Peringatan Blokir Nonaktif (masih punya akun aktif) & Konfirmasi Status */}
+      {/* Pop-up Peringatan Blokir Nonaktif & Konfirmasi Status (Unit Kerja, Jabatan, Tupoksi) */}
       {statusModal && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4"
           onClick={() => !statusBusy && setStatusModal(null)}
         >
           <div
             role="dialog"
             aria-modal="true"
-            className="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-200 overflow-hidden"
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             {statusModal.mode === 'blocked' ? (
               <>
-                <div className="px-6 py-4 bg-amber-50 border-b border-amber-200 flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center text-lg font-extrabold shrink-0">
-                    ⚠️
+                <h3 className="text-base font-bold text-slate-900">
+                  Tidak Dapat Menonaktifkan {statusModal.kind}
+                </h3>
+                {statusModal.name && (
+                  <div className="rounded-xl bg-slate-50 px-3.5 py-2.5">
+                    <p className="text-sm font-semibold text-slate-900 break-words">{statusModal.name}</p>
+                    {statusModal.subtitle && <p className="text-xs text-slate-600">{statusModal.subtitle}</p>}
                   </div>
-                  <div>
-                    <h3 className="font-extrabold text-sm text-amber-950">
-                      Tidak Dapat Menonaktifkan {statusModal.kind}
-                    </h3>
-                    <p className="text-[11px] text-amber-800 mt-0.5">
-                      Masih terdapat akun aktif yang terhubung
-                    </p>
-                  </div>
-                </div>
-                <div className="p-6 space-y-3 text-xs text-slate-700 leading-relaxed">
-                  <p>
-                    {statusModal.kind} <strong className="text-slate-900">{statusModal.name}</strong> tidak dapat dinonaktifkan karena saat ini masih memiliki{' '}
-                    <strong className="text-rose-700">{statusModal.reasonsText}</strong> yang terdaftar.
-                  </p>
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11.5px] text-slate-600">
-                    <strong>Langkah yang perlu dilakukan:</strong> Pindahkan atau nonaktifkan seluruh akun terkait terlebih dahulu melalui menu{' '}
-                    <strong>Manajemen Akun &amp; Hak Akses</strong>, lalu coba nonaktifkan kembali.
-                  </div>
-                </div>
-                <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end">
+                )}
+                <p className="text-sm text-slate-600 leading-relaxed">
+                  {statusModal.kind} ini masih memiliki{' '}
+                  <strong className="text-rose-700">{statusModal.reasonsText}</strong>. Pindahkan atau nonaktifkan akun terkait terlebih dahulu.
+                </p>
+                <div className="flex justify-end pt-1">
                   <button
                     type="button"
                     onClick={() => setStatusModal(null)}
-                    className="px-5 py-2 rounded-xl bg-[#0F5132] hover:bg-[#14532D] text-white text-xs font-bold cursor-pointer"
+                    className="primary-button"
                   >
                     Mengerti
                   </button>
@@ -809,28 +739,26 @@ export default function PositionManagementPage({ actorId }) {
               </>
             ) : (
               <>
-                <div className={`px-6 py-4 border-b flex items-center gap-3 ${statusModal.nextActive ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200'}`}>
-                  <h3 className={`font-extrabold text-sm ${statusModal.nextActive ? 'text-emerald-950' : 'text-rose-950'}`}>
-                    {statusModal.nextActive ? `Aktifkan ${statusModal.kind}` : `Nonaktifkan ${statusModal.kind}`}
-                  </h3>
-                </div>
-                <div className="p-6 text-xs text-slate-700 leading-relaxed space-y-2">
-                  <p>
-                    Apakah Anda yakin ingin {statusModal.nextActive ? 'mengaktifkan kembali' : 'menonaktifkan'}{' '}
-                    {statusModal.kind.toLowerCase()} <strong className="text-slate-900">{statusModal.name}</strong>?
-                  </p>
-                  {!statusModal.nextActive && (
-                    <p className="text-slate-500">
-                      {statusModal.customNote || `${statusModal.kind} yang dinonaktifkan tidak akan muncul pada pilihan pembuatan akun baru.`}
-                    </p>
-                  )}
-                </div>
-                <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end gap-2">
+                <h3 className="text-base font-bold text-slate-900">
+                  {statusModal.nextActive ? `Aktifkan ${statusModal.kind}` : `Nonaktifkan ${statusModal.kind}`}
+                </h3>
+                {statusModal.name && (
+                  <div className="rounded-xl bg-slate-50 px-3.5 py-2.5">
+                    <p className="text-sm font-semibold text-slate-900 break-words">{statusModal.name}</p>
+                    {statusModal.subtitle && <p className="text-xs text-slate-600">{statusModal.subtitle}</p>}
+                  </div>
+                )}
+                <p className="text-sm text-slate-600 leading-relaxed">
+                  {statusModal.nextActive
+                    ? `${statusModal.kind} yang diaktifkan kembali dapat dipilih dan digunakan seperti biasa.`
+                    : statusModal.customNote || `${statusModal.kind} yang dinonaktifkan tidak akan muncul pada pilihan baru. Riwayat data sebelumnya tetap tersimpan.`}
+                </p>
+                <div className="flex flex-wrap justify-end gap-2 pt-1">
                   <button
                     type="button"
                     disabled={statusBusy}
                     onClick={() => setStatusModal(null)}
-                    className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold cursor-pointer"
+                    className="outline-button"
                   >
                     Batal
                   </button>
@@ -838,11 +766,17 @@ export default function PositionManagementPage({ actorId }) {
                     type="button"
                     disabled={statusBusy}
                     onClick={executeStatusConfirm}
-                    className={`px-5 py-2 rounded-xl text-white text-xs font-bold disabled:opacity-50 cursor-pointer ${
-                      statusModal.nextActive ? 'bg-[#0F5132] hover:bg-[#14532D]' : 'bg-rose-700 hover:bg-rose-800'
-                    }`}
+                    className={
+                      statusModal.nextActive
+                        ? 'primary-button'
+                        : 'px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer'
+                    }
                   >
-                    {statusBusy ? 'Memproses...' : statusModal.nextActive ? 'Ya, Aktifkan' : 'Ya, Nonaktifkan'}
+                    {statusBusy
+                      ? 'Memproses...'
+                      : statusModal.nextActive
+                        ? `Aktifkan ${statusModal.kind}`
+                        : `Nonaktifkan ${statusModal.kind}`}
                   </button>
                 </div>
               </>

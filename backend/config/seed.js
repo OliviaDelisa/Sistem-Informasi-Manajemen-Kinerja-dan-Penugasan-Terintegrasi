@@ -107,20 +107,43 @@ async function migrateLegacyPositions(connection) {
         if (!oldPosition || !canonicalPosition || oldPosition.id_jabatan === canonicalPosition.id_jabatan) {
             continue;
         }
+        await connection.execute("UPDATE jabatan SET aktif = TRUE WHERE id_jabatan = ?", [canonicalPosition.id_jabatan]);
+        await connection.execute(
+            `INSERT IGNORE INTO jabatan_atasan (id_jabatan, id_jabatan_atasan, wajib_unit_sama)
+             SELECT ?, ja.id_jabatan_atasan, ja.wajib_unit_sama
+             FROM jabatan_atasan ja
+             INNER JOIN jabatan parent ON parent.id_jabatan = ja.id_jabatan_atasan AND parent.aktif = TRUE
+             WHERE ja.id_jabatan = ? AND ja.id_jabatan_atasan <> ?`,
+            [canonicalPosition.id_jabatan, oldPosition.id_jabatan, canonicalPosition.id_jabatan],
+        );
+        await connection.execute(
+            `INSERT IGNORE INTO jabatan_atasan (id_jabatan, id_jabatan_atasan, wajib_unit_sama)
+             SELECT ja.id_jabatan, ?, ja.wajib_unit_sama
+             FROM jabatan_atasan ja
+             INNER JOIN jabatan child ON child.id_jabatan = ja.id_jabatan AND child.aktif = TRUE
+             WHERE ja.id_jabatan_atasan = ? AND ja.id_jabatan <> ?`,
+            [canonicalPosition.id_jabatan, oldPosition.id_jabatan, canonicalPosition.id_jabatan],
+        );
+        await connection.execute(
+            `UPDATE pengguna child
+             LEFT JOIN pengguna parent ON parent.id_pengguna = child.id_atasan
+             LEFT JOIN jabatan_atasan allowed
+               ON allowed.id_jabatan = ?
+              AND allowed.id_jabatan_atasan = parent.id_jabatan
+             SET child.id_atasan = NULL
+             WHERE child.id_jabatan = ?
+               AND child.id_atasan IS NOT NULL
+               AND (parent.id_pengguna IS NULL OR parent.status_akun <> 'aktif'
+                    OR allowed.id_jabatan IS NULL
+                    OR (allowed.wajib_unit_sama = TRUE AND child.id_unit <> parent.id_unit))`,
+            [canonicalPosition.id_jabatan, oldPosition.id_jabatan],
+        );
         await connection.execute("UPDATE pengguna SET id_jabatan = ? WHERE id_jabatan = ?", [
             canonicalPosition.id_jabatan, oldPosition.id_jabatan,
         ]);
         await connection.execute("UPDATE tupoksi SET id_jabatan = ? WHERE id_jabatan = ?", [
             canonicalPosition.id_jabatan, oldPosition.id_jabatan,
         ]);
-        await connection.execute(
-            `UPDATE IGNORE jabatan_atasan SET id_jabatan = ? WHERE id_jabatan = ?`,
-            [canonicalPosition.id_jabatan, oldPosition.id_jabatan],
-        );
-        await connection.execute(
-            `UPDATE IGNORE jabatan_atasan SET id_jabatan_atasan = ? WHERE id_jabatan_atasan = ?`,
-            [canonicalPosition.id_jabatan, oldPosition.id_jabatan],
-        );
         await connection.execute(
             "DELETE FROM jabatan_atasan WHERE id_jabatan = ? OR id_jabatan_atasan = ?",
             [oldPosition.id_jabatan, oldPosition.id_jabatan],
@@ -130,6 +153,17 @@ async function migrateLegacyPositions(connection) {
 }
 
 async function seedHierarchy(connection) {
+    // Putuskan dulu id_atasan skip-level Kasi -> Dekan/Wadek agar trigger trg_jabatan_atasan_bd tidak menolak penghapusan aturan
+    await connection.execute(
+        `UPDATE pengguna child
+         INNER JOIN jabatan jc ON jc.id_jabatan = child.id_jabatan
+         INNER JOIN pengguna parent ON parent.id_pengguna = child.id_atasan
+         INNER JOIN jabatan jp ON jp.id_jabatan = parent.id_jabatan
+         SET child.id_atasan = NULL
+         WHERE jc.nama_jabatan IN ('Kasi Keuangan dan Aset', 'Kasi Administrasi dan Umum')
+           AND jp.nama_jabatan IN ('Dekan', 'Wakil Dekan I', 'Wakil Dekan II')`
+    );
+
     // Hapus relasi skip-level lama (misal Kasi langsung ke Dekan/Wadek) agar mematuhi Strict 1-Level Down
     await connection.execute(
         `DELETE ja FROM jabatan_atasan ja
@@ -325,9 +359,18 @@ async function seedDatabase(connection) {
 
     for (const [, , , email, , , , supervisorEmail] of defaultAccounts) {
         if (supervisorEmail && newAccounts.has(email)) {
-            const [[sup]] = await connection.execute("SELECT id_pengguna FROM pengguna WHERE username = ? AND status_akun = 'aktif'", [supervisorEmail]);
-            if (sup) {
-                await connection.execute("UPDATE pengguna SET id_atasan = ? WHERE username = ?", [sup.id_pengguna, email]);
+            const [[child]] = await connection.execute("SELECT id_pengguna, id_jabatan, id_unit FROM pengguna WHERE username = ? LIMIT 1", [email]);
+            const [[sup]] = await connection.execute("SELECT id_pengguna, id_jabatan, id_unit FROM pengguna WHERE username = ? AND status_akun = 'aktif' LIMIT 1", [supervisorEmail]);
+            if (child && sup && Number(child.id_pengguna) !== Number(sup.id_pengguna)) {
+                const [[rule]] = await connection.execute(
+                    "SELECT wajib_unit_sama FROM jabatan_atasan WHERE id_jabatan = ? AND id_jabatan_atasan = ? LIMIT 1",
+                    [child.id_jabatan, sup.id_jabatan],
+                );
+                if (rule && (!rule.wajib_unit_sama || Number(child.id_unit) === Number(sup.id_unit))) {
+                    await connection.execute("UPDATE pengguna SET id_atasan = ? WHERE id_pengguna = ?", [sup.id_pengguna, child.id_pengguna]);
+                } else {
+                    console.warn(`[seedDatabase] Lewati id_atasan default untuk ${email} -> ${supervisorEmail}: aturan jabatan_atasan tidak cocok.`);
+                }
             }
         }
     }

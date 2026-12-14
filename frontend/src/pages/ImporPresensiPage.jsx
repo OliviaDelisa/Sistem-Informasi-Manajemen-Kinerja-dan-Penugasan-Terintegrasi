@@ -1,7 +1,6 @@
 import { useNotification } from '../context/NotificationContext'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as XLSX from 'xlsx'
-import Icon from '../components/Icon'
 import { getPresensi, getPresensiByEmployee, importPresensi } from '../services/managementApi'
 import './impor-presensi.css'
 
@@ -609,16 +608,6 @@ export default function ImporPresensiPage({ user }) {
       <div className="attendance-upload-card">
         <div className="attendance-upload-header">
           <div className="attendance-upload-title-group">
-            <div className="attendance-upload-badge" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-                <path d="M8 13h2" />
-                <path d="M8 17h2" />
-                <path d="M14 13h2" />
-                <path d="M14 17h2" />
-              </svg>
-            </div>
             <div className="attendance-upload-heading-text">
               <div className="attendance-upload-title-row">
                 <h2>Impor Berkas Presensi</h2>
@@ -636,11 +625,6 @@ export default function ImporPresensiPage({ user }) {
             className="primary-button attendance-template-btn !bg-[#0F5132] hover:!bg-[#146c43] text-white"
             onClick={downloadExcelTemplate}
           >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" y1="15" x2="12" y2="3" />
-            </svg>
             <span>Unduh Template Excel</span>
           </button>
         </div>
@@ -675,9 +659,6 @@ export default function ImporPresensiPage({ user }) {
           }}
         >
           <div className="attendance-dropzone-left">
-            <div className="attendance-upload-icon">
-              <Icon name="upload" size={20} />
-            </div>
             <div className="attendance-upload-copy">
               <strong>{fileName || 'Tarik & lepas berkas presensi di sini'}</strong>
               <span>{fileName ? 'Berkas terpilih · Klik untuk mengganti berkas' : 'Atau klik tombol Pilih File untuk menelusuri perangkat'}</span>
@@ -700,7 +681,6 @@ export default function ImporPresensiPage({ user }) {
               fileInput.current?.click()
             }}
           >
-            <Icon name="upload" size={14} />
             <span>{fileName ? 'Ganti File' : 'Pilih File'}</span>
           </button>
         </div>

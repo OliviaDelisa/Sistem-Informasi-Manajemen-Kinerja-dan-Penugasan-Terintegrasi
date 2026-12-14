@@ -51,16 +51,19 @@ const positionRoles = new Map([
     ["wakil dekan i", "Dekan / Wakil Dekan"],
     ["wakil dekan ii", "Dekan / Wakil Dekan"],
     ["kepala kantor", "Kepala Kantor"],
+    ["kepala kantor sekretariat", "Kepala Kantor"],
     ["kasi keuangan dan aset", "Kasi"],
+    ["kepala seksi keuangan dan aset", "Kasi"],
     ["kasi administrasi dan umum", "Kasi"],
 ]);
 const departmentPositions = new Set(["kepala departemen", "dosen"]);
 const preferredSupervisorJobs = new Map([
-    ["kasi keuangan dan aset", "Kepala Kantor"],
-    ["kasi administrasi dan umum", "Kepala Kantor"],
-    ["kepala kantor", "Dekan"],
-    ["kepala departemen", "Dekan"],
-    ["dosen", "Kepala Departemen"],
+    ["kasi keuangan dan aset", ["Kepala Kantor Sekretariat", "Kepala Kantor"]],
+    ["kasi administrasi dan umum", ["Kepala Kantor Sekretariat", "Kepala Kantor"]],
+    ["kepala kantor", ["Dekan", "Wakil Dekan I", "Wakil Dekan II"]],
+    ["kepala kantor sekretariat", ["Dekan", "Wakil Dekan I", "Wakil Dekan II"]],
+    ["kepala departemen", ["Dekan", "Wakil Dekan I", "Wakil Dekan II"]],
+    ["dosen", ["Kepala Departemen"]],
 ]);
 
 function positionRole(position) {
@@ -83,8 +86,15 @@ async function getAccountSupervisors(data, position, current, connection = db) {
     const existing = hasSamePlacement(data, current)
         ? supervisors.find((candidate) => Number(candidate.id_pengguna) === Number(current.id_atasan))
         : null;
-    const preferredJob = preferredSupervisorJobs.get(position.nama_jabatan.toLowerCase());
-    const preferred = supervisors.filter((candidate) => candidate.nama_jabatan === preferredJob);
+    const preferredJobs = preferredSupervisorJobs.get(position.nama_jabatan.toLowerCase()) || [];
+    let preferred = [];
+    for (const jobName of preferredJobs) {
+        const matches = supervisors.filter((candidate) => candidate.nama_jabatan === jobName);
+        if (matches.length) {
+            preferred = matches;
+            break;
+        }
+    }
     const candidates = preferred.length ? preferred : supervisors;
     const automaticSupervisor = existing || (candidates.length === 1 ? candidates[0] : null);
     return { supervisors, automaticSupervisor, ambiguous: !automaticSupervisor && candidates.length > 1 };

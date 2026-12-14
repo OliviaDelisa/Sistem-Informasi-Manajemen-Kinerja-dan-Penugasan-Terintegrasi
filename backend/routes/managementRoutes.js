@@ -12,8 +12,8 @@ const tupoksiUpload = multer({
     limits: { fileSize: 10 * 1024 * 1024 },
     fileFilter: (_req, file, cb) => {
         const ext = path.extname(file.originalname || "").toLowerCase();
-        if (![".xlsx", ".csv", ".pdf", ".jpg", ".jpeg", ".png", ".webp"].includes(ext)) {
-            return cb(new Error("Format file import Tupoksi harus berupa PDF, JPG, PNG, WEBP, XLSX, atau CSV (maksimal 10 MB)."));
+        if (![".xlsx", ".xls", ".csv"].includes(ext)) {
+            return cb(new Error("Format file import Tupoksi harus berupa Excel (.xlsx/.xls) atau CSV (.csv) (maksimal 10 MB)."));
         }
         return cb(null, true);
     },
@@ -53,7 +53,6 @@ router.get("/eligible-supervisors", controller.eligibleSupervisors);
 router.post("/positions/:id/tupoksi", controller.createTupoksi);
 router.get("/tupoksi/import-template", controller.downloadTupoksiImportTemplate);
 router.post("/tupoksi/import", handleTupoksiImportUpload, controller.importTupoksi);
-router.post("/tupoksi/ocr-extract", handleTupoksiImportUpload, controller.extractTupoksiFromFile);
 router.post("/tupoksi/bulk", controller.bulkCreateTupoksi);
 router.put("/tupoksi/:id", controller.updateTupoksi);
 router.patch("/tupoksi/:id/status", controller.setTupoksiActive);
