@@ -752,7 +752,7 @@ async function createLogbook(data) {
             if (owner.nama_role === "Dosen" || manualSourceRoles.includes(owner.nama_role)) {
                 const source = String(data.sumberKepanitiaan || "").trim();
                 const [matches] = await connection.execute(
-                    `SELECT ak.peran, ak.status_respons, k.id_kepanitiaan, k.nama_kegiatan,
+                    `SELECT ak.peran, ak.status_respons, k.id_kepanitiaan, k.nama_kegiatan, k.status_kepanitiaan,
                             chair.id_pengguna AS id_ketua, chairUser.nama AS nama_ketua,
                             chairRole.nama_role AS role_ketua
                      FROM anggota_kepanitiaan ak
@@ -776,7 +776,7 @@ async function createLogbook(data) {
                 }
             } else {
                 const [[selectedMember]] = await connection.execute(
-                    `SELECT ak.peran, ak.status_respons, k.id_kepanitiaan,
+                    `SELECT ak.peran, ak.status_respons, k.id_kepanitiaan, k.status_kepanitiaan,
                             chair.id_pengguna AS id_ketua, chairUser.nama AS nama_ketua,
                             chairRole.nama_role AS role_ketua
                      FROM anggota_kepanitiaan ak
@@ -793,6 +793,11 @@ async function createLogbook(data) {
                 const error = new Error(owner.nama_role === "Dosen" || manualSourceRoles.includes(owner.nama_role)
                     ? "Kepanitiaan atau jabatan tersebut tidak terdaftar untuk akun Anda."
                     : "Kepanitiaan tidak ditemukan atau Anda bukan anggota yang ditetapkan.");
+                error.statusCode = 400;
+                throw error;
+            }
+            if (member.status_kepanitiaan === "selesai") {
+                const error = new Error("Kepanitiaan ini sudah ditutup sehingga tidak dapat menambahkan logbook baru.");
                 error.statusCode = 400;
                 throw error;
             }
@@ -960,10 +965,11 @@ async function resubmitRevision(idLogbook, idPengguna, data = {}) {
         await connection.beginTransaction();
 
         const [[currentEntry]] = await connection.execute(
-            `SELECT l.status, l.id_peninjau_aktif, l.waktu, l.id_kepanitiaan,
+            `SELECT l.status, l.id_peninjau_aktif, l.waktu, l.id_kepanitiaan, k.status_kepanitiaan,
                     p.nama, r.nama_role, ownerRole.nama_role AS owner_role
              FROM logbook l LEFT JOIN pengguna p ON p.id_pengguna = l.id_peninjau_aktif
              LEFT JOIN \`role\` r ON r.id_role = p.id_role
+             LEFT JOIN kepanitiaan k ON k.id_kepanitiaan = l.id_kepanitiaan
              JOIN pengguna owner ON owner.id_pengguna = l.id_pengguna
              JOIN \`role\` ownerRole ON ownerRole.id_role = owner.id_role
              WHERE l.id_logbook = ? AND l.id_pengguna = ? FOR UPDATE`,
@@ -971,6 +977,11 @@ async function resubmitRevision(idLogbook, idPengguna, data = {}) {
         );
         if (!currentEntry || currentEntry.status !== "perlu_revisi") {
             const error = new Error("Logbook tidak ditemukan atau belum berstatus perlu revisi.");
+            error.statusCode = 400;
+            throw error;
+        }
+        if (currentEntry.id_kepanitiaan && currentEntry.status_kepanitiaan === "selesai") {
+            const error = new Error("Kepanitiaan ini sudah ditutup sehingga logbook tidak dapat direvisi atau dikirim ulang.");
             error.statusCode = 400;
             throw error;
         }
@@ -2858,8 +2869,10 @@ async function uploadCommitteeLogbookEvidence({ idLogbook, idPengguna, hasil, be
         await connection.beginTransaction();
         const [[existing]] = await connection.execute(
             `SELECT l.id_logbook, l.id_kepanitiaan, l.status, l.judul, l.hasil,
+                    k.status_kepanitiaan,
                     chair.id_pengguna AS id_ketua
              FROM logbook l
+             LEFT JOIN kepanitiaan k ON k.id_kepanitiaan = l.id_kepanitiaan
              LEFT JOIN anggota_kepanitiaan chair ON chair.id_kepanitiaan = l.id_kepanitiaan AND chair.peran = 'Ketua'
              WHERE l.id_logbook = ? AND l.id_pengguna = ? AND l.id_kepanitiaan IS NOT NULL
              LIMIT 1 FOR UPDATE`,
@@ -2868,6 +2881,11 @@ async function uploadCommitteeLogbookEvidence({ idLogbook, idPengguna, hasil, be
         if (!existing) {
             const err = new Error("Entri logbook kepanitiaan tidak ditemukan.");
             err.statusCode = 404;
+            throw err;
+        }
+        if (existing.status_kepanitiaan === "selesai") {
+            const err = new Error("Kepanitiaan ini sudah ditutup sehingga logbook tidak dapat diubah atau diunggah bukti baru.");
+            err.statusCode = 400;
             throw err;
         }
         if (existing.status === "divalidasi") {

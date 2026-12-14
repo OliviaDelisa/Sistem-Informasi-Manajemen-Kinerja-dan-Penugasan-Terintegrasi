@@ -277,6 +277,7 @@ function TugasAnggotaCard({ tugas, onSimpan }) {
     setError('')
     try {
       await onSimpan(tugas, Math.max(minPersen, Number(persen)), catatan.trim(), proofFile)
+      setProofFile(null)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -500,6 +501,11 @@ export default function TugasKepanitiaan({ idKepanitiaan, userId, onChanged }) {
   }
   if (!data) return null
   const belumSelesai = data.tugas.filter((t) => !['Selesai', 'Dibatalkan'].includes(t.status)).length
+  const logbookBelumValidasi = Number(data.logbookBelumValidasi || 0)
+  const closeBlocked = belumSelesai > 0 || logbookBelumValidasi > 0
+  const closeHintParts = []
+  if (belumSelesai > 0) closeHintParts.push(`${belumSelesai} tugas belum selesai`)
+  if (logbookBelumValidasi > 0) closeHintParts.push(`${logbookBelumValidasi} logbook belum divalidasi`)
   return (
     <section className="space-y-4">
       {error && <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">{error}</div>}
@@ -520,14 +526,16 @@ export default function TugasKepanitiaan({ idKepanitiaan, userId, onChanged }) {
               <button
                 type="button"
                 onClick={() => { setCloseError(''); setShowCloseConfirm(true) }}
-                disabled={belumSelesai > 0}
+                disabled={closeBlocked}
                 className="px-4 py-2 rounded-xl border border-[#004F28] text-[#004F28] hover:bg-[#F2F7F3] text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Selesaikan Kepanitiaan
               </button>
             </div>
-            {belumSelesai > 0 && (
-              <span className="text-[11px] text-gray-500">{belumSelesai} tugas belum selesai.</span>
+            {closeHintParts.length > 0 && (
+              <span className="text-[11px] text-gray-500">
+                Belum dapat ditutup: {closeHintParts.join(' & ')}.
+              </span>
             )}
           </div>
         )}

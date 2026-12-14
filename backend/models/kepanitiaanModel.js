@@ -754,6 +754,15 @@ async function isSelesai(idKepanitiaan) {
     return row ? row.status_kepanitiaan === "selesai" : null;
 }
 
+async function countUnvalidatedLogbooks(idKepanitiaan) {
+    const [[row]] = await db.execute(
+        `SELECT COUNT(*) AS jumlah FROM logbook
+         WHERE id_kepanitiaan = ? AND status <> 'divalidasi'`,
+        [idKepanitiaan],
+    );
+    return Number(row?.jumlah || 0);
+}
+
 async function tutup({ idKepanitiaan, idPengguna, namaPenutup }) {
     const connection = await db.getConnection();
     try {
@@ -773,6 +782,19 @@ async function tutup({ idKepanitiaan, idPengguna, namaPenutup }) {
         const belum = Number(hitung.jumlah);
         if (belum > 0) {
             throw statusError(409, `Masih ada ${belum} tugas yang belum selesai. Selesaikan semua tugas terlebih dahulu.`);
+        }
+
+        const [[hitungLogbook]] = await connection.execute(
+            `SELECT COUNT(*) AS jumlah FROM logbook
+             WHERE id_kepanitiaan = ? AND status <> 'divalidasi'`,
+            [idKepanitiaan],
+        );
+        const logbookBelumValidasi = Number(hitungLogbook.jumlah);
+        if (logbookBelumValidasi > 0) {
+            throw statusError(
+                409,
+                `Masih ada ${logbookBelumValidasi} logbook kepanitiaan yang belum divalidasi atau masih dalam proses revisi. Selesaikan validasi seluruh logbook terlebih dahulu.`,
+            );
         }
 
         await connection.execute(
@@ -836,5 +858,5 @@ module.exports = {
     createPengajuanSk, listPengajuanSk, findPengajuanSkById, updatePengajuanSk, deletePengajuanSk,
     findForUser, findMember, countPending, respond,
     addMember, findAcceptedMembers, findTugas, findTugasById, createTugas, updateProgresTugas,
-    isSelesai, tutup,
+    isSelesai, countUnvalidatedLogbooks, tutup,
 };
