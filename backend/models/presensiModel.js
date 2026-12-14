@@ -35,8 +35,15 @@ async function findAll({ periode, tanggal, tanggalMulai, tanggalSelesai, nomorPe
     const params = [];
 
     if (periode) {
-        conditions.push("DATE_FORMAT(tgl_sesi, '%Y-%m') = ?");
-        params.push(periode);
+        const match = String(periode).trim().match(/^(\d{4})-(\d{2})$/);
+        if (match) {
+            const startOfMonth = `${match[1]}-${match[2]}-01`;
+            conditions.push("tgl_sesi >= ? AND tgl_sesi < DATE_ADD(?, INTERVAL 1 MONTH)");
+            params.push(startOfMonth, startOfMonth);
+        } else {
+            conditions.push("DATE_FORMAT(tgl_sesi, '%Y-%m') COLLATE utf8mb4_unicode_ci = ? COLLATE utf8mb4_unicode_ci");
+            params.push(periode);
+        }
     }
     if (tanggal) {
         conditions.push("tgl_sesi = ?");
