@@ -83,7 +83,7 @@ export const ROLE_HIERARCHY = Object.freeze({
     allowedTargetLevel: 4,
     allowedTargetRoleKeys: Object.freeze(['kasi']),
     allowedTargetDbRoles: Object.freeze(['Kasi']),
-    allowedTargetPositions: KASI_POSITIONS,
+    allowedTargetPositions: Object.freeze([]),
     requireDirectSubordinate: false,
     targetLabel: 'Kasi Administrasi & Umum / Kasi Keuangan & Aset',
   }),
@@ -99,7 +99,7 @@ export const ROLE_HIERARCHY = Object.freeze({
     allowedTargetLevel: 5,
     allowedTargetRoleKeys: Object.freeze(['tendik']),
     allowedTargetDbRoles: Object.freeze(['Tendik']),
-    allowedTargetPositions: TENDIK_POSITIONS,
+    allowedTargetPositions: Object.freeze([]),
     requireDirectSubordinate: true,
     targetLabel: 'Staff / Tendik Seksi',
   }),
@@ -202,7 +202,13 @@ export function filterAllowedTargets(currentUser, candidates = []) {
     const roleName = normalizeText(candidate.nama_role || candidate.roleName)
     const posName = normalizeText(candidate.nama_jabatan || candidate.position)
     if (roleName && !giverDef.allowedTargetDbRoles.includes(roleName)) return false
-    if (posName && !giverDef.allowedTargetPositions.includes(posName)) return false
+    if (
+      giverDef.allowedTargetPositions.length > 0 &&
+      posName &&
+      !giverDef.allowedTargetPositions.includes(posName)
+    ) {
+      return false
+    }
 
     if (
       giverDef.requireDirectSubordinate &&

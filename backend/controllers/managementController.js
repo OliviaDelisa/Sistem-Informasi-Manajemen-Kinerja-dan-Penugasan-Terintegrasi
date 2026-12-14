@@ -13,6 +13,24 @@ const { catatAudit } = require("../services/auditService");
 const emailService = require("../services/emailService");
 const { invalidateUserProfileCache } = require("./authController");
 const { invalidateAuthCache } = require("../middleware/authMiddleware");
+const { appCache } = require("../utils/memoryCache");
+
+const SINGLE_SEAT_STRUCTURAL_POSITIONS = new Set([
+    "dekan",
+    "wakil dekan i",
+    "wakil dekan ii",
+    "kepala kantor",
+    "kepala kantor sekretariat",
+    "kasi administrasi dan umum",
+    "kasi keuangan dan aset",
+    "kepala seksi keuangan dan aset",
+]);
+
+function invalidateHierarchyCaches(userId = null, username = null) {
+    invalidateUserProfileCache(username);
+    invalidateAuthCache(userId);
+    appCache.invalidatePrefix("penugasan:user:");
+}
 
 async function withManagementTransaction(work) {
     const connection = await db.getConnection();
@@ -83,6 +101,9 @@ async function getAccountSupervisors(data, position, current, connection = db) {
         idUnit: Number(data.idUnit),
         excludeUserId: current?.id_pengguna,
     }, connection);
+    const requested = data.idAtasan
+        ? supervisors.find((candidate) => Number(candidate.id_pengguna) === Number(data.idAtasan))
+        : null;
     const existing = hasSamePlacement(data, current)
         ? supervisors.find((candidate) => Number(candidate.id_pengguna) === Number(current.id_atasan))
         : null;
@@ -96,7 +117,29 @@ async function getAccountSupervisors(data, position, current, connection = db) {
         }
     }
     const candidates = preferred.length ? preferred : supervisors;
-    const automaticSupervisor = existing || (candidates.length === 1 ? candidates[0] : null);
+
+    // Hotfix 8B: Jika jabatan eksisting punya >1 calon atasan di jabatan_atasan (mis. 2 Kasi),
+    // cek apakah pemegang akun aktif jabatan yang sama saat ini semuanya merujuk ke 1 atasan yang sama.
+    let inferredFromPeers = null;
+    if (!requested && !existing && candidates.length > 1) {
+        const [peerSupervisors] = await connection.execute(
+            `SELECT DISTINCT id_atasan
+             FROM pengguna
+             WHERE id_jabatan = ? AND status_akun = 'aktif' AND id_atasan IS NOT NULL`,
+            [Number(data.idJabatan)],
+        );
+        if (peerSupervisors.length === 1) {
+            inferredFromPeers = candidates.find(
+                (candidate) => Number(candidate.id_pengguna) === Number(peerSupervisors[0].id_atasan),
+            ) || null;
+        }
+    }
+
+    const automaticSupervisor =
+        requested ||
+        existing ||
+        (candidates.length === 1 ? candidates[0] : null) ||
+        inferredFromPeers;
     return { supervisors, automaticSupervisor, ambiguous: !automaticSupervisor && candidates.length > 1 };
 }
 
@@ -132,6 +175,25 @@ async function resolveAccountPlacement(data, current = null, connection = db) {
         : positionRole(position);
     const role = roles.find((candidate) => candidate.nama_role === roleName);
     if (!role) throw new Error("Hak akses untuk jabatan ini belum tersedia.");
+
+    // Hotfix 8B: Proteksi single-seat khusus jabatan struktural tunggal; jabatan Tendik bebas multi-seat
+    const isSingleSeat = SINGLE_SEAT_STRUCTURAL_POSITIONS.has(position.nama_jabatan.toLowerCase().trim());
+    const willBeActive = (data.statusAkun || current?.status_akun || "aktif") === "aktif";
+    if (isSingleSeat && willBeActive) {
+        const [holders] = await connection.execute(
+            `SELECT id_pengguna, nama
+             FROM pengguna
+             WHERE id_jabatan = ? AND status_akun = 'aktif'
+               AND (? IS NULL OR id_pengguna <> ?)
+             LIMIT 1`,
+            [position.id_jabatan, current?.id_pengguna || null, current?.id_pengguna || null],
+        );
+        if (holders.length > 0) {
+            throw new Error(
+                `Jabatan struktural "${position.nama_jabatan}" hanya dapat diisi oleh 1 akun aktif (saat ini dipegang oleh ${holders[0].nama}). Nonaktifkan atau pindahkan akun lama terlebih dahulu.`,
+            );
+        }
+    }
 
     const { automaticSupervisor, ambiguous } = await getAccountSupervisors(data, position, current, connection);
     if (ambiguous) {
@@ -201,9 +263,8 @@ async function createUser(req, res) {
             });
             return created;
         });
-        // Invalidate cache profil login & auth middleware
-        invalidateUserProfileCache(user.username);
-        invalidateAuthCache(user.id_pengguna);
+        // Invalidate cache profil login, auth middleware, & daftar penugasan/bawahan
+        invalidateHierarchyCaches(user.id_pengguna, user.username);
 
         // Notifikasi email kredensial awal ke pengguna baru (non-blocking, fail-safe)
         emailService.sendNewAccountEmail({
@@ -267,8 +328,7 @@ async function updateUser(req, res) {
             return updated;
         });
         if (!user) return res.status(404).json({ message: 'Akun tidak ditemukan.' });
-        invalidateUserProfileCache();
-        invalidateAuthCache(id);
+        invalidateHierarchyCaches(id);
         return res.json({ message: 'Akun berhasil diperbarui.', user });
     } catch (error) {
         console.error('Gagal memperbarui akun:', error);
@@ -448,6 +508,7 @@ async function createPosition(req, res) {
             });
             return created;
         });
+        invalidateHierarchyCaches();
         return res.status(201).json({ position });
     } catch (error) {
         console.error("Gagal membuat jabatan:", error);
@@ -481,6 +542,7 @@ async function updatePosition(req, res) {
             return updated;
         });
         if (!position) return res.status(404).json({ message: "Jabatan tidak ditemukan." });
+        invalidateHierarchyCaches();
         return res.json({ position });
     } catch (error) {
         console.error("Gagal memperbarui jabatan:", error);
@@ -505,6 +567,7 @@ async function setPositionActive(req, res) {
             return updated;
         });
         if (!position) return res.status(404).json({ message: "Jabatan tidak ditemukan." });
+        invalidateHierarchyCaches();
         return res.json({ position });
     } catch (error) {
         console.error("Gagal mengubah status jabatan:", error);

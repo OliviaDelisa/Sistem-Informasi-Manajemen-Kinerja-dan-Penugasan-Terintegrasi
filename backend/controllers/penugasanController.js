@@ -375,10 +375,13 @@ async function getSubordinatesForUser(connection, giver) {
     }
 
     const rolePlaceholders = giverDef.allowedTargetDbRoles.map(() => "?").join(", ");
-    const posPlaceholders = giverDef.allowedTargetPositions.map(() => "?").join(", ");
+    const hasPositionWhitelist = Array.isArray(giverDef.allowedTargetPositions) && giverDef.allowedTargetPositions.length > 0;
+    const posPlaceholders = hasPositionWhitelist
+        ? giverDef.allowedTargetPositions.map(() => "?").join(", ")
+        : "";
 
     let query = `
-        SELECT p.id_pengguna, p.nama, p.username, p.id_atasan,
+        SELECT p.id_pengguna, p.nama, p.username, p.id_atasan, p.id_jabatan,
                j.nama_jabatan, u.nama_unit, r.nama_role,
                (SELECT COUNT(*) FROM penugasan pg
                 WHERE pg.id_penerima = p.id_pengguna
@@ -396,18 +399,34 @@ async function getSubordinatesForUser(connection, giver) {
         WHERE p.status_akun = 'aktif'
           AND p.id_pengguna <> ?
           AND r.nama_role IN (${rolePlaceholders})
-          AND j.nama_jabatan IN (${posPlaceholders})
+          ${hasPositionWhitelist ? `AND j.nama_jabatan IN (${posPlaceholders})` : ""}
     `;
     const params = [
         giver.id_pengguna,
         ...giverDef.allowedTargetDbRoles,
-        ...giverDef.allowedTargetPositions,
+        ...(hasPositionWhitelist ? giverDef.allowedTargetPositions : []),
     ];
 
-    // Untuk Level 3 (Kasi) -> Level 4 (Staff/Tendik): hanya staf di bawah seksinya (id_atasan = kasi)
+    // Untuk Level 4 (Kasi) -> Level 5 (Staff/Tendik): dinamis berdasarkan id_atasan = kasi ATAU relasi jabatan_atasan
     if (giverDef.requireDirectSubordinate) {
-        query += ` AND p.id_atasan = ?`;
-        params.push(giver.id_pengguna);
+        if (giver.id_jabatan) {
+            query += `
+              AND (
+                  p.id_atasan = ?
+                  OR (
+                      p.id_atasan IS NULL
+                      AND EXISTS (
+                          SELECT 1 FROM jabatan_atasan ja
+                          WHERE ja.id_jabatan = p.id_jabatan
+                            AND ja.id_jabatan_atasan = ?
+                      )
+                  )
+              )`;
+            params.push(giver.id_pengguna, giver.id_jabatan);
+        } else {
+            query += ` AND p.id_atasan = ?`;
+            params.push(giver.id_pengguna);
+        }
     }
 
     query += ` ORDER BY tugas_aktif ASC, p.nama ASC`;

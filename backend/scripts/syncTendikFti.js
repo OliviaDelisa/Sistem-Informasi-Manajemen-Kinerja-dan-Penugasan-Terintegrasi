@@ -267,9 +267,30 @@ async function ensureOfficialPositionsAndHierarchy(connection) {
         .map((p) => p.name)
         .filter((n) => !["Kepala Kantor Sekretariat", "Kasi Administrasi dan Umum", "Kasi Keuangan dan Aset"].includes(n));
 
+    // Petakan setiap jabatan Tendik resmi ke Kasi atasan utamanya sesuai struktur FTI aktual
+    // (hindari mendaftarkan kedua Kasi sekaligus pada jabatan yang hanya berada di bawah 1 Kasi agar auto-fill atasan tidak ambigu)
+    const primaryKasiByPosition = new Map();
+    for (const acc of OFFICIAL_TENDIK_ACCOUNTS) {
+        if (acc.role !== "Tendik") continue;
+        const kasiName =
+            acc.atasanEmail === "widya.astuti@fti.unand.ac.id"
+                ? "Kasi Keuangan dan Aset"
+                : "Kasi Administrasi dan Umum";
+        if (!primaryKasiByPosition.has(acc.jabatan)) {
+            primaryKasiByPosition.set(acc.jabatan, new Set());
+        }
+        primaryKasiByPosition.get(acc.jabatan).add(kasiName);
+    }
+
     for (const childPos of tendikPosNames) {
-        hierarchyRules.push([childPos, "Kasi Administrasi dan Umum", false]);
-        hierarchyRules.push([childPos, "Kasi Keuangan dan Aset", false]);
+        const kasis = primaryKasiByPosition.get(childPos);
+        if (kasis && kasis.size > 0) {
+            for (const kasiName of kasis) {
+                hierarchyRules.push([childPos, kasiName, false]);
+            }
+        } else {
+            hierarchyRules.push([childPos, "Kasi Administrasi dan Umum", false]);
+        }
     }
 
     for (const [child, parent, sameUnit] of hierarchyRules) {

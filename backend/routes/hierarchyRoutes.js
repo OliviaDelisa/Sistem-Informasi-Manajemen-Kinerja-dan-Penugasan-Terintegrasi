@@ -5,25 +5,43 @@ const { streamTupoksiPdf } = require("../services/tupoksiPdfService");
 
 const router = express.Router();
 
-// FR-02 (Tahap 7A): GET /api/jabatan — daftar master jabatan aktif tanpa "Kasi Umum"
+// FR-02 (Tahap 7A) & Hotfix 8B: GET /api/jabatan — daftar master jabatan aktif beserta relasi atasan & pemegang atasan aktif
 router.get("/jabatan", authenticate, async (_req, res) => {
     try {
         const [rows] = await db.execute(
-            `SELECT id_jabatan, nama_jabatan, untuk_jenis, aktif
-             FROM jabatan
-             WHERE aktif = TRUE
-               AND LOWER(TRIM(nama_jabatan)) <> 'kasi umum'
-             ORDER BY nama_jabatan ASC`
+            `SELECT j.id_jabatan, j.nama_jabatan, j.untuk_jenis, j.aktif,
+                    ja.id_jabatan_atasan,
+                    jp.nama_jabatan AS nama_jabatan_atasan,
+                    sup.id_pengguna AS atasan_user_id,
+                    sup.nama AS nama_atasan_user
+             FROM jabatan j
+             LEFT JOIN jabatan_atasan ja ON ja.id_jabatan = j.id_jabatan
+             LEFT JOIN jabatan jp ON jp.id_jabatan = ja.id_jabatan_atasan AND jp.aktif = TRUE
+             LEFT JOIN pengguna sup ON sup.id_jabatan = jp.id_jabatan AND sup.status_akun = 'aktif'
+             WHERE j.aktif = TRUE
+               AND LOWER(TRIM(j.nama_jabatan)) <> 'kasi umum'
+             ORDER BY j.nama_jabatan ASC, jp.nama_jabatan ASC, sup.id_pengguna ASC`
         );
+        const byJabatan = new Map();
+        for (const r of rows) {
+            const jid = Number(r.id_jabatan);
+            if (!byJabatan.has(jid)) {
+                byJabatan.set(jid, {
+                    id: jid,
+                    id_jabatan: jid,
+                    nama_jabatan: r.nama_jabatan,
+                    untuk_jenis: r.untuk_jenis,
+                    aktif: Boolean(r.aktif),
+                    atasan_jabatan_id: r.id_jabatan_atasan ? Number(r.id_jabatan_atasan) : null,
+                    nama_jabatan_atasan: r.nama_jabatan_atasan || null,
+                    atasan_user_id: r.atasan_user_id ? Number(r.atasan_user_id) : null,
+                    nama_atasan_user: r.nama_atasan_user || null,
+                });
+            }
+        }
         return res.json({
             success: true,
-            data: rows.map((r) => ({
-                id: Number(r.id_jabatan),
-                id_jabatan: Number(r.id_jabatan),
-                nama_jabatan: r.nama_jabatan,
-                untuk_jenis: r.untuk_jenis,
-                aktif: Boolean(r.aktif),
-            })),
+            data: Array.from(byJabatan.values()),
         });
     } catch (error) {
         console.error("[hierarchyRoutes] Gagal mengambil daftar jabatan:", error);
@@ -39,9 +57,19 @@ router.get("/users/kasi-units", authenticate, async (_req, res) => {
                     (SELECT COUNT(*)
                      FROM pengguna s
                      INNER JOIN \`role\` sr ON sr.id_role = s.id_role
-                     WHERE s.id_atasan = p.id_pengguna
-                       AND s.status_akun = 'aktif'
-                       AND sr.nama_role = 'Tendik') AS jumlah_staf
+                     WHERE s.status_akun = 'aktif'
+                       AND sr.nama_role = 'Tendik'
+                       AND (
+                           s.id_atasan = p.id_pengguna
+                           OR (
+                               s.id_atasan IS NULL
+                               AND EXISTS (
+                                   SELECT 1 FROM jabatan_atasan ja
+                                   WHERE ja.id_jabatan = s.id_jabatan
+                                     AND ja.id_jabatan_atasan = p.id_jabatan
+                               )
+                           )
+                       )) AS jumlah_staf
              FROM pengguna p
              INNER JOIN \`role\` r ON r.id_role = p.id_role
              INNER JOIN jabatan j ON j.id_jabatan = p.id_jabatan
@@ -81,7 +109,7 @@ router.get("/users/kasi/:kasiId/staff", authenticate, async (req, res) => {
 
     try {
         const [[kasi]] = await db.execute(
-            `SELECT p.id_pengguna, p.nama, j.nama_jabatan
+            `SELECT p.id_pengguna, p.nama, p.id_jabatan, j.nama_jabatan
              FROM pengguna p
              INNER JOIN \`role\` r ON r.id_role = p.id_role
              INNER JOIN jabatan j ON j.id_jabatan = p.id_jabatan
@@ -101,9 +129,19 @@ router.get("/users/kasi/:kasiId/staff", authenticate, async (req, res) => {
              INNER JOIN unit_kerja u ON u.id_unit = p.id_unit
              WHERE p.status_akun = 'aktif'
                AND r.nama_role = 'Tendik'
-               AND p.id_atasan = ?
+               AND (
+                   p.id_atasan = ?
+                   OR (
+                       p.id_atasan IS NULL
+                       AND EXISTS (
+                           SELECT 1 FROM jabatan_atasan ja
+                           WHERE ja.id_jabatan = p.id_jabatan
+                             AND ja.id_jabatan_atasan = ?
+                       )
+                   )
+               )
              ORDER BY p.nama ASC`,
-            [kasiId]
+            [kasiId, kasi.id_jabatan]
         );
 
         return res.json({

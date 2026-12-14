@@ -83,7 +83,7 @@ const ROLE_HIERARCHY = Object.freeze({
         allowedTargetLevel: 4,
         allowedTargetRoleKeys: Object.freeze(["kasi"]),
         allowedTargetDbRoles: Object.freeze(["Kasi"]),
-        allowedTargetPositions: KASI_POSITIONS,
+        allowedTargetPositions: Object.freeze([]),
         requireDirectSubordinate: false,
         targetLabel: "Kasi Administrasi & Umum / Kasi Keuangan & Aset",
     }),
@@ -99,7 +99,7 @@ const ROLE_HIERARCHY = Object.freeze({
         allowedTargetLevel: 5,
         allowedTargetRoleKeys: Object.freeze(["tendik"]),
         allowedTargetDbRoles: Object.freeze(["Tendik"]),
-        allowedTargetPositions: TENDIK_POSITIONS,
+        allowedTargetPositions: Object.freeze([]),
         requireDirectSubordinate: true,
         targetLabel: "Staff / Tendik Seksi",
     }),
@@ -253,7 +253,9 @@ function validateStrictOneLevelDown(giver, receiver, actionType = "delegasi") {
 
     const levelMatched = receiverDef.level === giverDef.allowedTargetLevel;
     const roleAllowed = giverDef.allowedTargetDbRoles.includes(receiverRoleName);
-    const posAllowed = giverDef.allowedTargetPositions.includes(receiverPosition);
+    const posAllowed =
+        giverDef.allowedTargetPositions.length === 0 ||
+        giverDef.allowedTargetPositions.includes(receiverPosition);
 
     if (!levelMatched || !roleAllowed || !posAllowed) {
         if (giverDef.code === "LEVEL_1_DEKAN") {

@@ -47,6 +47,7 @@ export default function AccountForm({
     password: initialValues.password ?? '',
   })
   const [supervisorResult, setSupervisorResult] = useState(null)
+  const [selectedAtasanId, setSelectedAtasanId] = useState('')
   const [usernameAvailable, setUsernameAvailable] = useState(null)
   const [checkingUsername, setCheckingUsername] = useState(false)
   const [passwordGenerated, setPasswordGenerated] = useState(false)
@@ -83,7 +84,12 @@ export default function AccountForm({
     : selectedPosition?.nama_role_bawaan
   const supervisorKey = selectedPosition && unitId ? `${selectedPosition.id_jabatan}:${unitId}` : ''
   const supervisor = supervisorResult?.key === supervisorKey ? supervisorResult : null
-  const directSupervisor = supervisor?.automaticSupervisor
+  const eligibleSupervisors = supervisor?.supervisors || []
+  const directSupervisor =
+    supervisor?.automaticSupervisor ||
+    eligibleSupervisors.find((item) => String(item.id_pengguna) === String(selectedAtasanId)) ||
+    null
+  const isAmbiguousUnresolved = Boolean(supervisor?.ambiguous && !directSupervisor)
   const missingRequiredSupervisor = !editing && !directSupervisor && supervisor?.parentJobs?.length > 0
   const usernameValue = form.username.trim().toLowerCase()
   const isUsernameEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(usernameValue)
@@ -94,7 +100,16 @@ export default function AccountForm({
     const [positionId, selectedUnitId] = supervisorKey.split(':')
     getEligibleSupervisors(positionId, selectedUnitId, initialValues.idPengguna)
       .then((result) => {
-        if (active) setSupervisorResult({ key: supervisorKey, ...result })
+        if (active) {
+          setSupervisorResult({ key: supervisorKey, ...result })
+          if (result.automaticSupervisor) {
+            setSelectedAtasanId(String(result.automaticSupervisor.id_pengguna))
+          } else if (result.supervisors?.length > 0) {
+            setSelectedAtasanId(String(result.supervisors[0].id_pengguna))
+          } else {
+            setSelectedAtasanId('')
+          }
+        }
       })
       .catch((error) => {
         if (active) setSupervisorResult({ key: supervisorKey, error: error.message })
@@ -126,7 +141,10 @@ export default function AccountForm({
 
   const update = (event) => {
     const { name, value } = event.target
-    if (['jenisPengguna', 'idUnit', 'idJabatan'].includes(name)) setSupervisorResult(null)
+    if (['jenisPengguna', 'idUnit', 'idJabatan'].includes(name)) {
+      setSupervisorResult(null)
+      setSelectedAtasanId('')
+    }
     setForm((current) => {
       const next = { ...current, [name]: value }
       if (name === 'jenisPengguna') {
@@ -170,11 +188,11 @@ export default function AccountForm({
   async function submit(event) {
     event.preventDefault()
     setLocalError('')
-    if (missingRequiredSupervisor && !supervisor.ambiguous) {
+    if (missingRequiredSupervisor && !isAmbiguousUnresolved) {
       setLocalError('Akun ini membutuhkan atasan langsung yang aktif sebelum bisa disimpan.')
       return
     }
-    if (!unitId || !selectedPosition || !roleName || !supervisor || supervisor.error || supervisor.ambiguous) {
+    if (!unitId || !selectedPosition || !roleName || !supervisor || supervisor.error || isAmbiguousUnresolved) {
       setLocalError('Periksa unit kerja, jabatan, hak akses, dan atasan langsung sebelum menyimpan akun.')
       return
     }
@@ -190,7 +208,12 @@ export default function AccountForm({
     }
     setSubmitting(true)
     try {
-      await onSubmit({ ...form, idUnit: unitId, username: usernameValue })
+      await onSubmit({
+        ...form,
+        idUnit: unitId,
+        idAtasan: directSupervisor?.id_pengguna ?? null,
+        username: usernameValue,
+      })
     } catch (error) {
       setLocalError(error.message)
     } finally {
@@ -243,18 +266,34 @@ export default function AccountForm({
           {matchingPositions.map((position) => <option key={position.id_jabatan} value={position.id_jabatan}>{position.nama_jabatan}</option>)}
         </select></label>
         <label>Atasan langsung
-          <input
-            readOnly
-            value={directSupervisor ? `${directSupervisor.nama} (${directSupervisor.nama_jabatan})` : ''}
-            placeholder={supervisorKey ? 'Belum ada atasan langsung' : 'Pilih unit kerja dan jabatan'}
-          />
+          {supervisor?.ambiguous && eligibleSupervisors.length > 1 ? (
+            <select
+              name="idAtasan"
+              value={selectedAtasanId}
+              onChange={(event) => {
+                setSelectedAtasanId(event.target.value)
+                setLocalError('')
+              }}
+              required
+            >
+              <option value="">Pilih atasan langsung</option>
+              {eligibleSupervisors.map((item) => (
+                <option key={item.id_pengguna} value={item.id_pengguna}>
+                  {item.nama} ({item.nama_jabatan})
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              readOnly
+              value={directSupervisor ? `${directSupervisor.nama} (${directSupervisor.nama_jabatan})` : ''}
+              placeholder={supervisorKey ? 'Belum ada atasan langsung' : 'Pilih unit kerja dan jabatan'}
+            />
+          )}
         </label>
         {supervisorKey && !supervisor && <small className="form-hint">Mencari atasan langsung...</small>}
         {supervisor?.error && <div className="org-supervisor-warning">{supervisor.error}</div>}
-        {supervisor?.ambiguous && (
-          <div className="org-supervisor-warning">Ada beberapa calon atasan langsung. Periksa aturan jabatan sebelum menyimpan akun.</div>
-        )}
-        {supervisor && !supervisor.error && !supervisor.ambiguous && !directSupervisor && (
+        {supervisor && !supervisor.error && !directSupervisor && (
           <small className="form-hint">
             {missingRequiredSupervisor
               ? 'Tambahkan atau aktifkan akun atasannya sebelum menyimpan akun ini.'
