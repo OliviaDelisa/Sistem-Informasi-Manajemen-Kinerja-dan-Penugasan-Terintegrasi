@@ -236,6 +236,12 @@
   border-bottom: 1px solid #F1F5F9;
 }
 
+.attendance-table-heading--stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
 .attendance-table-heading h2 {
   margin: 0;
   color: #0F172A;
@@ -252,7 +258,17 @@
 .attendance-table-tools {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
+}
+
+.attendance-filter-bar {
+  width: 100%;
+}
+
+.attendance-search-input {
+  flex: 1 1 300px;
+  min-width: 260px;
 }
 
 .attendance-table-tools input,
@@ -338,21 +354,63 @@
   align-items: center;
 }
 
-.attendance-date-filter {
-  position: relative;
+.attendance-date-range {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 8px;
 }
 
-.attendance-clear-date {
-  position: absolute;
-  right: 28px;
-  border: 0;
-  background: transparent;
+.attendance-date-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  background: #F8FAFC;
+  padding: 0 10px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.attendance-date-field:focus-within {
+  background: #fff;
+  border-color: #0F5132;
+}
+
+.attendance-date-field span {
   color: #64748B;
-  font-size: 14px;
-  font-weight: 700;
-  padding: 2px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.attendance-table-tools .attendance-date-field input {
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  color: #0F172A;
+  font-size: 12px;
+}
+
+.attendance-reset-dates {
+  height: 38px;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  background: #ffffff;
+  padding: 0 12px;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.attendance-reset-dates:hover {
+  border-color: #CBD5E1;
+  background: #F8FAFC;
+  color: #0F172A;
 }
 
 .attendance-back-link {
@@ -384,16 +442,28 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
-  .attendance-table-tools > :is(input, select, .attendance-date-filter) {
+  .attendance-table-tools > :is(input, select, .attendance-date-range) {
     flex: 1 1 100%;
     min-width: 0;
     max-width: 100%;
   }
-  .attendance-table-tools .attendance-date-filter input {
+  .attendance-date-range {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .attendance-date-field {
+    min-width: 0;
+    min-height: 44px;
+  }
+  .attendance-table-tools .attendance-date-field input {
     width: 100%;
     min-width: 0;
   }
-  .attendance-table-tools :is(input, select) {
+  .attendance-reset-dates {
+    grid-column: 1 / -1;
+    min-height: 40px;
+  }
+  .attendance-table-tools > :is(input, select) {
     min-height: 44px;
   }
   .attendance-upload-copy strong {

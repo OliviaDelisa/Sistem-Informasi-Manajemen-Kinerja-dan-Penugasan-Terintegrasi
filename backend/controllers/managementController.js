@@ -622,12 +622,16 @@ async function checkUsername(req, res) {
 
 async function listPresensi(req, res) {
     try {
-        const { periode, tanggal, search } = req.query;
-        const [{ employees, summary }, periods, imports] = await Promise.all([
-            presensiModel.findEmployeeSummary({ periode, tanggal, search }),
-            presensiModel.listAvailablePeriods(),
-            imporPresensiModel.findAll(),
-        ]);
+        const { periode, tanggal, tanggalMulai, tanggalSelesai, search } = req.query;
+        const { employees, summary } = await presensiModel.findEmployeeSummary({
+            periode,
+            tanggal,
+            tanggalMulai,
+            tanggalSelesai,
+            search,
+        });
+        const periods = await presensiModel.listAvailablePeriods();
+        const imports = await imporPresensiModel.findAll();
         return res.json({ employees, summary, periods, imports: imports.slice(0, 10) });
     } catch (error) {
         console.error("Gagal mengambil data presensi:", error);
@@ -638,13 +642,16 @@ async function listPresensi(req, res) {
 async function getPresensiByEmployee(req, res) {
     try {
         const { nomorPegawai } = req.params;
-        const { periode } = req.query;
+        const { periode, tanggalMulai, tanggalSelesai } = req.query;
         if (!nomorPegawai) {
             return res.status(400).json({ message: "Nomor pegawai wajib diisi." });
         }
-        const sessions = await presensiModel.findAll({ nomorPegawai, periode });
+        const sessions = await presensiModel.findAll({ nomorPegawai, periode, tanggalMulai, tanggalSelesai });
         if (!sessions.length) {
-            return res.status(404).json({ message: "Data presensi pegawai tidak ditemukan." });
+            if (!periode && !tanggalMulai && !tanggalSelesai) {
+                return res.status(404).json({ message: "Data presensi pegawai tidak ditemukan." });
+            }
+            return res.json({ employee: null, sessions: [] });
         }
         const latest = sessions[0];
         const employee = {

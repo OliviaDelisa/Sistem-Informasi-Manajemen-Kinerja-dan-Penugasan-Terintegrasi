@@ -30,7 +30,7 @@ function isSameRow(existing, incoming) {
     );
 }
 
-async function findAll({ periode, tanggal, nomorPegawai, search } = {}) {
+async function findAll({ periode, tanggal, tanggalMulai, tanggalSelesai, nomorPegawai, search } = {}) {
     const conditions = [];
     const params = [];
 
@@ -41,6 +41,14 @@ async function findAll({ periode, tanggal, nomorPegawai, search } = {}) {
     if (tanggal) {
         conditions.push("tgl_sesi = ?");
         params.push(tanggal);
+    }
+    if (tanggalMulai) {
+        conditions.push("tgl_sesi >= ?");
+        params.push(tanggalMulai);
+    }
+    if (tanggalSelesai) {
+        conditions.push("tgl_sesi <= ?");
+        params.push(tanggalSelesai);
     }
     if (nomorPegawai) {
         conditions.push("nomor_pegawai = ?");
@@ -92,8 +100,8 @@ async function listAvailablePeriods() {
     return rows.map((row) => row.periode);
 }
 
-async function findEmployeeSummary({ periode, tanggal, search } = {}) {
-    const rows = await findAll({ periode, tanggal, search });
+async function findEmployeeSummary({ periode, tanggal, tanggalMulai, tanggalSelesai, search } = {}) {
+    const rows = await findAll({ periode, tanggal, tanggalMulai, tanggalSelesai, search });
     const grouped = new Map();
 
     for (const row of rows) {
